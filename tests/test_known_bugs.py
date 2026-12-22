@@ -1,14 +1,14 @@
-"""Bugs that are known, reproduced here and not fixed yet.
+"""Bugs reproduced on made-up episodes that once triggered them.
 
-Each known() states the right behaviour, which the code doesn't have yet. It prints KNOWN and doesn't fail the run.
-Once a bug is fixed its known() FAILS: change it to check() in the same commit, so it guards the fix from then on.
+A bug that waits for a later stage is written as known(), the right behaviour the code doesn't have yet: it prints
+KNOWN and doesn't fail the run. Once the bug is fixed its known() FAILS: change it to check(), so it guards the fix.
 
 Run:  python -m tests.test_known_bugs
 """
 import random
 
 from tests import helpers as T
-from tests.helpers import check, fixtures, known
+from tests.helpers import check, fixtures
 
 import numpy as np
 
@@ -17,10 +17,10 @@ from app import subs, sync
 TOL, MINUTES, MUSIC = 0.35, 25, (1200, 1320)
 
 
-# ------------------------------------------------------------------ B25 (stage 2)
-# A clip often starts in the middle of a line. Its first words are missing, and sync.match_text takes the first word
-# heard for the start of the line, so that line looks up to 0.8 s early. sync.window_offset_text then accepts a spot
-# made of that line and a single good one. A good fix is turned down, or an even shift is sent to review.
+# ------------------------------------------------------------------ B25, fixed in 0.2.0
+# A clip often starts in the middle of a line. Its first words are missing, and sync.match_text took the first word
+# heard for the start of the line, so that line looked up to 0.8 s early. sync.window_offset_text then accepted a spot
+# made of that line and a single good one. A good fix was turned down, or an even shift was sent to review.
 
 def episode(seed):
     """Dialogue with a stretch of music, as in fixtures.build, but without making any audio."""
@@ -57,7 +57,7 @@ def measure(seed, move):
     fixed = sync.apply_fix(sub, first)
     start = {x: a for a, _, x in said}
     worst = max(abs(c.start - start[c.text]) for c in fixed.cues)
-    return first, worst, sync.verify(clip, fixed, *args, **fakes)
+    return first, worst, sync.verify(clip, fixed, *args, before=sub, **fakes)
 
 
 def late(_t):
@@ -69,19 +69,19 @@ def cut(t):
 
 
 # the bare rule: two lines that disagree by 0.8 s prove nothing
-known(sync.window_offset_text([(1193.386, 1194.22, 1.0), (1197.632, 1197.64, 1.0)], TOL) is None,
-      "B25", "two lines 0.8 s apart are not a usable spot")
+check(sync.window_offset_text([(1193.386, 1194.22, 1.0), (1197.632, 1197.64, 1.0)], TOL) is None,
+      "two lines 0.8 s apart are not a usable spot")
 
 for seed, name, move, kind in ((49, "late by 2.2 s", late, "offset"), (49, "different cut", cut, "cut"),
                                (14, "different cut", cut, "cut")):
     first, worst, after = measure(seed, move)
     check(first["kind"] == kind and worst is not None and worst <= TOL,
           f"seed {seed}, {name}: measured as {first['kind']}, and the fix puts every line within {TOL} s")
-    known(after is not None and after["kind"] == "in_sync", "B25", f"seed {seed}, {name}: this good fix passes the check "
+    check(after is not None and after["kind"] == "in_sync", f"seed {seed}, {name}: this good fix passes the check "
           f"after it (now: {after and after['kind']})")
 
 first, _, _ = measure(23, late)
-known(first["kind"] == "offset", "B25", f"seed 23, late by 2.2 s: recognised as a constant shift (now: {first['kind']})")
+check(first["kind"] == "offset", f"seed 23, late by 2.2 s: recognised as a constant shift (now: {first['kind']})")
 
 # most episodes are not affected
 first, worst, after = measure(1, late)

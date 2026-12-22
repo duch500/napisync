@@ -1,0 +1,85 @@
+"""How early or late still counts as in sync (B8), and what a fix has to achieve (B20).
+
+Run:  python -m tests.test_limits
+"""
+from tests import helpers as T
+from tests.helpers import check, fixtures
+
+import numpy as np
+
+from app import subs, sync
+
+SAID = T.talk(1500)
+CFG = sync.Config()
+
+
+class Ear:
+    """Simulated audio of SAID. exact=False: another language, so only the rhythm of speech can be compared."""
+
+    def __init__(self, text=True):
+        self.at, self.clips = {}, 0
+        self.lang = "eng" if text else "jpn"
+        self.kw = {"transcribe": fixtures.fake_whisper(SAID, self.at), "vad": self.vad}
+
+    def clip(self, start, length):
+        self.at["t0"] = start
+        self.clips += 1
+        return np.zeros(int(length * T.SR), dtype=np.float32)
+
+    def vad(self, samples):
+        t0, n = self.at["t0"], samples.size / T.SR
+        return [(max(0, a - t0), min(n, b - t0)) for a, b, _ in SAID if b > t0 and a < t0 + n]
+
+    def check(self, cues):
+        return sync.check(self.clip, subs.parse(fixtures.srt(cues)), "eng", self.lang, 1500, CFG, **self.kw)
+
+    def verify(self, fixed, before):
+        return sync.verify(self.clip, subs.parse(fixtures.srt(fixed)), "eng", self.lang, 1500, CFG,
+                           before=subs.parse(fixtures.srt(before)), **self.kw)
+
+
+def judge(offsets, tolerance=None, timing=True):
+    c = sync.Checker(None, subs.Subtitle("srt", []), "pol", "eng", 3000, CFG, transcribe=1, vad=1, timing_only=timing,
+                     tolerance=tolerance)
+    c.windows = [{"t": 300.0 + 500 * i, "offset": o, "status": "ok", "mode": "timing"} for i, o in enumerate(offsets)]
+    return c.classify(c.windows, c.tol)
+
+
+# ------------------------------------------------------------------ the limits, the same whatever was compared
+for text in (True, False):
+    how = "words" if text else "rhythm"
+    for by, want in ((0.4, "offset"), (0.15, "in_sync"), (-0.5, "in_sync"), (-0.95, "offset")):
+        v = Ear(text).check(T.shifted(SAID, by))
+        check(v["kind"] == want, f"{how}: {by:+.2f}s is {want} -> {v['kind']}: {v['detail']}")
+check(v["accept"] == [0.7, 0.3], "the result says which limits were used")
+
+ted = judge([-0.32, -0.18, -0.46, -0.62, -0.47], timing=False)
+check(ted["kind"] == "in_sync", f"Ted, English, measured on the real file: fine -> {ted['detail']}")
+loki = judge([-0.17, -0.14, -0.19, -0.23, -0.59], timing=False)
+check(loki["kind"] == "in_sync", f"Loki S01E02, English, measured on the real file: fine -> {loki['detail']}")
+v = judge([0.05, 0.0, 0.42, 0.02, 0.04])
+check(v["kind"] == "review", f"one spot off: nobody knows, and nothing is moved -> {v['kind']}: {v['detail']}")
+check(judge([0.6, 0.65, 0.6, 0.62])["kind"] == "offset" and judge([0.6, 0.65, 0.6, 0.62], tolerance=0.75)["kind"] == "in_sync",
+      "a dub that is allowed more slack still gets it")
+
+# ------------------------------------------------------------------ after a fix
+for text in (True, False):
+    how, e = "words" if text else "rhythm", Ear(text)
+    late = T.shifted(SAID, 1.0)
+    check(e.verify(SAID, late)["kind"] == "in_sync", f"{how}: a good fix passes")
+    v = e.verify(late, late)
+    check(v["kind"] != "in_sync", f"{how}: a fix that did nothing doesn't -> {v['detail']}")
+    for left in (0.33, 0.4):
+        v = e.verify(T.shifted(SAID, left), late)
+        check(v["kind"] != "in_sync", f"{how}: {left}s late after the fix isn't good enough -> {v['detail']}")
+    v = e.verify(T.shifted(SAID, -0.6), late)
+    check(v["kind"] != "in_sync", f"{how}: within the limits, but hardly better than before -> {v['detail']}")
+e = Ear()
+e.verify(SAID, late)
+once = e.clips
+e.verify(SAID, SAID)
+check(once <= 12, f"the old subtitle is measured on what was already heard -> {once} clips")
+half = [(a + 45 * (a > 720), b + 45 * (a > 720), t) for a, b, t in SAID]
+check(Ear().verify(SAID, half)["kind"] == "in_sync", "a cut: the part that was right all along doesn't spoil the comparison")
+
+T.done()

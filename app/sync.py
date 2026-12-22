@@ -34,11 +34,15 @@ HZ = 100
 
 class Config:
     def __init__(self, clips=5, min_clips=3, clip_seconds=30, tolerance=0.35, skip_edges=120,
-                 model="small", timing_seconds=120, text_search=90, timing_search=120, max_tries=3):
+                 model="small", timing_seconds=120, text_search=90, timing_search=120, max_tries=3,
+                 accept_late=0.3, accept_early=0.7):
         self.clips, self.min_clips = clips, min_clips
         self.clip_seconds, self.timing_seconds = clip_seconds, timing_seconds
         self.tolerance, self.skip_edges, self.model = tolerance, skip_edges, model
         self.text_search, self.timing_search, self.max_tries = text_search, timing_search, max_tries
+        # Two different questions. accept_*: how late/early may a subtitle be and still count as in sync?
+        # tolerance: how closely must the spots agree with each other to call it a shift, a drift or a cut?
+        self.accept_late, self.accept_early = accept_late, accept_early
 
 
 # ------------------------------------------------------------------ choosing where to listen
@@ -77,7 +81,10 @@ def anchors(duration, n, edge, phase=0.5):
 # ------------------------------------------------------------------ measuring one spot
 
 def match_text(words, cues, min_ratio=0.7):
-    """Match subtitle lines to Whisper's words. Returns [(subtitle_time, spoken_time, ratio)]."""
+    """Match subtitle lines to Whisper's words. Returns [(subtitle_time, spoken_time, ratio)].
+
+    Only lines whose first word was heard count: a clip often starts in the middle of a line, and then the first word
+    heard is not where the line starts."""
     toks, times = [], []
     for w in words:
         for t in subs.normalize(w.text).split():
@@ -98,17 +105,21 @@ def match_text(words, cues, min_ratio=0.7):
                 break
             r = SequenceMatcher(None, ct, sl, autojunk=False).ratio()
             if r >= 0.5:
-                scores.append((r, i))
+                # equally alike: the place where most words are in the right order from the start ("the the doctor")
+                scores.append((r, sum(x == y for x, y in zip(ct, sl)), i))
         if not scores:
             continue
         scores.sort(reverse=True)
-        r, i = scores[0]
+        r, _, i = scores[0]
         if r < min_ratio:
             continue
         # the same line said twice in the clip ("No! No!"): ambiguous, skip it
-        if any(r2 >= r - 0.1 and abs(i2 - i) > k for r2, i2 in scores[1:]):
+        if any(r2 >= r - 0.1 and abs(i2 - i) > k for r2, _, i2 in scores[1:]):
             continue
-        out.append((c.start, times[i], r))
+        first = SequenceMatcher(None, ct, toks[i:i + k], autojunk=False).get_matching_blocks()[0]
+        if first.a or not first.size:
+            continue
+        out.append((c.start, times[i + first.b], r))
     return out
 
 
@@ -122,6 +133,8 @@ def window_offset_text(pairs, tol):
     good = [o for _, o in keep]
     if len(good) < 3 and not (len(good) >= 2 and len(pairs) == len(good)):
         return None
+    if len(good) == 2 and abs(good[0] - good[1]) > tol:
+        return None   # two lines that disagree: no telling which one is right
     med = statistics.median(good)
     spread = statistics.median([abs(o - med) for o in good])
     if spread > max(0.5, tol * 1.5):
@@ -136,6 +149,8 @@ FPS = (("25 → 23.976 fps", 25 / 23.976), ("23.976 → 25 fps", 23.976 / 25), (
 # episodes the measured ratio was within 0.0001 of the true one, 0.0002 with any one spot left out.
 FPS_TOL = 0.0003
 RATIOS = (1.0, *(r for _, r in FPS))
+BETTER = 0.5             # after a fix the typical gap may be at most this much of what it was
+MOVED = 0.2              # ...where the fix moved the lines by more than this (a cut leaves some parts where they were)
 AUTO_MIN_SPOTS = 4       # fixing without asking needs at least this many good spots...
 AUTO_MAX_SHIFT = 30.0    # ...and a constant shift no bigger than this (seconds)
 
@@ -213,12 +228,23 @@ class Checker:
             return float(self.tolerance)
         return self.cfg.tolerance if self.text_ok else max(0.5, self.cfg.tolerance)
 
+    @property
+    def limits(self):
+        """(early, late): how far off a subtitle may be, in seconds, and still count as in sync."""
+        if self.tolerance:
+            return float(self.tolerance), float(self.tolerance)
+        return float(self.cfg.accept_early), float(self.cfg.accept_late)
+
+    def accepted(self, off):
+        early, late = self.limits
+        return -early <= off <= late
+
     def measure(self, t0):
         """Measure the gap at one spot. Returns a window dict; 'status' is ok / nospeech / nomatch / unclear."""
         cfg = self.cfg
         length = cfg.clip_seconds if self.text_ok else cfg.timing_seconds
         samples = self.clip_fn(t0, length)
-        w = {"t": round(t0, 1), "len": length}
+        w = {"t": round(t0, 1), "at": t0, "len": length}
         if samples is None or samples.size < asr.SR * 2:
             return {**w, "status": "nospeech", "note": "couldn't read audio here"}
         length = samples.size / asr.SR
@@ -316,7 +342,7 @@ class Checker:
         good = sorted(good, key=lambda w: w["t"])
         ts = np.array([w["t"] for w in good])
         os_ = np.array([w["offset"] for w in good])
-        if np.all(np.abs(os_) <= tol):
+        if all(self.accepted(o) for o in os_):
             return verdict("in_sync", f"In sync: within {np.abs(os_).max():.2f}s at all {len(good)} spots.", self,
                            offset=float(np.median(os_)))
         a, b = theil_sen(ts, os_)
@@ -328,6 +354,9 @@ class Checker:
                 if np.any(np.abs(os_ - off) > tol):   # a ratio of 1 is never a framerate mix-up
                     return verdict("review", f"The gap changes slowly, from {os_[0]:+.2f}s to {os_[-1]:+.2f}s, but no "
                                    "framerate mix-up does that.", self)
+                if self.accepted(off):   # moving it would only bring the same doubt along
+                    worst = max(os_, key=lambda o: abs(o - off))
+                    return verdict("review", f"In sync at most spots ({off:+.2f}s), but {worst:+.2f}s at one of them.", self)
                 late = "late" if off > 0 else "early"
                 return verdict("offset", f"Subtitles are {abs(off):.2f}s {late} all the way through.", self,
                                offset=off)
@@ -433,6 +462,132 @@ class Checker:
         return best
 
 
+# ------------------------------------------------------------------ against another subtitle of the same file
+
+def line_gap(ref, mine, t0, length, search):
+    """How far `mine` (line start times) is from `ref` (those of a subtitle known to be in sync) around one spot.
+
+    Lines aren't matched one to one: a translation often joins two lines or splits one. The gap is the shift at which
+    the most line starts fall together, and it has to stand out clearly from every other shift and from chance.
+    Returns (gap at the middle of the spot, starts together, starts compared) or None."""
+    mid = t0 + length / 2
+    a = ref[(ref >= t0) & (ref <= t0 + length)]
+    if a.size < 8:
+        return None
+    best = None
+    for r in RATIOS:
+        moved = (mine - mid) / r + mid
+        near = moved[(moved >= t0 - search) & (moved <= t0 + length + search)]
+        if near.size < 8:
+            continue
+        d = np.sort((near[:, None] - a[None, :]).ravel())
+        d = d[np.abs(d) <= search]
+        if d.size < 8:
+            continue
+        hits = np.searchsorted(d, d + 2 * TOGETHER, "right") - np.arange(d.size)   # pairs in [d, d + 2 * TOGETHER]
+        k = int(np.argmax(hits))
+        if best is None or hits[k] > best[0]:
+            best = (int(hits[k]), d[k] + TOGETHER, d, hits, near, r)
+    if best is None:
+        return None
+    n1, at, d, hits, near, r = best
+    n = min(a.size, int(((near >= t0 + at) & (near <= t0 + length + at)).sum()))
+    away = np.abs(d + TOGETHER - at) > 1.5
+    n2 = int(hits[away].max()) if away.any() else 0
+    chance = a.size * near.size / (length + 2 * search) * 2 * TOGETHER
+    if n1 < 8 or n1 < 0.5 * n or n1 < 1.5 * n2 or (n1 - chance) / max(1.0, chance) ** 0.5 < 4:
+        return None
+    return float(np.median(d[np.abs(d - at) <= TOGETHER])) * r, n1, n
+
+
+CONTRADICTION = 0.6  # the audio and the other subtitle may differ by this much (seconds): both are measured roughly
+TOGETHER = 0.3      # line starts this close (seconds) count as the same moment
+
+
+class LineChecker(Checker):
+    """Checks a subtitle against another one of the same file that is in sync, by when lines start. For translations
+    where the audio alone can't decide. `ref_gap`: how far that other subtitle itself is from the speech."""
+
+    def __init__(self, ref, ref_gap, sub, sub_lang, duration, cfg):
+        span = max(60.0, min(240.0, (duration - 2 * min(cfg.skip_edges, duration * 0.1)) / 6))
+        own = Config(clips=8, min_clips=4, clip_seconds=span, tolerance=cfg.tolerance, skip_edges=cfg.skip_edges,
+                     timing_search=max(cfg.timing_search, duration * 0.05),    # 25 fps drifts away by 4%
+                     accept_late=cfg.accept_late, accept_early=cfg.accept_early)
+        ref_cues = ref.speech_cues()
+        self.ref = np.unique([c.start for c in ref_cues])
+        self.gap, self.probing, self._t0 = ref_gap, False, 0.0
+
+        def clip(start, length):
+            self._t0 = start
+            return np.zeros(int(length * asr.SR), dtype=np.float32)
+
+        def on_screen(samples):      # stands in for voice detection when the exact place of a cut is looked for
+            n = samples.size / asr.SR
+            return [(max(0.0, c.start - self._t0), min(n, c.end - self._t0)) for c in ref_cues
+                    if c.end > self._t0 and c.start < self._t0 + n]
+        super().__init__(clip, sub, sub_lang, "", duration, own, transcribe=None, vad=on_screen, timing_only=True)
+        self.mine = np.unique([c.start for c in self.cues])
+
+    @property
+    def tol(self):
+        return self.cfg.tolerance       # line starts are exact, unlike a speech pattern
+
+    def measure(self, t0):
+        length = self.cfg.clip_seconds
+        start = t0
+        if self.probing:                # looking for a cut: a short stretch around this moment
+            length = min(length, 120.0)
+            start = max(0.0, t0 - length / 2)
+        w = {"t": round(start + length / 2, 1), "at": t0, "len": length, "mode": "lines"}
+        res = line_gap(self.ref, self.mine, start, length, self.cfg.timing_search)
+        if res is None:
+            return {**w, "status": "unclear", "note": "line starts don't fall together"}
+        gap, n1, n = res
+        return {**w, "status": "ok", "offset": round(gap + self.gap, 3), "n": n1, "note": f"{n1} of {n} line starts together"}
+
+    def find_cuts(self, *a, **kw):
+        self.probing = True
+        try:
+            return super().find_cuts(*a, **kw)
+        finally:
+            self.probing = False
+
+    def run(self):
+        if len(self.cues) < 10 or self.ref.size < 10:
+            return verdict("review", "Too few dialogue lines to compare the two subtitles.", self)
+        self.sample(self.cfg.clips)
+        good = [w for w in self.windows if w["status"] == "ok"]
+        if len(good) < self.cfg.min_clips:
+            return verdict("review", f"The two subtitles line up at only {len(good)} of {len(self.windows)} spots: "
+                           "one of them may be for another film or cut.", self)
+        return self.classify(good, self.tol)
+
+
+def compare(ref, ref_gap, sub, sub_lang, duration, cfg):
+    """Check `sub` against `ref`, another subtitle of the same file that is in sync."""
+    return LineChecker(ref, ref_gap, sub, sub_lang, duration, cfg).run()
+
+
+def moved_at(v, t):
+    """How far off verdict v says the subtitle is at second t, or None."""
+    if v["kind"] in ("in_sync", "offset"):
+        return v["offset"] or 0.0
+    if v["kind"] == "drift":
+        return v["offset"] + v["slope"] * t
+    if v["kind"] == "cut":
+        return next((s["offset"] for s in v["segments"] if s["until"] is None or t + s["offset"] <= s["until"]), None)
+    return None
+
+
+def disagree(a, b):
+    """Do two verdicts about the same subtitle contradict each other? One that couldn't decide contradicts nothing."""
+    if a["kind"] not in ("in_sync",) + FIXABLE or b["kind"] not in ("in_sync",) + FIXABLE:
+        return False
+    ts = [w["t"] for v in (a, b) for w in v["windows"] if w["status"] == "ok"]
+    gaps = sorted(abs(moved_at(a, t) - moved_at(b, t)) for t in ts)
+    return gaps[int(len(gaps) * 0.75)] > CONTRADICTION
+
+
 def theil_sen(x, y):
     if len(x) < 2:
         return float(np.median(y)), 0.0
@@ -460,7 +615,7 @@ def auto_ok(v):
     """May this be fixed without asking? Only a small constant shift or a known framerate mix-up, seen at enough
     spots. Different cuts and odd ratios can be fixed too, but only when you press Fix."""
     spots = sum(1 for w in v.get("windows") or [] if w.get("status") == "ok")
-    if spots < AUTO_MIN_SPOTS:
+    if spots < AUTO_MIN_SPOTS or v.get("ref"):   # ref: the audio didn't decide, another subtitle did
         return False
     if v["kind"] == "offset":
         return abs(v["offset"]) <= AUTO_MAX_SHIFT
@@ -470,9 +625,9 @@ def auto_ok(v):
 def verdict(kind, detail, chk, offset=None, slope=None, segments=None, fps=None):
     modes = {w.get("mode") for w in chk.windows if w.get("status") == "ok"}
     return {"kind": kind, "detail": detail, "offset": offset, "slope": slope, "segments": segments, "fps": fps,
-            "mode": "text" if modes == {"text"} else "timing" if modes == {"timing"} else
+            "mode": "lines" if isinstance(chk, LineChecker) else "text" if modes == {"text"} else "timing" if modes == {"timing"} else
             ("mixed" if modes else ("text" if chk.text_ok else "timing")),
-            "windows": chk.windows, "cues": len(chk.cues)}
+            "windows": chk.windows, "cues": len(chk.cues), "accept": list(chk.limits)}
 
 
 FIXABLE = ("offset", "drift", "cut")
@@ -501,16 +656,61 @@ def check(clip_fn, sub, sub_lang, audio_lang, duration, cfg, **kw):
     return Checker(clip_fn, sub, sub_lang, audio_lang, duration, cfg, **kw).run()
 
 
-def verify(clip_fn, sub, sub_lang, audio_lang, duration, cfg, **kw):
-    """Re-check a fixed subtitle at fresh spots (not the ones the fix was worked out from)."""
-    c = Checker(clip_fn, sub, sub_lang, audio_lang, duration, cfg, **kw)
-    c.sample(max(3, cfg.min_clips), phase=0.25)
+class Ears:
+    """Remembers what was heard at each spot, so measuring a second subtitle there costs next to nothing."""
+
+    def __init__(self, clip_fn, transcribe, vad):
+        self._clip, self._transcribe, self._vad, self._at, self._known = clip_fn, transcribe, vad, None, {}
+
+    def _once(self, what, fn):
+        key = (what, self._at)
+        if key not in self._known:
+            self._known[key] = fn()
+        return self._known[key]
+
+    def clip(self, start, length):
+        self._at = (start, length)
+        return self._once("clip", lambda: self._clip(start, length))
+
+    def vad(self, samples):
+        return self._once("vad", lambda: self._vad(samples))
+
+    def transcribe(self, samples, lang):
+        return self._once(("words", lang), lambda: self._transcribe(samples, lang))
+
+
+def verify(clip_fn, sub, sub_lang, audio_lang, duration, cfg, before=None, make=None, **kw):
+    """Re-check a fixed subtitle at fresh spots (not the ones the fix was worked out from).
+
+    It has to be in sync there, and (before = the subtitle as it was) clearly better than before: measured at the
+    same spots, the typical gap is at most half of what it was."""
+    if make is None:
+        ears = Ears(clip_fn, kw.pop("transcribe", None) or
+                    (lambda smp, lang: asr.backend.transcribe(smp, cfg.model, language=lang)), kw.pop("vad", None) or asr.backend.vad)
+
+        def make(s):
+            return Checker(ears.clip, s, sub_lang, audio_lang, duration, cfg, transcribe=ears.transcribe, vad=ears.vad, **kw)
+    c = make(sub)
+    c.sample(max(3, c.cfg.min_clips), phase=0.25)
     c.sample(2, phase=0.8)
     good = [w for w in c.windows if w["status"] == "ok"]
-    tol = c.tol
     if len(good) < 2:
         return verdict("review", "Couldn't confirm the fix (not enough dialogue at the check spots).", c)
-    if all(abs(w["offset"]) <= tol for w in good):
-        return verdict("in_sync", f"Confirmed at {len(good)} new spots.", c,
-                       offset=float(np.median([w["offset"] for w in good])))
-    return verdict("unclear", "The re-timed subtitle still doesn't line up.", c)
+    if not all(c.accepted(w["offset"]) for w in good):
+        return verdict("unclear", "The re-timed subtitle still doesn't line up.", c)
+    if before is not None:
+        old = make(before)
+        old.text_ok = c.text_ok
+        pairs = []
+        for w in good:
+            o = old.measure(w["at"])
+            if o["status"] == "ok" and abs(o["offset"] - w["offset"]) > MOVED:
+                pairs.append((abs(o["offset"]), abs(w["offset"])))
+        if not pairs:
+            return verdict("review", "Couldn't compare the re-timed subtitle with the original one.", c)
+        was, now = (float(np.median(x)) for x in zip(*pairs))
+        if now > was * BETTER:
+            return verdict("unclear", f"The re-timed subtitle isn't clearly better: typically {now:.2f}s off, "
+                           f"{was:.2f}s before.", c)
+    return verdict("in_sync", f"Confirmed at {len(good)} new spots.", c,
+                   offset=float(np.median([w["offset"] for w in good])))
