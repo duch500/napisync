@@ -32,6 +32,14 @@ def check(cond, msg):
     return bool(cond)
 
 
+def known(cond, bug, msg):
+    """The right behaviour, not there yet because of a known bug. Fails once it is: then change it to check()."""
+    if cond:
+        return check(False, f"{bug} no longer happens, change known() to check(): {msg}")
+    print(f"KNOWN {bug} {msg}", flush=True)
+    return False
+
+
 def done():
     print("ALL PASSED" if not failures else f"{failures} FAILED")
     raise SystemExit(1 if failures else 0)
