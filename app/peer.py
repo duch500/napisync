@@ -29,7 +29,7 @@ import time
 
 import httpx
 
-from . import settings
+from . import features, settings
 
 ME, OTHER = "subarr", "dubbarr"
 LOCK_TTL = 3 * 3600          # a lock that's never released (crash) expires
@@ -57,7 +57,7 @@ def api_key():
 
 
 def configured():
-    return bool(url() and api_key())
+    return features.DUBBARR and bool(url() and api_key())
 
 
 def _req(method, path, timeout=5, base=None, key_=None, **kw):
@@ -147,7 +147,7 @@ def subs_policy():
 
 def request_strip(app, file_id, path, tracks):
     """(Subarr) ask Dubbarr to remove these subtitle tracks in its remux. True if it took the job."""
-    if not has("strip_request"):
+    if settings.get("dry_run") or not has("strip_request"):
         return False
     r = _req("POST", "/api/peer/strip", timeout=15,
              json={"app": app, "file_id": int(file_id), "path": path, "tracks": tracks, "by": ME})

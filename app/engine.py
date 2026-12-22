@@ -14,7 +14,7 @@ import threading
 import time
 from datetime import datetime
 
-from . import (arr, asr, bazarr, db, generate, languages, media, notify, pathfind, peer, plex, settings, subs, sync,
+from . import (arr, asr, bazarr, db, features, generate, languages, media, notify, pathfind, peer, plex, settings, subs, sync,
                vocab, writer)
 
 log = logging.getLogger("subarr.engine")
@@ -221,13 +221,13 @@ class Engine:
                     return True
         return False
 
-    def undo_queued_status(self, job):
+    def undo_queued_status(self, job, why="Cancelled by you on the Tasks page."):
         """A cancelled generation or Bazarr request: the file goes back to what it was waiting from."""
-        if job[0] in ("generate", "generate_now", "bazarr_now") and len(job) >= 3:
+        if job[0] in ("generate", "generate_now", "bazarr_now", "bazarr") and len(job) >= 3:
             f = db.q1("SELECT status, verdict FROM files WHERE app=? AND file_id=?", (job[1], job[2]))
-            if f and f["status"] in ("gen_queued", "bazarr_queued"):
+            if f and f["status"] in ("gen_queued", "bazarr_queued", "bazarr_wait"):
                 self._set(job[1], job[2], status="bad" if f["verdict"] else "missing",
-                          detail="Cancelled by you on the Tasks page.")
+                          detail=why)
                 fi = db.q1("SELECT item_id FROM files WHERE app=? AND file_id=?", (job[1], job[2]))
                 if fi:
                     self.refresh_item(job[1], fi["item_id"])
@@ -263,6 +263,9 @@ class Engine:
         except (Cancelled, asr.Cancelled):
             self.undo_queued_status(job)
             db.log("info", "Stopped by you", job_text(job) + ". Anything it had already finished is kept.")
+        except settings.DryRun as e:
+            self.undo_queued_status(job, str(e))
+            db.log("info", "Dry run", f"{job_text(job)}: {e}")
         except arr.ArrError as e:
             db.log("error", "Sonarr/Radarr error", str(e))
             log.warning("%s: %s", job, e)
@@ -454,7 +457,7 @@ class Engine:
         """Subarr wrote or removed a subtitle: Plex/Jellyfin refresh the item, and Bazarr re-reads that show's
         subtitles (once per show, half a minute after the last change, so a bulk run is one scan)."""
         plex.refresh(f["path"])
-        if not self.bazarr_on():
+        if not bazarr.Bazarr().configured:
             return
         key = (app, f["item_id"])
         with self._scan_lock:
@@ -511,7 +514,7 @@ class Engine:
                             writer.remove_sidecar(f["app"], f["item_id"], f["file_id"], new,
                                                   "replaced by Napisync's own subtitle when it dropped the extra name")
                     if old:
-                        os.rename(old, new)
+                        writer.rename(old, new)
                 except OSError as e:
                     log.warning("couldn't rename %s: %s", name, e)
                     continue
@@ -641,6 +644,8 @@ class Engine:
     def _backfill_extras(self):
         """Files checked before Subarr counted other subtitles: count them once, slowly, in the background."""
         time.sleep(30)
+        if settings.get("dry_run"):
+            return   # these change files; they run at the next start once dry run is off
         for fix in (self.rename_tagged_files, self.repair_removed_written, self.clean_written_srt,
                     self.learn_names_backfill, self.recase_generated, self.restore_removed_sdh):
             try:
@@ -661,6 +666,8 @@ class Engine:
     def count_extras(self, app, file_id):
         """How many subtitles besides the one that checked out (for the Remove other subtitles button).
         NULL when there's no subtitle that checked out."""
+        if not features.REMOVE_TRACKS:
+            return   # only that button needs it, and it reads the video
         f = db.q1("SELECT * FROM files WHERE app=? AND file_id=?", (app, file_id))
         n = None
         if f and f["status"] in OK_STATES:
@@ -846,7 +853,7 @@ class Engine:
             self._set(app, file_id, status="in_sync", detail=f"Picture subtitles ({kind}): {v['detail']}", **store)
         elif v["kind"] in sync.FIXABLE:
             msg = (f"Picture subtitles ({kind}) are out of sync: {v['detail']} They're images, so Napisync can't "
-                   "re-time them; Generate makes a text subtitle instead.")
+                   "re-time them." + self.new_hint())
             auto = self.will_replace(anime) and not settings.get("dry_run") and not report
             self._set(app, file_id, status="bad", detail=msg + (" A replacement is queued." if auto else ""), **store)
             if auto:
@@ -999,10 +1006,10 @@ class Engine:
         elif kind in ("mismatch", "unclear"):
             anime = self.is_anime(item)
             auto = self.will_replace(anime)
-            msg = v["detail"] + (" Not monitored, so nothing was changed: press Generate to replace it." if report else
+            msg = v["detail"] + (" Not monitored, so nothing was changed." + self.new_hint() if report else
                                  " Dry run: would replace it." if dry else
                                  " A replacement is queued." if auto and not manual else
-                                 " Use Generate to make a new one.")
+                                 self.new_hint())
             self._set(app, file_id, status="bad", detail=msg, **store)
             if auto and not manual and not dry:
                 self.replace(app, file_id, name, "the subtitle can't be fixed", manual, anime=anime)
@@ -1026,7 +1033,7 @@ class Engine:
                 self._set(app, file_id, status="bad", detail=msg + " A replacement is queued.")
                 self.replace(app, file_id, name, "re-timing failed", manual, anime=anime)
             else:
-                self._set(app, file_id, status="bad", detail=msg + " Use Generate to make a new one.")
+                self._set(app, file_id, status="bad", detail=msg + self.new_hint())
             db.log("failed", f"Couldn't re-time {name}", msg, app, f["item_id"], file_id)
             notify.send("failed", f"Couldn't re-time {name}", msg)
             return
@@ -1039,8 +1046,12 @@ class Engine:
             self._set(app, file_id, status="out_of_sync",
                       detail=f"{v['detail']} Napisync can't write next to the video (media mounted read-only?).")
             return
-        cid = writer.save(app, f["item_id"], file_id, "retime", path, new.dumps(), replace,
-                          {"verdict": v["kind"], "detail": v["detail"]})
+        try:
+            cid = writer.save(app, f["item_id"], file_id, "retime", path, new.dumps(), replace,
+                              {"verdict": v["kind"], "detail": v["detail"]})
+        except settings.DryRun as e:   # switched on while this check was running
+            self._set(app, file_id, status="out_of_sync", detail=f"{v['detail']} {e}")
+            return
         extra = self.strip_if_bad(app, f, local, src, bad=True)
         msg = f"{v['detail']} Re-timed and confirmed: {vv['detail']}{extra}"
         self._set(app, file_id, status="fixed", detail=msg, sig=local_sig(local),
@@ -1051,6 +1062,11 @@ class Engine:
 
     # ------------------------------------------------------------- replacing: Bazarr first, then Whisper
     @staticmethod
+    def new_hint():
+        """What you can do about a subtitle that re-timing can't save."""
+        return " Use Generate to make a new one." if features.GENERATE else " Wybierz inne napisy w Bazarrze."
+
+    @staticmethod
     def bazarr_on():
         return bazarr.Bazarr().configured and bool(settings.get("bazarr_replace"))
 
@@ -1058,7 +1074,7 @@ class Engine:
     def auto_generates(anime=False):
         """Whisper may generate on its own. Not for anime unless allowed: a translation made by Whisper from
         Japanese is rough, so for anime only Bazarr is asked automatically and Generate is up to you."""
-        return not anime or bool(settings.get("anime_auto_generate"))
+        return features.GENERATE and (not anime or bool(settings.get("anime_auto_generate")))
 
     def will_replace(self, anime=False):
         return (bool(settings.get("auto_generate_bad")) and self.auto_generates(anime)) or self.bazarr_on()
@@ -1070,7 +1086,7 @@ class Engine:
         if anime is None:
             f = db.q1("SELECT item_id FROM files WHERE app=? AND file_id=?", (app, file_id)) or {}
             anime = self.is_anime(db.q1("SELECT * FROM items WHERE app=? AND item_id=?", (app, f.get("item_id"))))
-        gen_after = bool(manual or (settings.get("auto_generate_missing" if missing else "auto_generate_bad")
+        gen_after = features.GENERATE and bool(manual or (settings.get("auto_generate_missing" if missing else "auto_generate_bad")
                                     and self.auto_generates(anime)))
         if self.bazarr_on():
             self._set(app, file_id, status="bazarr_queued", detail=f"Asking Bazarr for a better subtitle ({why}).")
@@ -1098,6 +1114,7 @@ class Engine:
         f = db.q1("SELECT * FROM files WHERE app=? AND file_id=?", (app, file_id))
         if not f or f["status"] not in ("bazarr_queued", "bazarr_wait"):
             return
+        settings.guard_dry_run("wymiana napisów przez Bazarra")
         item = db.q1("SELECT * FROM items WHERE app=? AND item_id=?", (app, f["item_id"])) or {}
         name = f"{item.get('title', '?')} {f['label'] if app == 'sonarr' else ''}".strip()
         if not item.get("enabled") and not manual:
@@ -1130,16 +1147,16 @@ class Engine:
         def give_up(reason):
             # leave things as they were (the original bad subtitle back in place), then generate if allowed
             if current and os.path.isfile(current) and (not original or current != original[0]):
-                os.remove(current)
+                writer.delete(current)
             if original and os.path.isfile(original[1]):
-                os.replace(original[1], original[0])
+                writer.put_back(original[1], original[0])
             msg = f"Bazarr had nothing better ({reason})." + (f" Tried: {'; '.join(notes)}." if notes else "")
             db.log("info", f"Bazarr: nothing in sync for {name}", msg, app, f["item_id"], file_id)
             if gen_after:
                 self._set(app, file_id, status="bad", detail=msg + " Generating one instead.")
                 self.queue_generation(app, file_id, name, "Bazarr had no subtitle in sync", manual, model)
             else:
-                self._set(app, file_id, status="bad", detail=msg + " Use Generate to make one with Whisper.")
+                self._set(app, file_id, status="bad", detail=msg + self.new_hint())
             self.refresh_item(app, f["item_id"])
 
         if media_id is None:
@@ -1162,7 +1179,7 @@ class Engine:
             while attempts < max_tries:
                 if self.bazarr_downloads_today() >= cap:
                     if original and os.path.isfile(original[1]) and not os.path.isfile(original[0]):
-                        os.replace(original[1], original[0])
+                        writer.put_back(original[1], original[0])
                     self._set(app, file_id, status="bazarr_wait",
                               detail=f"Bazarr's daily limit ({cap} download{'s' if cap != 1 else ''}) is used up. Napisync tries again tomorrow.")
                     return self.refresh_item(app, f["item_id"])
@@ -1173,13 +1190,13 @@ class Engine:
                     hist = b.downloaded_by_bazarr(app, media_id, current)
                     before = mine()
                     before.pop(current, None)
-                    if hist:
+                    if hist and manual:   # only when you asked: a blacklist entry in Bazarr is hard to undo
                         log_try(f"{hist['provider']}:{hist['subs_id']}", "blacklist")
                         b.blacklist(app, f["item_id"], media_id, hist)  # Bazarr deletes it and searches again
                         notes.append(f"blacklisted the {hist['provider']} subtitle")
                         attempts += 1
                     elif os.path.isfile(current):
-                        os.remove(current)  # not Bazarr's; a copy is kept for Restore
+                        writer.delete(current)  # a copy is kept for Restore
                     current = None
                     new = changed(before)
                 if not new:
@@ -1241,12 +1258,19 @@ class Engine:
             return give_up(f"tried {attempts}")
         except bazarr.BazarrError as e:
             return give_up(str(e))
+        except BaseException:   # stopped, dry run switched on, a crash: never leave the video without its subtitle
+            with writer.undoing():
+                if current and os.path.isfile(current) and original and current != original[0]:
+                    writer.delete(current)
+                if original and os.path.isfile(original[1]):
+                    writer.put_back(original[1], original[0])
+            raise
 
     def strip_if_bad(self, app, f, local, src, bad=None):
         """With "Remove out-of-sync embedded tracks" on, remux out the embedded track (text or picture) that
         Subarr found to be bad. Never a track that checked out fine or couldn't be judged."""
         on = settings.get("remove_bad_embedded") or settings.get("subs_only_mine")
-        if not on or not src or src.get("kind") not in ("embedded", "image"):
+        if not features.REMOVE_TRACKS or not on or not src or src.get("kind") not in ("embedded", "image"):
             return ""
         if bad is None:
             kind = (db.jload(f.get("verdict"), {}) or {}).get("kind")
@@ -1272,7 +1296,7 @@ class Engine:
 
     def queue_tidy(self, app, item_id):
         """Monitored files whose subtitles haven't been tidied since they last changed."""
-        if not settings.get("subs_only_mine") or settings.get("dry_run"):
+        if not features.REMOVE_TRACKS or not settings.get("subs_only_mine") or settings.get("dry_run"):
             return
         item = db.q1("SELECT enabled FROM items WHERE app=? AND item_id=?", (app, item_id))
         if not item or not item["enabled"]:
@@ -1376,6 +1400,8 @@ class Engine:
 
     def job_tidy(self, app, file_id, everything=False):
         f = db.q1("SELECT * FROM files WHERE app=? AND file_id=?", (app, file_id))
+        if not features.REMOVE_TRACKS:
+            return
         if not f or settings.get("dry_run") or f["status"] not in (OK_STATES if everything else self.TIDY_STATES):
             return
         item = db.q1("SELECT * FROM items WHERE app=? AND item_id=?", (app, f["item_id"])) or {}
@@ -1477,6 +1503,9 @@ class Engine:
         f = db.q1("SELECT * FROM files WHERE app=? AND file_id=?", (app, file_id))
         if not f or f["status"] != "gen_queued":
             return
+        settings.guard_dry_run("generowanie napisów")
+        if not features.GENERATE:
+            return self.undo_queued_status(("generate", app, file_id), "Generowanie napisów jest wyłączone.")
         it = db.q1("SELECT enabled FROM items WHERE app=? AND item_id=?", (app, f["item_id"])) or {}
         if not it.get("enabled") and not manual:
             self._set(app, file_id, status="bad" if f["verdict"] else "missing")
@@ -1601,7 +1630,8 @@ class Engine:
         self.job_check(app, file_id, manual=True)
 
     def job_restore(self, change_id):
-        ch = writer.restore(change_id)
+        with writer.undoing():   # you clicked Restore: allowed in dry run
+            ch = writer.restore(change_id)
         db.x("UPDATE files SET status='ignored', detail=?, sig=NULL WHERE app=? AND file_id=?",
              ("Restored the original. Napisync leaves this file alone until you press Check.", ch["app"], ch["file_id"]))
         f = db.q1("SELECT * FROM files WHERE app=? AND file_id=?", (ch["app"], ch["file_id"]))

@@ -7,12 +7,32 @@ import json
 import logging
 import os
 import shutil
+import threading
 import time
+from contextlib import contextmanager
 
-from . import db, languages, media, peer, settings
+from . import db, features, languages, media, peer, settings
 
 log = logging.getLogger("subarr.writer")
 BACKUP_DIR = ".subarr-backup"
+_undo = threading.local()
+
+
+@contextmanager
+def undoing():
+    """Putting originals back is allowed in dry run too: a Restore you clicked, or a job that was interrupted."""
+    before = getattr(_undo, "on", False)
+    _undo.on = True
+    try:
+        yield
+    finally:
+        _undo.on = before
+
+
+def guard(what):
+    """Every function here that changes the library calls this first."""
+    if not getattr(_undo, "on", False):
+        settings.guard_dry_run(what)
 
 
 def target_path(video, lang, ext):
@@ -29,6 +49,7 @@ def writable(path):
 
 def backup(path):
     """Move a file into the backup folder next to it. Returns the backup path."""
+    guard("przeniesienie pliku do kopii")
     folder = os.path.join(os.path.dirname(path), BACKUP_DIR)
     os.makedirs(folder, exist_ok=True)
     dest = os.path.join(folder, f"{time.strftime('%Y%m%d-%H%M%S')}.{os.path.basename(path)}")
@@ -38,6 +59,7 @@ def backup(path):
 
 def keep_copy(path):
     """Copy a file into the backup folder (for when something else is about to delete it)."""
+    guard("kopia pliku")
     folder = os.path.join(os.path.dirname(path), BACKUP_DIR)
     os.makedirs(folder, exist_ok=True)
     dest = os.path.join(folder, f"{time.strftime('%Y%m%d-%H%M%S')}.{os.path.basename(path)}")
@@ -51,7 +73,24 @@ def record(app, item_id, file_id, kind, path, moved, extra=None):
                 (time.time(), app, item_id, file_id, kind, path, None, json.dumps({**(extra or {}), "moved": moved})))
 
 
+def delete(path):
+    guard("usunięcie pliku napisów")
+    os.remove(path)
+
+
+def put_back(bak, path):
+    """A kept original returns to its place."""
+    guard("przywrócenie pliku")
+    os.replace(bak, path)
+
+
+def rename(old, new):
+    guard("zmiana nazwy pliku napisów")
+    os.rename(old, new)
+
+
 def write_text(path, text):
+    guard("zapis napisów")
     tmp = path + ".subarr-tmp"
     with open(tmp, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
@@ -79,6 +118,9 @@ def save(app, item_id, file_id, kind, path, text, replace=(), extra=None):
 
 def remove_embedded(app, item_id, file_id, video, sub_n):
     """Remux the video without one subtitle track, or a list of them. Original kept in the backup folder."""
+    guard("zmiana pliku wideo")
+    if not features.REMOVE_TRACKS:
+        raise RuntimeError("usuwanie ścieżek z wideo jest wyłączone")
     st = os.stat(video)
     if st.st_nlink > 1:
         raise RuntimeError("the file is hardlinked (probably still seeding), so it wasn't rewritten")
@@ -115,6 +157,7 @@ def remove_sidecar(app, item_id, file_id, path, why=""):
 
 def restore(change_id):
     """Undo a change: remove what Subarr wrote and put the originals back."""
+    guard("przywrócenie oryginału")
     ch = db.q1("SELECT * FROM changes WHERE id=?", (change_id,))
     if not ch or ch["status"] != "active":
         raise RuntimeError("nothing to restore")
@@ -134,6 +177,8 @@ def restore(change_id):
 
 def cleanup(days, video_days=None):
     """Delete originals older than the backup period (original videos: their own, shorter period)."""
+    if settings.get("dry_run"):
+        return 0
     cutoff = time.time() - days * 86400
     vcut = time.time() - (video_days if video_days is not None else days) * 86400
     n = 0
@@ -187,6 +232,7 @@ def backup_usage():
 def clear_backups(videos_only=False):
     """Delete backups now (the "Clear backups" button). Restore no longer works for what's deleted.
     Returns (files, bytes) deleted."""
+    guard("usunięcie kopii")
     n = size = 0
     for d in backup_folders():
         for name in os.listdir(d):

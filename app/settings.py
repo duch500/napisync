@@ -20,23 +20,23 @@ DEFAULTS = {
     "scan_interval_min": 360,
     "path_mappings": "",               # lines of  /path/in/sonarr=/path/in/subarr
     "subtitle_language": "eng",        # the subtitle language you want
-    "auto_fix": True,                  # re-time out-of-sync subtitles
+    "auto_fix": False,                 # re-time out-of-sync subtitles
     "auto_generate_missing": False,    # generate when there is no subtitle at all
-    "auto_generate_bad": True,         # generate when a subtitle can't be fixed (wrong episode, different cut...)
+    "auto_generate_bad": False,        # generate when a subtitle can't be fixed (wrong episode, different cut...)
     "monitor_new": False,              # new shows/movies from Sonarr/Radarr start monitored
     "assume_untagged_sidecar": True,   # a sidecar with no language in its name counts as your language
     "check_forced": False,
     "trust_disc_subs": True,           # picture subtitles (PGS/VobSub) count as good unless their timing is clearly off             # forced subtitles only cover a few lines: skipped by default
     # subtitle clean-up: keep only your language (one regular, one SDH, one forced) plus "also keep" languages
     "keep_sdh_forced": True,           # "Remove other subtitles" keeps one SDH and one forced in your language
-    "clean_codes": True,               # remove \h, \N, {\i1} etc. from SRT/VTT files (players show them as text)
-    "subs_only_mine": True,
+    "clean_codes": False,              # remove \h, \N, {\i1} etc. from SRT/VTT files (players show them as text)
+    "subs_only_mine": False,
     "subs_also_keep": "",
     "remove_bad_embedded": False,      # remux out an embedded track that was out of sync (sidecar written instead)
     # bazarr: try a better human-made subtitle before generating
     "bazarr_url": "",
     "bazarr_api_key": "",
-    "bazarr_replace": True,            # when a subtitle can't be fixed (or is missing and generation is on)
+    "bazarr_replace": False,           # when a subtitle can't be fixed (or is missing and generation is on)
     # anime: subtitles translated from the Japanese don't match an English dub word for word
     "anime_detect": True,              # Sonarr series type Anime, an "anime" tag, or genre Anime
     "anime_auto_generate": False,      # let Whisper generate for anime on its own (otherwise only Bazarr is asked)
@@ -83,6 +83,16 @@ DEFAULTS = {
     "picture_check_done": False,
     "gen_auto_done": False,
 }
+
+class DryRun(Exception):
+    """Something tried to change files or another app while dry run is on."""
+
+
+def guard_dry_run(what):
+    """Called right before any change. The last line of defence: jobs queued earlier end up here too."""
+    if get("dry_run"):
+        raise DryRun(f"Dry run: {what} - pominięte, nic nie zmieniono.")
+
 
 SECRET_KEYS = {"sonarr_api_key", "radarr_api_key", "bazarr_api_key", "dubbarr_api_key", "plex_token", "jellyfin_api_key", "secret_key", "api_key"}
 

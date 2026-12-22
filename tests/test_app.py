@@ -259,8 +259,13 @@ time.sleep(1.5)
 
 from app import asr, db, settings  # noqa: E402
 from app import engine as engine_mod  # noqa: E402
+from app import features  # noqa: E402
 from app.engine import engine  # noqa: E402
 from app.main import app  # noqa: E402
+
+# Napisync ships these inherited functions switched off; this file keeps covering them.
+features.GENERATE = features.REMOVE_TRACKS = features.DUBBARR = True
+LEGACY = {"auto_fix": True, "auto_generate_bad": True, "clean_codes": True, "bazarr_replace": True}
 
 # ------------------------------------------------------------------ simulated Whisper
 state = {}
@@ -314,6 +319,8 @@ with TestClient(app, base_url="http://localhost") as c:
                follow_redirects=False)
     check(r.status_code == 303 and db.q1("SELECT 1 FROM users"), "setup creates the login")
     H = {"X-CSRF-Token": csrf}
+    for k_, v_ in LEGACY.items():
+        settings.set(k_, v_)
     # no path mapping given: Sonarr says /tv/..., the share is somewhere else; Subarr must work it out
     r = c.post("/api/settings", headers=H, json={"sonarr_url": f"http://127.0.0.1:{PORT}", "sonarr_api_key": "k"})
     check(r.status_code == 200, "settings save")
@@ -385,8 +392,8 @@ with TestClient(app, base_url="http://localhost") as c:
     got = subs.load(stem[4] + ".en.srt") if os.path.isfile(stem[4] + ".en.srt") else None
     check(got and got.cues[5].text == truth[5][2] and not os.path.isfile(stem[4] + ".srt"),
           "E04 now has Bazarr's right subtitle; the wrong untagged .srt is gone (kept in backup)")
-    check("bad-1" in B["blacklist"] and B["downloads"] == 2,
-          "E04 Bazarr's higher-scoring wrong pick was blacklisted, its next pick checked and kept")
+    check(not B["blacklist"] and B["downloads"] == 2,
+          "E04 Bazarr's higher-scoring wrong pick rejected, the next one kept; nothing blacklisted on its own")
     check(fstat(3)["status"] == "generated", "E03: nothing on Bazarr, so Whisper generated one")
     f8 = fstat(8)
     check(f8["status"] == "fixed" and "line by line" in (f8["detail"] or ""),

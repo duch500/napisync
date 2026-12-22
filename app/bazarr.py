@@ -35,6 +35,8 @@ class Bazarr:
     def _req(self, method, path, timeout=60, **kw):
         if not self.configured:
             raise BazarrError("Bazarr is not configured")
+        if method != "GET":
+            settings.guard_dry_run("zmiana w Bazarrze")
         try:
             r = httpx.request(method, f"{self.url}/api/{path}", headers={"X-API-KEY": self.api_key},
                               timeout=timeout, **kw)

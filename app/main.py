@@ -13,7 +13,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import arr, asr, auth, bazarr, db, languages, notify, peer, settings, vocab, writer
+from . import arr, asr, auth, bazarr, db, features, languages, notify, peer, settings, vocab, writer
 from .engine import JOB_NAMES, engine, job_text
 
 __version__ = "0.1.0"
@@ -98,6 +98,7 @@ templates.env.globals["STATUS"] = STATUS
 templates.env.globals["TABS"] = TABS
 templates.env.globals["version"] = __version__
 templates.env.globals["upstream"] = UPSTREAM
+templates.env.globals["features"] = features
 templates.env.globals["lang_choices"] = languages.choices
 # Regenerate menu: biggest first. "next bigger than the one used" is marked as the suggestion.
 REGEN_MODELS = [("large-v3", "Most accurate; best for translating"), ("large-v3-turbo", "Nearly as good, faster"),
@@ -249,6 +250,9 @@ def ids_of(data):
         except (TypeError, ValueError):
             pass
     return out
+
+
+OFF = "Ta funkcja jest wyłączona w Napisync."
 
 
 def app_of(data):
@@ -528,6 +532,8 @@ LANE_INFO = {
 def tasks_state():
     lanes = []
     for name, jobs, total in engine.snapshot(200):
+        if name == "heavy" and not total and not features.GENERATE:
+            continue
         title, note = LANE_INFO[name]
         kinds = sorted(engine.kinds(name).items(), key=lambda kv: -kv[1])
         rows = []
@@ -559,6 +565,8 @@ def api_backups():
 @app.post("/api/backups/clear")
 async def api_backups_clear(request: Request):
     data = await body(request)
+    if settings.get("dry_run"):
+        return JSONResponse({"error": "Dry run jest włączony: kopie zostają."}, 400)
     videos_only = data.get("what") == "videos"
     n, size = writer.clear_backups(videos_only)
     what = "original videos" if videos_only else "backups"
@@ -650,6 +658,8 @@ async def api_items(request: Request, action: str):
         for i in ids:
             engine.enqueue("sync_item", app_name, i)
         return {"ok": True}
+    if action == "generate" and not features.GENERATE:
+        return JSONResponse({"error": OFF}, 400)
     if action in ("fix", "generate", "bazarr"):
         # Fix all: re-time out-of-sync files. Generate all: files missing a subtitle or that can't be fixed
         # (Bazarr first if connected, then Whisper with the chosen model).
@@ -691,7 +701,7 @@ def peer_hello():
 @app.get("/api/peer/subs_policy")
 def peer_subs_policy():
     """For Dubbarr: which subtitle languages to keep when it remuxes. Subarr owns this choice."""
-    return {"keep_all": not settings.get("subs_only_mine"), "languages": sorted(engine.keep_langs())}
+    return {"keep_all": not (features.REMOVE_TRACKS and settings.get("subs_only_mine")), "languages": sorted(engine.keep_langs())}
 
 
 @app.get("/api/peer/files")
@@ -763,6 +773,9 @@ async def api_files(request: Request, action: str):
     app_name, ids = app_of(data), ids_of(data)
     if not app_name or not ids:
         return JSONResponse({"error": "nothing selected"}, 400)
+    if (action in ("generate", "regenerate") and not features.GENERATE) or \
+            (action == "cleanup" and not features.REMOVE_TRACKS):
+        return JSONResponse({"error": OFF}, 400)
     dry = settings.get("dry_run")
     model = str(data.get("model") or "")
     if action in ("fix", "generate", "bazarr", "replace", "regenerate") and dry:
