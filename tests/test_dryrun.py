@@ -170,6 +170,27 @@ check(T.sums(f"{MEDIA}/f2").get("F.pl.srt") == mine and all(m == "GET" for m, _ 
       "dry run switched on in the middle of a Bazarr try: the subtitle is back in place, nothing downloaded")
 bazarr.Bazarr.candidates = real
 
+# ------------------------------------------------------------------ Bazarr's blacklist: only when you click
+settings.set("dry_run", False)
+settings.set("bazarr_replace", True)
+listed = []
+bazarr.Bazarr.downloaded_by_bazarr = lambda self, app, media_id, path: {"provider": "p", "subs_id": "1", "subtitles_path": path}
+
+
+def blacklist(self, app, item_id, media_id, hist):
+    listed.append(hist["subs_id"])
+    os.remove(hist["subtitles_path"])   # Bazarr deletes the file itself
+
+
+bazarr.Bazarr.blacklist = blacklist
+for job, want in ((("bazarr", "radarr", 2, False), []), (("bazarr_now", "radarr", 2, False), ["1"])):
+    movie(2, v[1], status="bazarr_queued", source={"kind": "sidecar", "path": f"{MEDIA}/f2/F.pl.srt"})
+    engine.enqueue(*job)
+    T.drain()
+    check(listed == want and T.sums(f"{MEDIA}/f2").get("F.pl.srt") == mine,
+          f"{'Try Bazarr clicked: blacklisted' if want else 'automatic: not blacklisted'}, and with nothing better the "
+          f"subtitle comes back -> {listed}")
+
 # ------------------------------------------------------------------ the web side
 from fastapi.testclient import TestClient  # noqa: E402
 
