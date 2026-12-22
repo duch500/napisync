@@ -1,21 +1,43 @@
-"""Writing subtitles next to videos, with every replaced file kept for undo.
+"""Every change to the library goes through here: written safely, with the original kept, and undoable.
 
-Originals go to a hidden `.subarr-backup` folder next to the video (a rename on the same disk, nothing copied),
-and are deleted after the backup period. Restore puts them back exactly.
+Subtitle originals are kept in the app's own folder (originals/<change id>/), on another disk than the library, until you
+delete them. A change goes: copy and its checksum, a note in the database ("pending"), the new file under a hidden name
+next to the film, one more look whether the old file is still the one that was measured, then an atomic switch. So a film
+has its old subtitle or the new one at every moment, and recover() can finish or take back a change that was cut short.
+
+Original videos (inherited, switched off) stay in `.subarr-backup` next to the video.
 """
+import hashlib
 import json
 import logging
 import os
 import shutil
+import stat
 import threading
 import time
 from contextlib import contextmanager
 
-from . import db, features, languages, media, peer, settings
+from . import db, features, history, languages, media, peer, settings
 
 log = logging.getLogger("subarr.writer")
 BACKUP_DIR = ".subarr-backup"
+FIXED = "Poprawione Napisync"      # in the name of a file made from a track inside the video
 _undo = threading.local()
+
+
+STALE = "Plik zmienił się w międzyczasie, więc nic nie zapisano. Spróbuj ponownie."
+
+
+class Changed(RuntimeError):
+    """The file isn't the one that was measured any more. Nothing was written."""
+
+
+class CantRestore(RuntimeError):
+    """This change can't be undone; the message says why."""
+
+
+class ChangedSince(CantRestore):
+    """Somebody else changed the file after Napisync did: undoing needs your word for it."""
 
 
 @contextmanager
@@ -64,81 +86,271 @@ def target_path(video, lang, ext):
     return ".".join([stem, languages.file_code(lang), ext])
 
 
+def fixed_path(video, lang, ext):
+    """For a corrected copy of a track inside the video: a name of its own, so players show which one is which."""
+    return ".".join([os.path.splitext(video)[0], FIXED, languages.file_code(lang), ext])
+
+
 def writable(path):
     d = os.path.dirname(path) or "."
     return os.path.isdir(d) and os.access(d, os.W_OK)
 
 
-def backup(path):
-    """Move a file into the backup folder next to it. Returns the backup path."""
-    guard("przeniesienie pliku do kopii")
-    folder = os.path.join(os.path.dirname(path), BACKUP_DIR)
-    os.makedirs(folder, exist_ok=True)
-    dest = os.path.join(folder, f"{time.strftime('%Y%m%d-%H%M%S')}.{os.path.basename(path)}")
-    os.replace(path, dest)
-    _note(folder)
-    return dest
+# ------------------------------------------------------------------ the pieces of a safe change
+
+def sha(data):
+    return None if data is None else hashlib.sha256(data).hexdigest()
 
 
-def keep_copy(path):
-    """Copy a file into the backup folder (for when something else is about to delete it)."""
-    guard("kopia pliku")
-    folder = os.path.join(os.path.dirname(path), BACKUP_DIR)
-    os.makedirs(folder, exist_ok=True)
-    dest = os.path.join(folder, f"{time.strftime('%Y%m%d-%H%M%S')}.{os.path.basename(path)}")
-    shutil.copy2(path, dest)
-    _note(folder)
-    return dest
+def _read(path):
+    """The file's bytes, None if there's no such file (in a folder that is there)."""
+    if os.path.islink(path):
+        raise RuntimeError(f"{os.path.basename(path)} jest dowiązaniem symbolicznym, więc zostaje bez zmian")
+    try:
+        with open(path, "rb") as f:
+            return f.read()
+    except FileNotFoundError:
+        if not os.path.isdir(os.path.dirname(path) or "."):
+            raise
+        return None
 
 
-def record(app, item_id, file_id, kind, path, moved, extra=None):
-    """Log a change made outside save() so Restore can undo it."""
-    return db.x("INSERT INTO changes (ts, app, item_id, file_id, kind, path, backup_path, extra) VALUES (?,?,?,?,?,?,?,?)",
-                (time.time(), app, item_id, file_id, kind, path, None, json.dumps({**(extra or {}), "moved": moved})))
+def _sync_folder(folder):
+    if os.name == "posix":
+        fd = os.open(folder, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        except OSError:      # some network shares can't: the switch itself is atomic all the same
+            pass
+        finally:
+            os.close(fd)
 
 
-def delete(path):
-    guard("usunięcie pliku napisów")
-    os.remove(path)
+def _write_through(path, data):
+    with open(path, "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    with open(path, "rb") as f:
+        if f.read() != data:
+            raise OSError("zapisany plik różni się od tego, co miało w nim być")
 
 
-def put_back(bak, path):
-    """A kept original returns to its place."""
-    guard("przywrócenie pliku")
-    os.replace(bak, path)
-    _note(os.path.dirname(bak))
+def _tmp(cid, path):
+    return os.path.join(os.path.dirname(path), f".napisync-{cid}.tmp")
+
+
+def _unlink(path):
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+def _switch(cid, path, data, before):
+    """path becomes `data` (None: it goes away), if it still is what it was: `before`, a checksum."""
+    if data is None:
+        if sha(_read(path)) != before:
+            raise Changed(path)
+        os.remove(path)
+        return
+    tmp = _tmp(cid, path)
+    try:
+        _write_through(tmp, data)
+        try:
+            os.chmod(tmp, stat.S_IMODE(os.stat(path).st_mode))
+        except OSError:
+            pass
+        if sha(_read(path)) != before:
+            raise Changed(path)
+        os.replace(tmp, path)
+    except BaseException:
+        _unlink(tmp)
+        raise
+    _sync_folder(os.path.dirname(path))
+
+
+def originals():
+    return os.path.join(db.CONFIG_DIR, "originals")
+
+
+def _keep(cid, before):
+    """Copy what's there now to the app's own folder. {path: copy, or None where there was no file}"""
+    folder, out = os.path.join(originals(), str(cid)), {}
+    for n, (path, data) in enumerate(before.items()):
+        out[path] = None
+        if data is not None:
+            os.makedirs(folder, exist_ok=True)
+            out[path] = os.path.join(folder, f"{n}.{os.path.basename(path)[-120:]}")
+            _write_through(out[path], data)
+    if os.path.isdir(folder):
+        _sync_folder(folder)
+    return out
+
+
+def _forget(cid):
+    """A change that never happened."""
+    shutil.rmtree(os.path.join(originals(), str(cid)), ignore_errors=True)
+    db.x("DELETE FROM changes WHERE id=? AND status='pending'", (cid,))
+
+
+def _open_change(app, item_id, file_id, kind, path, lang=None, batch=None, undo_of=None):
+    return db.x("INSERT INTO changes (ts, app, item_id, file_id, kind, path, lang, batch, undo_of, status) "
+                "VALUES (?,?,?,?,?,?,?,?,?,'pending')",
+                (time.time(), app, item_id, file_id, kind, path, lang, batch, undo_of))
+
+
+def _describe(cid, rows, extra=None):
+    """rows: [path, copy, checksum before, checksum after]; no file: None."""
+    db.x("UPDATE changes SET extra=? WHERE id=?", (json.dumps(
+        {**(extra or {}), "files": rows, "moved": [[p, bak] for p, bak, _, _ in rows if bak]}), cid))
+
+
+def _kept(bak, checksum):
+    """The bytes of a kept original, proven to be the right ones."""
+    try:
+        with open(bak, "rb") as f:
+            data = f.read()
+    except FileNotFoundError:
+        raise CantRestore("Kopii oryginału już nie ma.") from None
+    if sha(data) != checksum:
+        raise CantRestore("Kopia oryginału jest uszkodzona (inna suma kontrolna), więc nic nie zmieniono.")
+    return data
+
+
+def _apply(app, item_id, file_id, kind, path, files, extra=None, expect=None, was=None, **row):
+    """files: {path: new bytes, or None to remove it}. expect: {path: checksum it was measured with, None: no file}.
+    was: the old text, when it isn't a file (a track inside the video). All of it happens, or nothing. Returns the id."""
+    guard("zapis napisów")
+    before = {p: _read(p) for p in files}
+    for p, want in (expect or {}).items():
+        if sha(before.get(p)) != want:
+            raise Changed(p)
+    view = history.preview(before.get(path) if was is None else was, files.get(path), path, row.get("lang"))
+    cid, done = _open_change(app, item_id, file_id, kind, path, **row), []
+    try:
+        copies = _keep(cid, before)
+        rows = [[p, copies[p], sha(before[p]), sha(new)] for p, new in files.items()]
+        _describe(cid, rows, {**(extra or {}), "preview": view})
+        for p in sorted(files, key=lambda p: files[p] is None):      # write first, remove after
+            if files[p] != before[p]:
+                guard("zapis napisów")       # switched on a moment ago?
+                _switch(cid, p, files[p], sha(before[p]))
+                done.append(p)
+        db.x("UPDATE changes SET status='active' WHERE id=?", (cid,))
+    except BaseException:
+        try:
+            for p in reversed(done):
+                _switch(cid, p, before[p], sha(files[p]))
+            _forget(cid)
+        except (OSError, RuntimeError) as e:      # the library went away: recover() sees to it when it's back
+            log.warning("change %s stays unfinished: %s", cid, e)
+        raise
+    return cid
+
+
+def recover():
+    """Changes that were cut short (power, a killed container, the NAS): finish them or take them back."""
+    for ch in db.q("SELECT * FROM changes WHERE status='pending' ORDER BY id DESC"):
+        extra = db.jload(ch["extra"], {}) or {}
+        rows = extra.get("files") or []
+        try:
+            if not all(os.path.isdir(os.path.dirname(p)) for p, *_ in rows):
+                continue      # that folder isn't there now: later
+            with undoing():
+                for p, *_ in rows:
+                    _unlink(_tmp(ch["id"], p))
+                now = {p: sha(_read(p)) for p, *_ in rows}
+                if not rows or any(now[p] != after for p, _, _, after in rows):
+                    for p, bak, was, after in rows:
+                        if was != now[p] and (now[p] is None or now[p] == after):
+                            _switch(ch["id"], p, _kept(bak, was) if bak else None, now[p])
+                    now = {p: sha(_read(p)) for p, *_ in rows}
+                    if all(now[p] == was for p, _, was, _ in rows):
+                        _forget(ch["id"])
+                        log.info("change %s was cut short: taken back", ch["id"])
+                        continue
+                    # somebody else's version is there by now: it stays, and the original can still be put back
+                    _describe(ch["id"], [[p, bak, was, now[p]] for p, bak, was, _ in rows], extra)
+            db.x("UPDATE changes SET status='active' WHERE id=?", (ch["id"],))
+            log.info("change %s was cut short: it's complete", ch["id"])
+        except (OSError, RuntimeError) as e:
+            log.warning("couldn't settle change %s yet: %s", ch["id"], e)
+
+
+# ------------------------------------------------------------------ changes
+
+def save(app, item_id, file_id, kind, path, text, replace=(), extra=None, **kw):
+    """Write `text` to `path`; files in `replace` go away. Their originals are kept. Returns the change id."""
+    files = {path: text.encode("utf-8")}
+    files.update({p: None for p in replace if p and p != path and os.path.isfile(p)})
+    return _apply(app, item_id, file_id, kind, path, files, extra, **kw)
+
+
+def remove_sidecar(app, item_id, file_id, path, why=""):
+    """Take a subtitle file away from the video (Restore puts it back)."""
+    return _apply(app, item_id, file_id, "remove_sidecar", path, {path: None}, {"why": why})
+
+
+class Swap:
+    """While Bazarr changes the files itself: copies of all of them first, then finish() or cancel()."""
+
+    def __init__(self, app, item_id, file_id, kind, paths, lang=None):
+        guard("wymiana napisów")
+        self.before = {p: _read(p) for p in paths}
+        self.cid = _open_change(app, item_id, file_id, kind, next(iter(paths), None), lang)
+        try:
+            self.copies = _keep(self.cid, self.before)
+            _describe(self.cid, [[p, self.copies[p], sha(d), "?"] for p, d in self.before.items()])
+        except BaseException:
+            _forget(self.cid)
+            raise
+
+    def drop(self, path):
+        """A candidate that's no good. What was there before stays until something better is in place."""
+        guard("usunięcie pliku napisów")
+        if path not in self.before and os.path.isfile(path):
+            os.remove(path)
+
+    def finish(self, path, text=None, gone=(), extra=None):
+        """Keep `path` (rewritten as `text`), without the files in `gone`. Returns the change id."""
+        guard("zapis napisów")
+        if text is not None:
+            _switch(self.cid, path, text.encode("utf-8"), sha(_read(path)))
+        for p in gone:
+            if p != path and os.path.isfile(p):
+                os.remove(p)
+        rows = []
+        for p in dict.fromkeys([*self.before, path]):
+            old, new = self.before.get(p), _read(p)
+            if old != new:
+                rows.append([p, self.copies.get(p), sha(old), sha(new)])
+            elif self.copies.get(p):
+                _unlink(self.copies[p])
+        old = next((d for d in (self.before.get(p) for p in (path, *gone)) if d is not None), None)
+        _describe(self.cid, rows, {**(extra or {}), "preview": history.preview(old, _read(path), path)})
+        db.x("UPDATE changes SET status='active', path=? WHERE id=?", (path, self.cid))
+        return self.cid
+
+    def cancel(self, there):
+        """Everything as it was. there: the files that are there now; new ones came from Bazarr."""
+        with undoing():
+            try:
+                for p, data in self.before.items():
+                    now = _read(p)
+                    if now != data:
+                        _switch(self.cid, p, data, sha(now))
+                for p in there:
+                    if p not in self.before and os.path.isfile(p):
+                        os.remove(p)
+                _forget(self.cid)
+            except (OSError, RuntimeError) as e:
+                log.warning("change %s stays unfinished: %s", self.cid, e)
 
 
 def rename(old, new):
     guard("zmiana nazwy pliku napisów")
     os.rename(old, new)
-
-
-def write_text(path, text):
-    guard("zapis napisów")
-    tmp = path + ".subarr-tmp"
-    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
-        f.write(text)
-    os.replace(tmp, path)
-
-
-def save(app, item_id, file_id, kind, path, text, replace=(), extra=None):
-    """Write `text` to `path`. Files in `replace` (and an existing file at `path`) are backed up first.
-
-    Returns the change id."""
-    moved = []
-    for p in dict.fromkeys(list(replace) + [path]):
-        if p and os.path.isfile(p):
-            moved.append([p, backup(p)])
-    try:
-        write_text(path, text)
-    except OSError:
-        for orig, bak in moved:  # put things back the way they were
-            os.replace(bak, orig)
-        raise
-    return db.x("INSERT INTO changes (ts, app, item_id, file_id, kind, path, backup_path, extra) VALUES (?,?,?,?,?,?,?,?)",
-                (time.time(), app, item_id, file_id, kind, path, None,
-                 json.dumps({**(extra or {}), "moved": moved})))
 
 
 def remove_embedded(app, item_id, file_id, video, sub_n):
@@ -164,7 +376,7 @@ def _remove_embedded(app, item_id, file_id, video, sub_n):
         if not after or len(after["audio"]) != len(before["audio"]) or len(after["subs"]) != len(before["subs"]) - gone \
                 or abs(after["duration"] - before["duration"]) > 1.5:
             raise RuntimeError("the remuxed file didn't check out (tracks or length changed)")
-        bak = backup(video)
+        bak = _set_video_aside(video)
         os.replace(tmp, video)
     finally:
         if os.path.exists(tmp):
@@ -174,42 +386,83 @@ def _remove_embedded(app, item_id, file_id, video, sub_n):
                  json.dumps({"moved": [[video, bak]], "track": sub_n})))
 
 
-def remove_sidecar(app, item_id, file_id, path, why=""):
-    """Move a subtitle file next to the video into the backup folder (Restore puts it back)."""
-    bak = backup(path)
-    return record(app, item_id, file_id, "remove_sidecar", path, [[path, bak]], {"why": why})
+def _set_video_aside(path):
+    """Move a video into the backup folder next to it (a rename: nothing is copied). Returns where it is."""
+    guard("przeniesienie pliku do kopii")
+    folder = os.path.join(os.path.dirname(path), BACKUP_DIR)
+    os.makedirs(folder, exist_ok=True)
+    name = f"{time.strftime('%Y%m%d-%H%M%S')}.{os.path.basename(path)}"
+    dest, n = os.path.join(folder, name), 1
+    while os.path.exists(dest):
+        n += 1
+        dest = os.path.join(folder, f"{n}.{name}")
+    os.replace(path, dest)
+    _note(folder)
+    return dest
 
 
-def restore(change_id):
-    """Undo a change: remove what Subarr wrote and put the originals back."""
+def restore(change_id, force=False, batch=None):
+    """Undo a change, byte for byte. That's a change too, so it can be undone itself.
+
+    force: also when somebody else changed the file since (their version is kept as this change's original)."""
     guard("przywrócenie oryginału")
     ch = db.q1("SELECT * FROM changes WHERE id=?", (change_id,))
     if not ch or ch["status"] != "active":
-        raise RuntimeError("nothing to restore")
+        raise CantRestore("Tej zmiany nie da się cofnąć: jest już cofnięta albo jej kopie usunięto.")
     extra = db.jload(ch["extra"], {}) or {}
+    rows = extra.get("files")
+    if rows is None:
+        return _restore_moved(ch, extra)
+    for p, *_ in rows:
+        if not os.path.isdir(os.path.dirname(p)):
+            raise CantRestore("Folderu filmu już nie ma. Kopia oryginału zostaje.")
+    now = {p: sha(_read(p)) for p, *_ in rows}
+    if any(now[p] != after for p, _, _, after in rows):
+        paths = {p for p, *_ in rows}
+        for r in db.q("SELECT extra FROM changes WHERE status='active' AND id>?", (change_id,)):
+            if any(p in paths and now[p] == after for p, _, _, after in (db.jload(r["extra"], {}) or {}).get("files") or []):
+                raise CantRestore("Ten plik ma nowszą zmianę: najpierw cofnij ją.")
+        if not force:
+            extra["conflict"] = True
+            db.x("UPDATE changes SET extra=? WHERE id=?", (json.dumps(extra), change_id))
+            raise ChangedSince("Plik zmienił się od tamtej pory poza Napisync, więc nic nie zmieniono. Możesz przywrócić "
+                               "oryginał mimo to: obecna wersja trafi do kopii.")
+    files = {p: _kept(bak, was) if was else None for p, bak, was, _ in rows}
+    lang = ch["lang"] or extra.get("lang")
+    cid = _apply(ch["app"], ch["item_id"], ch["file_id"], "undo", ch["path"], files,
+                 {"lang": lang, "of": ch["kind"]}, expect=now, lang=lang, batch=batch, undo_of=change_id)
+    extra.pop("conflict", None)
+    db.x("UPDATE changes SET status='restored', extra=? WHERE id=?", (json.dumps(extra), change_id))
+    if ch["undo_of"]:     # undoing an undo: the first change is in force again, and that's the one to undo next
+        db.x("UPDATE changes SET status='active' WHERE id=? AND status='restored'", (ch["undo_of"],))
+        db.x("UPDATE changes SET status='done' WHERE id=?", (cid,))
+    return ch
+
+
+def _restore_moved(ch, extra):
+    """A change recorded the old way: its originals were moved to a folder next to the video."""
     moved = extra.get("moved") or []
-    missing = [bak for _, bak in moved if not os.path.isfile(bak)]
-    if missing:
-        raise RuntimeError("the kept original is gone (backup period over?)")
+    if [bak for _, bak in moved if not os.path.isfile(bak)]:
+        raise CantRestore("Kopii oryginału już nie ma.")
     if ch["kind"] != "remove_embedded" and ch["path"] and os.path.isfile(ch["path"]):
         if ch["path"] not in [o for o, _ in moved]:
             os.remove(ch["path"])
     for orig, bak in moved:
         os.replace(bak, orig)
         _note(os.path.dirname(bak))
-    db.x("UPDATE changes SET status='restored' WHERE id=?", (change_id,))
+    db.x("UPDATE changes SET status='restored' WHERE id=?", (ch["id"],))
     return ch
 
 
-def cleanup(days, video_days=None):
-    """Delete originals older than the backup period (original videos: their own, shorter period)."""
+# ------------------------------------------------------------------ the kept originals
+
+def cleanup(video_days):
+    """Delete original videos older than their keeping time. Subtitle originals are kept until you delete them."""
     if settings.get("dry_run"):
         return 0
-    cutoff = time.time() - days * 86400
-    vcut = time.time() - (video_days if video_days is not None else days) * 86400
     n = 0
-    for ch in db.q("SELECT * FROM changes WHERE status='active' AND ((kind!='remove_embedded' AND ts<?) OR "
-                   "(kind='remove_embedded' AND ts<?))", (cutoff, vcut)):
+    for ch in db.q("SELECT * FROM changes WHERE status='active' AND kind='remove_embedded' AND ts<?",
+                   (time.time() - video_days * 86400,)):
         for _, bak in (db.jload(ch["extra"], {}) or {}).get("moved") or []:
             try:
                 if os.path.isfile(bak):
@@ -229,47 +482,61 @@ VIDEO_EXT = (".mkv", ".mp4", ".m4v", ".avi", ".ts", ".m2ts", ".mov", ".wmv", ".w
 
 
 def backup_folders():
-    """Every .subarr-backup folder: next to the files Subarr knows, and wherever a change put one."""
+    """Every .subarr-backup folder a change put something in."""
     dirs = set()
-    for r in db.q("SELECT DISTINCT path FROM files"):
-        dirs.add(os.path.join(os.path.dirname(settings.map_path(r["path"])), BACKUP_DIR))
     for ch in db.q("SELECT extra FROM changes WHERE status='active'"):
         for _, bak in (db.jload(ch["extra"], {}) or {}).get("moved") or []:
-            dirs.add(os.path.dirname(bak))
+            if os.path.basename(os.path.dirname(bak)) == BACKUP_DIR:
+                dirs.add(os.path.dirname(bak))
     return sorted(d for d in dirs if os.path.isdir(d))
 
 
+def _own_copies():
+    """[(path, size)] of the originals in the app's own folder."""
+    out = []
+    for d, _, names in os.walk(originals()):
+        for name in names:
+            p = os.path.join(d, name)
+            out.append((p, os.path.getsize(p)))
+    return out
+
+
 def backup_usage():
-    """{videos: {n, bytes}, subtitles: {n, bytes}, folders}, from the database: opening a page never wakes the disks."""
+    """{videos: {n, bytes}, subtitles: {n, bytes}, folders}, without touching the library: a page never wakes its disks."""
     rows = list((settings.get("_backup_sizes") or {}).values())
     total = [sum(r[i] for r in rows) for i in range(4)]
-    return {"videos": {"n": total[0], "bytes": total[1]}, "subtitles": {"n": total[2], "bytes": total[3]},
-            "folders": len(rows)}
+    mine = _own_copies()
+    return {"videos": {"n": total[0], "bytes": total[1]},
+            "subtitles": {"n": total[2] + len(mine), "bytes": total[3] + sum(size for _, size in mine)},
+            "folders": len(rows) + len({os.path.dirname(p) for p, _ in mine})}
 
 
 def clear_backups(videos_only=False):
-    """Delete backups now (the "Clear backups" button). Restore no longer works for what's deleted.
+    """Delete the kept originals now (the "Clear backups" button). Restore no longer works for what's deleted.
     Returns (files, bytes) deleted."""
     guard("usunięcie kopii")
     n = size = 0
-    for d in backup_folders():
-        for name in os.listdir(d):
-            if videos_only and not name.lower().endswith(VIDEO_EXT):
-                continue
-            p = os.path.join(d, name)
-            try:
-                if os.path.isfile(p):
-                    size += os.path.getsize(p)
-                    os.remove(p)
-                    n += 1
-            except OSError as e:
-                log.warning("couldn't delete %s: %s", p, e)
+    doomed = [os.path.join(d, name) for d in backup_folders() for name in os.listdir(d)
+              if not videos_only or name.lower().endswith(VIDEO_EXT)]
+    unfinished = {str(r["id"]) for r in db.q("SELECT id FROM changes WHERE status='pending'")}
+    if not videos_only:
+        doomed += [p for p, _ in _own_copies() if os.path.basename(os.path.dirname(p)) not in unfinished]
+    for p in doomed:
+        try:
+            if os.path.isfile(p):
+                size += os.path.getsize(p)
+                os.remove(p)
+                n += 1
+        except OSError as e:
+            log.warning("couldn't delete %s: %s", p, e)
+    for d in {os.path.dirname(p) for p in doomed}:
         try:
             if not os.listdir(d):
                 os.rmdir(d)
         except OSError:
             pass
-        _note(d)
+        if os.path.basename(d) == BACKUP_DIR:
+            _note(d)
     q = "UPDATE changes SET status='expired' WHERE status='active'"
     db.x(q + (" AND kind='remove_embedded'" if videos_only else ""))
     return n, size

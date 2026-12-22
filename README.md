@@ -14,6 +14,7 @@ Napisync sprawdza, czy napisy w bibliotece Sonarra i Radarra pasują do dźwięk
 - Odniesieniem jest oryginalna ścieżka dźwiękowa, a nie lektor ani dubbing.
 - Automatyczna naprawa obejmuje tylko stałe przesunięcie i znane pary fps, przy co najmniej 4 zgodnych punktach.
 - Dry run blokuje zapis w jednym miejscu, także dla zadań, które już czekały w kolejce.
+- Przed każdą zmianą powstaje kopia oryginału poza biblioteką. Każdą zmianę napisów można cofnąć, bajt w bajt.
 - Praca w tle odbywa się tylko w wybranych godzinach, żeby nie budzić dysków.
 - Plik wideo nie jest zmieniany. Usuwanie ścieżek i generowanie napisów Whisperem są wyłączone.
 

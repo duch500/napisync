@@ -13,7 +13,7 @@ import re
 import threading
 import time
 
-from . import (arr, asr, bazarr, db, features, generate, languages, library, media, notify, pathfind, peer, plex, results, settings, subs,
+from . import (arr, asr, bazarr, db, features, generate, history, languages, library, media, notify, pathfind, peer, plex, results, settings, subs,
                sync, vocab, writer)
 
 log = logging.getLogger("subarr.engine")
@@ -118,6 +118,7 @@ class Engine:
         self.offline = {}   # library folder that doesn't answer -> since when
         self.parked = []    # (folder, job) waiting for it to come back
         self.in_sync = {}   # of the file being checked: see job_check
+        self.batch = None   # changes made now belong together: "Fix all"
         self.nodub = {}   # app -> {file_id}: Dubbarr found no audio in your language: subtitles matter most here
 
     # ------------------------------------------------------------- queue
@@ -298,6 +299,7 @@ class Engine:
         root = library.root_of((item or {}).get("path"))
         if root in self.offline:
             self.back_online(root)
+        writer.recover()     # a change cut short earlier? Only now: it needs the library, and nobody's writing
 
     def _next_job(self):
         while True:
@@ -368,7 +370,7 @@ class Engine:
 
     # ------------------------------------------------------------- library
     def job_cleanup(self):
-        writer.cleanup(int(settings.get("backup_days") or 30), int(settings.get("video_backup_days") or 7))
+        writer.cleanup(int(settings.get("video_backup_days") or 7))
 
     def job_list_library(self):
         """Sync Library button: read the titles from Sonarr/Radarr without touching the disks."""
@@ -579,6 +581,8 @@ class Engine:
 
     def _set(self, app, file_id, **kw):
         results.put(app, file_id, updated_at=now(), **kw)
+        if kw.get("status", "out_of_sync") != "out_of_sync":
+            history.unplan(app, file_id, languages.primary())
         if "status" in kw or "source" in kw:
             self.count_extras(app, file_id)
 
@@ -641,7 +645,7 @@ class Engine:
                         with open(old, "rb") as a, open(new, "rb") as b:
                             same = a.read() == b.read()
                         if same:
-                            writer.backup(old)          # an identical copy: keep just one
+                            writer.remove_sidecar(f["app"], f["item_id"], f["file_id"], old, "an identical copy")
                             old = None
                         else:                           # the tagged one is Subarr's: it wins, the other is kept
                             writer.remove_sidecar(f["app"], f["item_id"], f["file_id"], new,
@@ -777,6 +781,8 @@ class Engine:
 
     def _backfill_extras(self):
         """Files checked before Subarr counted other subtitles: count them once, slowly, in the background."""
+        if not (features.GENERATE or features.REMOVE_TRACKS):
+            return      # all of this repairs what older Subarr versions did: Napisync changes no file on its own
         while True:
             time.sleep(30)
             if not settings.get("dry_run") and settings.checks_allowed(settings.local_now()):
@@ -1168,7 +1174,11 @@ class Engine:
 
     def load_sub(self, local, src):
         if src["kind"] == "sidecar":
-            return subs.load(src["path"], src.get("lang"))
+            with open(src["path"], "rb") as fh:
+                data = fh.read()
+            sub = subs.parse(subs.decode(data, src.get("lang")), subs.fmt_of(src["path"]))
+            sub.sha = writer.sha(data)      # writing is only allowed over exactly these bytes
+            return sub
         data = media.extract_sub(local, src["n"], src["fmt"])
         if data is None:
             raise RuntimeError("ffmpeg couldn't extract the embedded track")
@@ -1239,7 +1249,11 @@ class Engine:
             self._set(app, file_id, status="in_sync", detail=f"{v['detail']} ({where})", **store)
         elif kind in sync.FIXABLE:
             may = settings.get("auto_fix") and sync.auto_ok(v)
-            if dry or not (may or manual or force_fix):
+            history.unplan(app, file_id, languages.primary(), unless=sub.sha or sig)
+            if manual and settings.get("dry_run"):      # Fix: worked out and confirmed, but only put on the list
+                self._set(app, file_id, status="out_of_sync", **store)
+                self.fix(app, f, item, name, local, src, sub, v, duration, manual, sig)
+            elif dry or not (may or manual or force_fix):
                 why = ("Niepewny przypadek: automat go nie rusza, możesz użyć Fix." if settings.get("auto_fix") and
                        not may and not dry else"Not monitored, so nothing was changed: press Fix to re-time it." if report else
                        "Dry run: would re-time it." if dry and (may or manual) else
@@ -1247,7 +1261,7 @@ class Engine:
                 self._set(app, file_id, status="out_of_sync", detail=f"{v['detail']} {why}", **store)
             else:
                 self._set(app, file_id, **store)
-                self.fix(app, f, item, name, local, src, sub, v, duration, manual)
+                self.fix(app, f, item, name, local, src, sub, v, duration, manual, sig)
         elif kind in ("mismatch", "unclear"):
             anime = self.is_anime(item)
             auto = self.will_replace(anime)
@@ -1266,8 +1280,12 @@ class Engine:
         self.refresh_item(app, f["item_id"])
 
     # ------------------------------------------------------------- fixing
-    def fix(self, app, f, item, name, local, src, sub, v, duration, manual):
+    STALE = "Plik zmienił się w trakcie pomiaru, więc nic nie zapisano. Sprawdź ponownie."
+
+    def fix(self, app, f, item, name, local, src, sub, v, duration, manual, sig=None):
+        """Work out the corrected subtitle, confirm it, then write it (dry run: put it on the list instead)."""
         file_id = f["file_id"]
+        lang = languages.primary()
         new = sync.apply_fix(sub, v)
         make = None
         if v.get("ref"):    # the audio couldn't decide, so it can't confirm either
@@ -1289,19 +1307,36 @@ class Engine:
             notify.send("failed", f"Couldn't re-time {name}", msg)
             return
         if src["kind"] == "sidecar":
-            path, replace = src["path"], []
-        else:
-            path = writer.target_path(local, src["lang"], src["fmt"])
-            replace = []
+            path, was = src["path"], None
+        else:       # the track in the video stays as it is; the corrected copy gets a name that says so
+            path, was = writer.fixed_path(local, src["lang"], src["fmt"]), sub.dumps()
+        if sig and local_sig(local) != sig:
+            return self._set(app, file_id, status="unchecked", detail=self.STALE)
+        if settings.get("dry_run"):
+            history.plan(app, file_id, lang, path, v["detail"], sub.sha or sig,
+                         history.preview(sub.dumps(), new.dumps(), path, src["lang"]))
+            self._set(app, file_id, status="out_of_sync", detail=f"{v['detail']} Poprawka jest gotowa i sprawdzona. "
+                      "Dry run: nic nie zapisano, czeka w Historii na liście „Do zastosowania”.")
+            return
         if not writer.writable(path):
             self._set(app, file_id, status="out_of_sync",
                       detail=f"{v['detail']} Napisync can't write next to the video (media mounted read-only?).")
             return
         try:
-            cid = writer.save(app, f["item_id"], file_id, "retime", path, new.dumps(), replace,
-                              {"verdict": v["kind"], "detail": v["detail"], "lang": src["lang"]})
+            cid = writer.save(app, f["item_id"], file_id, "retime", path, new.dumps(),
+                              extra={"verdict": v["kind"], "detail": v["detail"], "lang": src["lang"]},
+                              expect={path: sub.sha}, was=was, lang=lang, batch=self.batch)
         except settings.DryRun as e:   # switched on while this check was running
             self._set(app, file_id, status="out_of_sync", detail=f"{v['detail']} {e}")
+            return
+        except writer.Changed:
+            self._set(app, file_id, status="unchecked", detail=self.STALE)
+            return
+        except (OSError, RuntimeError) as e:      # disk full, no permission, a symbolic link, or the NAS went away
+            self.require_library(item)
+            msg = f"Nie udało się zapisać poprawki ({getattr(e, 'strerror', None) or e}). Poprzednie napisy zostały na miejscu."
+            self._set(app, file_id, status="out_of_sync", detail=f"{v['detail']} {msg}")
+            db.log("failed", f"Nie zapisano: {name}", msg, app, f["item_id"], file_id)
             return
         results.resign(app, file_id, (results.file(app, file_id) or {}).get("sig"), local_sig(local))
         extra = self.strip_if_bad(app, f, local, src, bad=True)
@@ -1392,10 +1427,15 @@ class Engine:
         cap = int(settings.get("bazarr_daily_limit") or 20)
         tried = {r["key"] for r in db.q("SELECT key FROM bazarr_tried WHERE app=? AND file_id=?", (app, file_id))}
         notes, original, current, attempts = [], None, None, 0
+        swap = None         # copies of this language's files, made before Bazarr is asked for anything
 
         def mine():
-            return {s["path"]: os.path.getmtime(s["path"]) for s in media.sidecars(local)
-                    if s["lang"] == target and not s["forced"] and os.path.isfile(s["path"])}
+            out = {}
+            for s in media.sidecars(local):
+                if s["lang"] == target and not s["forced"] and os.path.isfile(s["path"]):
+                    st = os.stat(s["path"])
+                    out[s["path"]] = (st.st_mtime_ns, st.st_size, st.st_ino)
+            return out
 
         def changed(before):
             return [p for p, m in mine().items() if before.get(p) != m]
@@ -1406,10 +1446,8 @@ class Engine:
 
         def give_up(reason):
             # leave things as they were (the original bad subtitle back in place), then generate if allowed
-            if current and os.path.isfile(current) and (not original or current != original[0]):
-                writer.delete(current)
-            if original and os.path.isfile(original[1]):
-                writer.put_back(original[1], original[0])
+            if swap:
+                swap.cancel(mine())
             msg = f"Bazarr had nothing better ({reason})." + (f" Tried: {'; '.join(notes)}." if notes else "")
             db.log("info", f"Bazarr: nothing in sync for {name}", msg, app, f["item_id"], file_id)
             if gen_after:
@@ -1429,9 +1467,10 @@ class Engine:
             return give_up(ch["why"] or "brak pewnej ścieżki dźwiękowej do porównania")
         src = ch["source"]
         if src and src["kind"] == "sidecar":
-            current = src["path"]
+            original = current = src["path"]
         duration = ch["info"]["duration"]
         try:
+            swap = writer.Swap(app, f["item_id"], file_id, "bazarr", dict.fromkeys([*mine(), *([original] if original else [])]), target)
             if settings.get("bazarr_set_profile"):
                 did = b.ensure_profile(app, f["item_id"], code2, target, settings.get("bazarr_profile") or "")
                 if did:
@@ -1440,27 +1479,23 @@ class Engine:
                            "can search it now and keeps looking after it.", app, f["item_id"])
             while attempts < max_tries:
                 if self.bazarr_downloads_today() >= cap:
-                    if original and os.path.isfile(original[1]) and not os.path.isfile(original[0]):
-                        writer.put_back(original[1], original[0])
+                    swap.cancel(mine())
                     self._set(app, file_id, status="bazarr_wait",
                               detail=f"Bazarr's daily limit ({cap} download{'s' if cap != 1 else ''}) is used up. Napisync tries again tomorrow.")
                     return self.refresh_item(app, f["item_id"])
                 new = []
                 if current:
-                    if original is None:
-                        original = [current, writer.keep_copy(current)]
                     hist = b.downloaded_by_bazarr(app, media_id, current)
-                    before = mine()
-                    before.pop(current, None)
                     if hist and manual:   # only when you asked: a blacklist entry in Bazarr is hard to undo
+                        before = mine()
                         log_try(f"{hist['provider']}:{hist['subs_id']}", "blacklist")
                         b.blacklist(app, f["item_id"], media_id, hist)  # Bazarr deletes it and searches again
                         notes.append(f"blacklisted the {hist['provider']} subtitle")
                         attempts += 1
-                    elif os.path.isfile(current):
-                        writer.delete(current)  # a copy is kept for Restore
+                        new = changed(before)
+                    else:      # a candidate that's no good goes; the original stays until there's something better
+                        swap.drop(current)
                     current = None
-                    new = changed(before)
                 if not new:
                     try:
                         found = b.candidates(app, media_id)
@@ -1489,7 +1524,7 @@ class Engine:
                     picked = "Bazarr's own pick"
                 path = max(new, key=os.path.getmtime)
                 try:
-                    sub = subs.load(path, target)
+                    sub = self.load_sub(local, {"kind": "sidecar", "path": path, "lang": target})
                 except subs.UnsureEncoding as e:
                     notes.append(f"{picked}: {e}")
                     current = path
@@ -1497,7 +1532,7 @@ class Engine:
                 cand_src = {"kind": "sidecar", "path": path, "fmt": "ass" if path.lower().endswith((".ass", ".ssa"))
                             else "srt", "lang": target}
                 v, track = self.run_check(local, sub, cand_src, ch, duration, anime=anime)
-                result = None
+                result = text = None
                 if v["kind"] == "in_sync":
                     result = f"{picked}: {v['detail']}"
                 elif v["kind"] in sync.FIXABLE:
@@ -1505,11 +1540,11 @@ class Engine:
                     vv = sync.verify(self.clip_fn(local, track["n"]), fixed, target, track["lang"], duration, cfg(),
                                      before=sub, **track["kw"])
                     if vv["kind"] == "in_sync":
-                        writer.write_text(path, fixed.dumps())
+                        text = fixed.dumps()
                         result = f"{picked}: {v['detail']} Re-timed and confirmed."
                 if result:
-                    moved = [original] if original else []
-                    cid = writer.record(app, f["item_id"], file_id, "bazarr", path, moved, {"picked": picked, "lang": target})
+                    cid = swap.finish(path, text, [original] if original else [], {"picked": picked, "lang": target})
+                    swap = None
                     msg = f"Replaced via Bazarr. {result}" + (f" (Before that: {'; '.join(notes)}.)" if notes else "")
                     msg += self.strip_if_bad(app, f, local, src)
                     self._set(app, file_id, status="replaced", detail=msg, sig=local_sig(local), last_check=now(),
@@ -1526,11 +1561,8 @@ class Engine:
         except bazarr.BazarrError as e:
             return give_up(str(e))
         except BaseException:   # stopped, dry run switched on, a crash: never leave the video without its subtitle
-            with writer.undoing():
-                if current and os.path.isfile(current) and original and current != original[0]:
-                    writer.delete(current)
-                if original and os.path.isfile(original[1]):
-                    writer.put_back(original[1], original[0])
+            if swap:
+                swap.cancel(mine())
             raise
 
     def strip_if_bad(self, app, f, local, src, bad=None):
@@ -1890,28 +1922,44 @@ class Engine:
     def job_check_now(self, app, file_id):
         self.job_check(app, file_id, manual=False, forced=True)
 
-    def job_fix_now(self, app, file_id, lang=None):
-        """Fix button: re-check (the file may have changed) and re-time even if auto-fix is off."""
-        f = results.file(app, file_id)
-        if not f:
+    def job_fix_now(self, app, file_id, lang=None, batch=None):
+        """Fix button: re-check (the file may have changed) and re-time even if auto-fix is off. In dry run the fix is
+        worked out and confirmed all the same, but it only goes on the list."""
+        if not results.file(app, file_id):
             return
-        if settings.get("dry_run"):
-            db.log("info", "Dry run is on", "Turn it off in Settings to let Napisync change files.")
-            return
-        self.job_check(app, file_id, manual=True, lang=lang)
+        self.batch = batch
+        try:
+            self.job_check(app, file_id, manual=True, lang=lang)
+        finally:
+            self.batch = None
 
-    def job_restore(self, change_id):
-        with writer.undoing():   # you clicked Restore: allowed in dry run
-            ch = writer.restore(change_id)
-        f = db.q1("SELECT * FROM files WHERE app=? AND file_id=?", (ch["app"], ch["file_id"]))
+    def job_restore(self, change_id, force=False, batch=None):
+        ch = db.q1("SELECT * FROM changes WHERE id=?", (change_id,)) or {}
+        at = (ch.get("app"), ch.get("item_id"), ch.get("file_id"))
+        self.require_library(db.q1("SELECT * FROM items WHERE app=? AND item_id=?", at[:2]))
+        f = db.q1("SELECT * FROM files WHERE app=? AND file_id=?", (at[0], at[2]))
+        local = settings.map_path(f["path"]) if f else None
+        sig = local_sig(local) if f else None
+        try:
+            with writer.undoing():   # you clicked Restore: allowed in dry run
+                writer.restore(change_id, force, batch)
+        except (writer.CantRestore, writer.Changed, OSError) as e:
+            why = writer.STALE if isinstance(e, writer.Changed) else (e.strerror or str(e)) if isinstance(e, OSError) else str(e)
+            db.log("error", "Nie cofnięto zmiany", f"{os.path.basename(ch.get('path') or '')}: {why}", *at)
+            return
+        again = ch["kind"] == "undo"      # undone twice: the correction is back
         if f:
-            lang = (db.jload(ch["extra"], {}) or {}).get("lang")
-            results.change(ch["app"], ch["file_id"], lang if lang in languages.wanted() else None, status="ignored",
-                           sig=local_sig(settings.map_path(f["path"])), updated_at=now(),
-                           detail="Restored the original. Napisync leaves this file alone until you press Check.")
-            self.refresh_item(ch["app"], f["item_id"])
-            self.media_changed(ch["app"], f)
-        db.log("info", "Restored original subtitle", ch["path"], ch["app"], ch["item_id"], ch["file_id"])
+            lang = ch["lang"] or (db.jload(ch["extra"], {}) or {}).get("lang")
+            results.resign(at[0], at[2], sig, local_sig(local))       # the other language isn't touched by this
+            results.change(at[0], at[2], lang if lang in languages.wanted() else None, status="unchecked" if again else "ignored",
+                           sig=local_sig(local), updated_at=now(),
+                           detail="Poprawka przywrócona." if again else
+                           "Restored the original. Napisync leaves this file alone until you press Check.")
+            self.refresh_item(at[0], f["item_id"])
+            self.media_changed(at[0], f)
+            if again:
+                self.enqueue("check_now", at[0], at[2])
+        db.log("info", "Przywrócono poprawkę" if again else "Restored original subtitle", ch["path"], *at)
 
 
 engine = Engine()

@@ -1,0 +1,104 @@
+"""What was changed and what would be: before and after, fixes worked out in dry run, and changed settings.
+
+Nothing here touches the library: the pages read only the database.
+"""
+import json
+import time
+
+from . import db, settings, subs
+
+LINES = 3        # shown from the start, the middle and the end
+SECRET = settings.SECRET_KEYS | {"notify_urls"}     # Apprise puts tokens in its URLs
+
+
+# ------------------------------------------------------------------ before and after
+
+def _cues(data, path, lang):
+    if data is None:
+        return []
+    text = data if isinstance(data, str) else subs.decode(data, lang)
+    return sorted(subs.parse(text, subs.fmt_of(path or "")).cues, key=lambda c: c.start)
+
+
+def preview(before, after, path, lang=None):
+    """A few lines of both versions: [[before: [start, end, text] or None, after: the same], ...]. [] if it can't be read."""
+    try:
+        old, new = _cues(before, path, lang), _cues(after, path, lang)
+    except (ValueError, KeyError, IndexError):
+        return []
+    n = max(len(old), len(new))
+    same = old and new and abs(len(old) - len(new)) <= 5 and old[-1].plain == new[-1].plain
+    if same:        # only the times differ: line up from the end, the first lines may have fallen off
+        n = min(len(old), len(new))
+        old, new = old[-n:], new[-n:]
+    picks = sorted({i for at in (0, max(0, n // 2 - LINES // 2), max(0, n - LINES)) for i in range(at, min(n, at + LINES))})
+
+    def line(cues, i):
+        if not same:
+            i = round(i * (len(cues) - 1) / max(1, n - 1)) if cues else 0
+        return [round(cues[i].start, 2), round(cues[i].end, 2), cues[i].plain[:200]] if i < len(cues) else None
+    return [[line(old, i), line(new, i)] for i in picks]
+
+
+# ------------------------------------------------------------------ fixes worked out in dry run
+
+def plan(app, file_id, lang, path, detail, sha, view):
+    db.x("DELETE FROM planned WHERE app=? AND file_id=? AND lang=?", (app, file_id, lang))
+    return db.x("INSERT INTO planned (ts, app, file_id, lang, path, detail, sha, preview) VALUES (?,?,?,?,?,?,?,?)",
+                (time.time(), app, file_id, lang, path, detail, sha, json.dumps(view)))
+
+
+def unplan(app, file_id, lang, unless=None):
+    """Not needed any more. unless: stays if it was worked out from this very file (checksum)."""
+    db.x("DELETE FROM planned WHERE app=? AND file_id=? AND lang=? AND (? IS NULL OR sha IS NOT ?)",
+         (app, file_id, lang, unless, unless))
+
+
+def planned(ids=None):
+    rows = db.q("SELECT p.*, f.label, f.item_id, i.title FROM planned p JOIN files f ON f.app=p.app AND f.file_id=p.file_id "
+                "JOIN items i ON i.app=f.app AND i.item_id=f.item_id ORDER BY i.title, f.season, f.episode, p.lang")
+    return [r for r in rows if ids is None or r["id"] in ids]
+
+
+# ------------------------------------------------------------------ settings
+
+def note_settings(before):
+    """before: {key: value} from before a change. Keeps what's different now; of secrets only that they changed."""
+    now = {k: settings.get(k) for k in before}
+    diff = [k for k in before if before[k] != now[k]]
+    if diff:
+        old = {k: before[k] for k in diff if k not in SECRET}
+        db.x("INSERT INTO setting_changes (ts, before, after, secrets) VALUES (?,?,?,?)",
+             (time.time(), json.dumps(old), json.dumps({k: now[k] for k in old}),
+              json.dumps(sorted(k for k in diff if k in SECRET))))
+    return diff
+
+
+def setting_change(cid):
+    r = db.q1("SELECT * FROM setting_changes WHERE id=?", (cid,))
+    if r:
+        r["before"], r["after"], r["secrets"] = (db.jload(r[k], None) or ({} if k != "secrets" else [])
+                                                 for k in ("before", "after", "secrets"))
+    return r
+
+
+# ------------------------------------------------------------------ the page
+
+def listed(limit=200):
+    """Changes to files and settings, newest first; ones made together under one heading: [{ts, batch, rows}]."""
+    rows = db.q("SELECT c.*, f.label, i.title FROM changes c LEFT JOIN files f ON f.app=c.app AND f.file_id=c.file_id "
+                "LEFT JOIN items i ON i.app=c.app AND i.item_id=c.item_id WHERE c.status!='pending' "
+                "ORDER BY c.id DESC LIMIT ?", (limit,))
+    for r in rows:
+        x = db.jload(r["extra"], {}) or {}
+        r.update(detail=x.get("detail") or x.get("picked") or "", preview=x.get("preview") or [], of=x.get("of"),
+                 conflict=x.get("conflict"), lang=r["lang"] or x.get("lang"))
+    for r in db.q("SELECT * FROM setting_changes ORDER BY id DESC LIMIT ?", (limit,)):
+        rows.append({"kind": "settings", **setting_change(r["id"]), "batch": None})
+    out = {}
+    for r in sorted(rows, key=lambda r: -r["ts"])[:limit]:
+        g = out.setdefault(r["batch"] or (r["kind"], r["id"]), {"ts": r["ts"], "batch": r["batch"], "rows": []})
+        g["rows"].append(r)
+    for g in out.values():
+        g["active"] = sum(r["status"] == "active" for r in g["rows"])
+    return list(out.values())

@@ -38,6 +38,7 @@ class Subtitle:
     ass_format: list = field(default_factory=list)
     ass_lines: list = field(default_factory=list)  # full ASS file lines; Dialogue lines replaced on write
     ass_cue_lines: set = field(default_factory=set)  # line numbers that were parsed into cues
+    sha: str = None           # checksum of the file it was read from; None: not from a file
 
     # -------------------------------------------------------------- analysis
     def speech_cues(self, strict=False):

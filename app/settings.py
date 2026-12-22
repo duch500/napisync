@@ -73,7 +73,6 @@ DEFAULTS = {
     "check_days": [0, 1, 2, 3, 4, 5, 6],  # weekdays automatic work may run (0 = Monday)
     "max_line_chars": 42,
     # backups
-    "backup_days": 30,                 # originals Subarr replaced are kept this long (Restore button)
     "video_backup_days": 7,            # original videos (before a bad embedded track was removed): big, so shorter
     # notifications (Apprise URLs, one per line)
     "notify_urls": "",

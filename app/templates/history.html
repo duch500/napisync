@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Historia{% endblock %}
+{% macro time(t) %}{{ t|mmss }}{{ ('%.2f'|format(t % 1))[1:]|replace('.', ',') }}{% endmacro %}
+{% macro view(rows, key) %}{% if rows %}
+<details data-key="{{ key }}"><summary class="sub">Przed i po</summary>
+  <div class="tablewrap"><table class="mini"><thead><tr><th>Przed</th><th></th><th>Po</th><th></th></tr></thead><tbody>
+  {% for a, b in rows %}<tr>
+    <td class="mono">{% if a %}{{ time(a[0]) }}{% endif %}</td><td>{% if a %}{{ a[2] }}{% else %}<span class="sub">brak</span>{% endif %}</td>
+    <td class="mono">{% if b %}{{ time(b[0]) }}{% endif %}</td><td>{% if b %}{{ b[2] }}{% else %}<span class="sub">brak</span>{% endif %}</td></tr>{% endfor %}
+  </tbody></table></div>
+</details>{% endif %}{% endmacro %}
+{% macro name(r) %}{% if r.title %}<a href="/item/{{ r.app }}/{{ r.item_id }}">{{ r.title }}</a>{% if r.app == 'sonarr' and r.label %} <span class="mono">{{ r.label }}</span>{% endif %}{% endif %}{% if r.lang %} <span class="chip">{{ r.lang|langshort }}</span>{% endif %}{% endmacro %}
+{% block content %}
+<div class="bar"><h1>Historia</h1></div>
+
+<section class="card pad">
+  <div class="bar" style="margin:0 0 6px"><h2 style="margin:0">Do zastosowania · {{ plans|length }}</h2>
+    {% if plans|length > 1 %}<div class="right">
+      <button class="btn pri" type="button" data-post="/api/planned/apply" data-body='{"all":true}' data-confirm="Zapisać wszystkie poprawki z listy ({{ plans|length }})? Każdy plik zostanie zmierzony jeszcze raz, a oryginał trafi do kopii." {{ 'disabled' if dry_run }}>Zastosuj wszystkie</button>
+      <button class="btn" type="button" data-post="/api/planned/drop" data-body='{"all":true}' data-confirm="Wyczyścić listę? Pliki zostają bez zmian.">Wyczyść listę</button></div>{% endif %}</div>
+  <p class="sub">Poprawki policzone i sprawdzone, ale jeszcze niezapisane. {% if dry_run %}Dry run jest włączony. Jego wyłączenie samo niczego nie zapisze: każdą poprawkę zatwierdzasz tutaj.{% else %}Przed zapisem plik jest mierzony jeszcze raz.{% endif %}</p>
+  {% for p in plans %}
+  <div class="log"><span class="dot k-waiting"></span><div style="flex:1;min-width:0"><b>{{ name(p) }}</b> <span class="sub" style="display:inline">{{ p.ts|dt }}</span>
+    <div class="sub">{{ p.detail }}</div><div class="sub">Plik: {{ p.path|basename }}</div>{{ view(p.preview, 'plan-' ~ p.id) }}</div>
+    <div><button class="btn sm pri" type="button" data-post="/api/planned/apply" data-body='{"app":"{{ p.app }}","ids":[{{ p.id }}]}' {{ 'disabled title="Najpierw wyłącz dry run"' if dry_run }}>Zastosuj</button>
+    <button class="btn sm" type="button" data-post="/api/planned/drop" data-body='{"ids":[{{ p.id }}]}'>Usuń z listy</button></div></div>
+  {% else %}<p class="sub" style="margin:0">Lista jest pusta. Trafiają tu poprawki, gdy klikniesz „Fix” przy włączonym dry run.</p>{% endfor %}
+</section>
+
+<section class="card pad">
+  <h2>Zmiany</h2>
+  {% for g in groups %}
+  {% if g.batch and g.active > 1 %}<div class="bar" style="margin-top:12px"><b>Zmienione razem: {{ g.rows|length }}</b><div class="right"><button class="btn sm danger" type="button" data-post="/api/batches/{{ g.batch }}/restore" data-confirm="Cofnąć całą partię ({{ g.active }})?">Cofnij całą partię</button></div></div>{% endif %}
+  {% for r in g.rows %}
+  <div class="log"><span class="dot k-{{ 'ok' if r.status in ('active', 'done') else 'gave_up' }}"></span><div style="flex:1;min-width:0">
+    <b>{{ kinds.get(r.kind, r.kind) }}</b> {{ name(r) }} <span class="sub" style="display:inline">{{ r.ts|dt }} · {{ change_status.get(r.status, r.status) }}</span>
+    {% if r.kind == 'settings' %}
+      {% for k, v in r.after.items() %}<div class="sub"><span class="mono">{{ k }}</span>: {{ r.before[k] }} → {{ v }}</div>{% endfor %}
+      {% if r.secrets %}<div class="sub">Zmieniono też: <span class="mono">{{ r.secrets|join(', ') }}</span> (wartości nie są zapisywane, więc tego nie można cofnąć)</div>{% endif %}
+    {% else %}
+      {% if r.detail %}<div class="sub">{{ r.detail }}</div>{% endif %}<div class="sub">Plik: {{ r.path|basename }}</div>
+      {% if r.conflict and r.status == 'active' %}<div class="y">Plik zmienił się od tamtej pory poza Napisync.</div>{% endif %}
+      {{ view(r.preview, 'change-' ~ r.id) }}
+    {% endif %}</div>
+    {% if r.status == 'active' %}<div>
+      {% if r.kind == 'settings' %}{% if r.before %}<button class="btn sm danger" type="button" data-post="/api/settings/changes/{{ r.id }}/restore" data-confirm="Przywrócić poprzednie ustawienia: {{ r.before|join(', ') }}?{% if r.before.dry_run is sameas false %} Uwaga: to wyłączy dry run i pozwoli na zapis w bibliotece.{% endif %}">Cofnij</button>{% endif %}
+      {% elif r.conflict %}<button class="btn sm danger" type="button" data-post="/api/changes/{{ r.id }}/restore" data-body='{"force":true}' data-confirm="Przywrócić poprzednią wersję mimo zmian? Obecna wersja trafi do kopii.">Cofnij mimo zmian</button>
+      {% else %}<button class="btn sm danger" type="button" data-post="/api/changes/{{ r.id }}/restore" data-confirm="{{ 'Przywrócić poprawkę, którą cofnięto?' if r.kind == 'undo' else 'Cofnąć tę zmianę?' }}">{{ 'Cofnij cofnięcie' if r.kind == 'undo' else 'Cofnij' }}</button>{% endif %}</div>{% endif %}
+  </div>
+  {% endfor %}
+  {% else %}<p class="sub" style="margin:0">Napisync niczego jeszcze nie zmienił.</p>{% endfor %}
+</section>
+{% endblock %}

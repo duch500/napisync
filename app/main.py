@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -13,10 +14,10 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import arr, asr, auth, bazarr, db, features, languages, notify, peer, redact, results, settings, vocab, writer
+from . import arr, asr, auth, bazarr, db, features, history, languages, notify, peer, redact, results, settings, vocab, writer
 from .engine import JOB_NAMES, engine, job_text
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 UPSTREAM = "Subarr 0.18.1"
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
@@ -234,6 +235,7 @@ def render(request, name, **ctx):
         "queued": engine.queue_size(),
         "paused": engine.paused,
         "scheduled": engine.waiting_for_schedule(),
+        "planned": (db.q1("SELECT COUNT(*) n FROM planned") or {}).get("n", 0),
         "missing": {a: m for a in ("sonarr", "radarr") if (m := settings.get(f"_missing_{a}"))},
         "offline": sorted(engine.offline), "parked": len(engine.parked),
         "user": request.state.user,
@@ -471,8 +473,10 @@ def item_page(request: Request, app_name: str, item_id: int):
         f["results"] = [f] if len(found) == 1 else [
             {**f, **r, "lang": code, "v": db.jload(r["verdict"], {}) or {}, "src": db.jload(r["source"], {}) or {}}
             for code, r in found.items()]
+        c = f["change"]
+        f["change_why"] = (db.jload(c["extra"], {}) or {}).get("conflict") if c else None
         for r in f["results"]:    # Restore belongs to the language it changed
-            if r is not f and r["change"] and (db.jload(r["change"]["extra"], {}) or {}).get("lang") not in (None, r["lang"]):
+            if r is not f and r["change"] and (r["change"]["lang"] or (db.jload(r["change"]["extra"], {}) or {}).get("lang")) not in (None, r["lang"]):
                 r["change"] = None
 
     def groups(fs):
@@ -509,6 +513,20 @@ def activity_page(request: Request):
     for r in rows:
         r["item_title"] = titles.get((r["app"], r["item_id"]))
     return render(request, "activity.html", rows=rows)
+
+
+KINDS = {"retime": "Poprawione czasy", "bazarr": "Podmiana przez Bazarra", "undo": "Cofnięcie", "settings": "Ustawienia",
+         "clean": "Usunięte kody formatowania", "remove_sidecar": "Odłożone napisy", "remove_embedded": "Usunięta ścieżka",
+         "generate": "Wygenerowane napisy", "realign": "Poprawione linia po linii", "recase": "Poprawione wielkie litery"}
+CHANGE_STATUS = {"active": "obowiązuje", "restored": "cofnięte", "done": "obowiązuje", "expired": "kopia usunięta"}
+
+
+@app.get("/history", response_class=HTMLResponse)
+def history_page(request: Request):
+    plans = history.planned()
+    for p in plans:
+        p["preview"] = db.jload(p["preview"], []) or []
+    return render(request, "history.html", groups=history.listed(), plans=plans, kinds=KINDS, change_status=CHANGE_STATUS)
 
 
 @app.get("/settings", response_class=HTMLResponse)
@@ -673,8 +691,8 @@ async def api_items(request: Request, action: str):
         return JSONResponse({"error": OFF}, 400)
     if action in ("fix", "generate", "bazarr"):
         # Fix all: re-time out-of-sync files. Generate all: files missing a subtitle or that can't be fixed
-        # (Bazarr first if connected, then Whisper with the chosen model).
-        if settings.get("dry_run"):
+        # (Bazarr first if connected, then Whisper with the chosen model). In dry run a fix goes on the list instead.
+        if settings.get("dry_run") and action != "fix":
             return JSONResponse({"error": "Dry run is on. Turn it off in Settings to let Napisync change files."}, 400)
         model = str(data.get("model") or "")
         if model and model not in asr.MODELS:
@@ -685,9 +703,10 @@ async def api_items(request: Request, action: str):
         rows = db.q(f"SELECT f.file_id, f.status, f.label, i.title FROM files f JOIN items i ON i.app=f.app AND "
                     f"i.item_id=f.item_id WHERE f.app=? AND f.item_id IN ({','.join('?' * len(ids))}) AND "
                     f"f.status IN ({','.join('?' * len(sts))})", (app_name, *ids, *sts))
+        batch = new_batch(rows)
         for r in rows:
             if action == "fix":
-                engine.enqueue("fix_now", app_name, r["file_id"])
+                engine.enqueue("fix_now", app_name, r["file_id"], None, batch)
             elif action == "bazarr":   # Bazarr's subtitles, each checked by listening; nothing good -> stays red
                 results.change(app_name, r["file_id"], when=NEEDS_NEW, status="bazarr_queued", detail=ASKING)
                 engine.enqueue("bazarr_now", app_name, r["file_id"], False)
@@ -799,14 +818,15 @@ async def api_files(request: Request, action: str):
     dry = settings.get("dry_run")
     lang = data.get("lang") if data.get("lang") in languages.wanted() else None    # one language only, or all of them
     model = str(data.get("model") or "")
-    if action in ("fix", "generate", "bazarr", "replace", "regenerate") and dry:
+    if action in ("generate", "bazarr", "replace", "regenerate") and dry:
         return JSONResponse({"error": "Dry run is on. Turn it off in Settings to let Napisync change files."}, 400)
+    batch = new_batch(ids)
     for fid in ids:
         if action == "check":
             results.change(app_name, fid, lang, ("ignored",), status="unchecked")
             engine.enqueue("check_now", app_name, fid)
         elif action == "fix":
-            engine.enqueue("fix_now", app_name, fid, *([lang] if lang else []))
+            engine.enqueue("fix_now", app_name, fid, lang, batch)
         elif action == "generate":
             if model and model not in asr.MODELS:
                 return JSONResponse({"error": "Unknown model."}, 400)
@@ -847,10 +867,45 @@ async def api_files(request: Request, action: str):
     return {"ok": True, "queued": len(ids)}
 
 
+def new_batch(items):
+    """What's done with one click can be undone with one click."""
+    return secrets.token_hex(6) if len(items) > 1 else None
+
+
 @app.post("/api/changes/{cid}/restore")
-async def api_restore(cid: int):
-    engine.enqueue("restore", cid)
+async def api_restore(request: Request, cid: int):
+    data = await body(request)
+    engine.enqueue("restore", cid, data.get("force") is True)
     return {"ok": True}
+
+
+@app.post("/api/batches/{batch}/restore")
+async def api_restore_batch(batch: str):
+    rows = db.q("SELECT id FROM changes WHERE batch=? AND status='active' ORDER BY id DESC", (batch,))
+    undo = new_batch(rows)
+    for r in rows:
+        engine.enqueue("restore", r["id"], False, undo)
+    return {"ok": True, "queued": len(rows)}
+
+
+@app.post("/api/planned/{action}")
+async def api_planned(request: Request, action: str):
+    """The fixes worked out in dry run. Each one is measured again before it's written."""
+    data = await body(request)
+    if action not in ("apply", "drop"):
+        return JSONResponse({"error": "unknown action"}, 400)
+    rows = history.planned(None if data.get("all") is True else ids_of(data))
+    if not rows:
+        return JSONResponse({"error": "nothing selected"}, 400)
+    if action == "apply" and settings.get("dry_run"):
+        return JSONResponse({"error": "Dry run jest włączony. Wyłącz go w ustawieniach, żeby zapisać poprawki."}, 400)
+    batch = new_batch(rows)
+    for r in rows:
+        if action == "apply":
+            engine.enqueue("fix_now", r["app"], r["file_id"], r["lang"], batch)
+        else:
+            history.unplan(r["app"], r["file_id"], r["lang"])
+    return {"ok": True, "queued": len(rows)}
 
 
 SETTING_TYPES = {
@@ -862,7 +917,7 @@ SETTING_TYPES = {
     "check_clips": int, "min_clips": int, "clip_seconds": int, "sync_tolerance": float, "skip_edges_sec": int,
     "whisper_device": str, "check_model": str, "generate_model": str, "cpu_threads": int, "quiet_hours": str,
     "check_hours": str, "check_days": list,
-    "max_line_chars": int, "whisper_idle_minutes": int, "backup_days": int, "video_backup_days": int,
+    "max_line_chars": int, "whisper_idle_minutes": int, "video_backup_days": int,
     "dubbarr_url": str, "dubbarr_api_key": str, "dubbarr_nodub": bool,
     "anime_detect": bool, "anime_auto_generate": bool, "anime_dub_tolerance": float,
     "bazarr_url": str, "bazarr_api_key": str, "bazarr_replace": bool, "bazarr_candidates": int,
@@ -870,15 +925,14 @@ SETTING_TYPES = {
     "plex_url": str, "plex_token": str, "plex_path_mappings": str, "jellyfin_url": str, "jellyfin_api_key": str,
 }
 LIMITS = {"whisper_idle_minutes": (1, 240), "bazarr_candidates": (1, 10), "bazarr_daily_limit": (1, 1000), "scan_interval_min": (15, 10080), "check_clips": (3, 10), "min_clips": (2, 8), "clip_seconds": (15, 60),
-          "skip_edges_sec": (0, 600), "cpu_threads": (0, 64), "max_line_chars": (20, 80), "backup_days": (1, 365), "video_backup_days": (1, 365)}
+          "skip_edges_sec": (0, 600), "cpu_threads": (0, 64), "max_line_chars": (20, 80), "video_backup_days": (1, 365)}
 
 
 @app.post("/api/settings")
 async def api_settings(request: Request):
     data = await body(request)
     errors = []
-    langs = languages.wanted()
-    before = {k: settings.get(k) for k in ("sonarr_url", "sonarr_api_key", "radarr_url", "radarr_api_key")}
+    before = {k: settings.get(k) for k in SETTING_TYPES}
     for k, typ in SETTING_TYPES.items():
         if k not in data or settings.env_value(k) is not None:
             continue
@@ -917,15 +971,38 @@ async def api_settings(request: Request):
         settings.set(k, v)
     if int(settings.get("min_clips")) > int(settings.get("check_clips")):
         settings.set("min_clips", int(settings.get("check_clips")))
-    if languages.wanted() != langs:
+    settings_changed(before)
+    if errors:
+        return JSONResponse({"ok": False, "errors": errors}, 400)
+    return {"ok": True}
+
+
+def settings_changed(before):
+    """After any change: note it in the history, and do what it calls for."""
+    diff = history.note_settings(before)
+    if {"subtitle_language", "second_language"} & set(diff):
         results.languages_changed()
         for i in db.q("SELECT app, item_id FROM items"):
             engine.refresh_item(i["app"], i["item_id"])
-    if any(settings.get(k) != v for k, v in before.items()):
+    if {"sonarr_url", "sonarr_api_key", "radarr_url", "radarr_api_key"} & set(diff):
         engine.enqueue("list_library")
         engine.enqueue("full_scan")
-    if errors:
-        return JSONResponse({"ok": False, "errors": errors}, 400)
+
+
+@app.post("/api/settings/changes/{cid}/restore")
+async def api_settings_restore(cid: int):
+    ch = history.setting_change(cid)
+    if not ch or ch["status"] != "active" or not ch["before"]:
+        return JSONResponse({"error": "Tej zmiany ustawień nie da się cofnąć."}, 400)
+    newer = [k for k, v in ch["after"].items() if settings.get(k) != v]
+    if newer:
+        return JSONResponse({"error": f"Te ustawienia zmieniły się później: {', '.join(newer)}. Najpierw cofnij nowszą zmianę."}, 400)
+    before = {k: settings.get(k) for k in SETTING_TYPES}
+    for k, v in ch["before"].items():
+        if k in SETTING_TYPES and k not in history.SECRET and settings.env_value(k) is None:
+            settings.set(k, v)
+    db.x("UPDATE setting_changes SET status='restored' WHERE id=?", (cid,))
+    settings_changed(before)
     return {"ok": True}
 
 

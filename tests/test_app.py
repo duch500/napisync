@@ -384,8 +384,11 @@ with TestClient(app, base_url="http://localhost") as c:
     tmap = {x: s for s, e, x in truth if "♪" not in x}
     errs = sorted(abs(cue.start - tmap[cue.text]) for cue in fixed.cues if cue.text in tmap)
     check(errs and errs[int(len(errs) * 0.98)] <= 0.35, f"E02 lines now within 0.35s (median {errs[len(errs)//2]:.3f}s)")
-    bdir = os.path.join(SHOW, ".subarr-backup")
-    check(os.path.isdir(bdir) and any(x.endswith("S01E02.en.srt") for x in os.listdir(bdir)), "E02 original kept in .subarr-backup")
+    from app import writer as WK
+
+    def kept():   # subtitle originals: in the app's own folder, not next to the video
+        return [fn for _, _, names in os.walk(WK.originals()) for fn in names]
+    check(any(x.endswith("S01E02.en.srt") for x in kept()), "E02 original kept in the app's own folder")
     check(fstat(3)["status"] == "generated" and os.path.isfile(stem[3] + ".en.srt"),
           f"E03 subtitle generated -> {fstat(3)['detail']}")
     f4 = fstat(4)
@@ -404,8 +407,8 @@ with TestClient(app, base_url="http://localhost") as c:
     check(e8 and e8[int(len(e8) * 0.95)] <= 0.35 and any("captian" in cue.text for cue in g8.cues),
           f"E08 95% of lines within 0.35s (median {e8[len(e8)//2]:.3f}s, 95th {e8[int(len(e8)*0.95)]:.2f}s) and its own wording kept")
     from app import media
-    check(fstat(5)["status"] == "fixed" and os.path.isfile(stem[5] + ".en.srt"),
-          f"E05 embedded track re-timed into a .en.srt -> {fstat(5)['detail']}")
+    check(fstat(5)["status"] == "fixed" and os.path.isfile(stem[5] + ".Poprawione Napisync.en.srt"),
+          f"E05 embedded track re-timed into a file with its own name -> {fstat(5)['detail']}")
     check(media.probe(eps[5])["subs"] == [] and len(media.probe(eps[5])["audio"]) == 1,
           "E05 bad embedded track remuxed out (audio kept)")
     check(fstat(7)["status"] == "generated" and media.probe(eps[7])["subs"] == [],
@@ -711,7 +714,7 @@ with TestClient(app, base_url="http://localhost") as c:
     src6 = json.loads(fstat(6)["source"])
     check(n == 1 and not os.path.exists(tagged) and now_text == fixtures.srt(truth) and src6["written"] == plain,
           f"Show.en.Subarr.srt renamed to Show.en.srt, Subarr's version kept -> {n}, {src6.get('written')}")
-    check(any(".en.srt" in fn for fn in os.listdir(os.path.join(SHOW, ".subarr-backup"))) and BAZARR_SCANS == [1],
+    check(any("S01E06.en.srt" in fn for fn in kept()) and BAZARR_SCANS == [1],
           f"the other .en.srt went to the backup; Bazarr asked to re-read the show -> {BAZARR_SCANS}")
     check(settings.get("output_tag") == "" and engine.rename_tagged_files() == 0, "only once")
     from app import writer as WR
@@ -780,7 +783,7 @@ with TestClient(app, base_url="http://localhost") as c:
     check(left == [("eng", False), ("eng", True)],
           f"clean-up: Spanish and the extra English track removed, English + SDH kept -> {left} ({f5['status']})")
     check(not os.path.exists(stem[5] + ".fr.srt") and any(
-        "fr.srt" in fn for fn in os.listdir(os.path.join(SHOW, ".subarr-backup"))), "French file moved to backup")
+        "fr.srt" in fn for fn in kept()), "French file moved to backup")
     row = db.q1("SELECT sig, tidy_sig FROM files WHERE app='sonarr' AND file_id=105")
     check(f5["status"] == "in_sync" and row["sig"] == row["tidy_sig"],
           f"after clean-up the verdict stands, no re-check -> {f5['status']}")

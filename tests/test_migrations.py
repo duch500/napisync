@@ -73,6 +73,8 @@ check({n: (r["lang"], r["status"]) for n, r in rows.items()} == {1: ("pol", "in_
 check(all(r["sig"] is None for r in rows.values()), "they are measured again at their next turn: the limits changed")
 check(db.q1("SELECT title FROM items")["title"] == "Zażółć" and len(db.q("SELECT * FROM changes")) == 1
       and len(db.q("SELECT * FROM files")) == 4 and settings.get("dry_run") is True, "titles, history and settings are kept")
+check(db.q1("SELECT kind, status, undo_of FROM changes") == {"kind": "retime", "status": "active", "undo_of": None}
+      and not db.q("SELECT * FROM planned"), "old changes stay in the history")
 check(languages.wanted() == ["pol", "eng"], "Polish and English are checked from now on")
 check(results.rows("radarr", 1)["eng"]["status"] == "unchecked", "the other language counts as not checked")
 db._conn.close()
@@ -86,6 +88,22 @@ for i in range(9):
 db.backup()
 check(len([f for f in copies() if f.startswith("subarr-")]) == 7 and copies()[0].startswith("przed-migracja"),
       "the nightly copies rotate, the one from before the migration stays")
+
+# ------------------------------------------------------------------ one from 0.2.0
+p = fresh("v2")
+real = db.MIGRATIONS
+db.MIGRATIONS = real[:2]
+db.x("INSERT INTO files (app, file_id, item_id, path) VALUES ('radarr', 7, 1, '/data/x/7.mkv')")
+results.put("radarr", 7, "pol", status="in_sync", sig="s", detail="zażółć")
+db.x("INSERT INTO changes (app, file_id, kind, path) VALUES ('radarr', 7, 'retime', '/data/x/7.pl.srt')")
+db._conn.close()
+db._conn, db.MIGRATIONS = None, real
+r = db.q1("SELECT * FROM results WHERE file_id=7")
+check(copies() and copies()[0].startswith("przed-migracja-v2-") and r["sig"] == "s" and r["detail"] == "zażółć"
+      and len(db.q("SELECT * FROM changes")) == 1, f"0.2.0 -> 0.3.0: copied first, results stay valid -> {copies()}")
+db.x("INSERT INTO planned (app, file_id, lang) VALUES ('radarr', 7, 'pol')")
+db.x("DELETE FROM files WHERE file_id=7")
+check(not db.q("SELECT * FROM planned"), "a file that is gone takes its planned fix with it")
 
 p = fresh("eng")
 old_database(p, "eng")

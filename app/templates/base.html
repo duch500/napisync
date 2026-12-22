@@ -27,6 +27,7 @@
       <a href="/queue?tab=generating" class="sub">Replacing {% if counts.tab_generating %}<span class="pill b">{{ counts.tab_generating }}</span>{% endif %}</a>
       <a href="/queue?tab=fixed" class="sub">Fixed {% if counts.tab_fixed %}<span class="pill n">{{ counts.tab_fixed }}</span>{% endif %}</a>
       <a href="/tasks" class="{{ 'on' if path.startswith('/tasks') }}">Tasks {% if queued or busy %}<span class="pill b">{{ queued + (1 if busy else 0) }}</span>{% endif %}</a>
+      <a href="/history" class="{{ 'on' if path.startswith('/history') }}">Historia {% if planned %}<span class="pill b" title="Do zastosowania">{{ planned }}</span>{% endif %}</a>
       <a href="/activity" class="{{ 'on' if path.startswith('/activity') }}">Activity</a>
       <a href="/settings" class="{{ 'on' if path.startswith('/settings') }}">Settings</a>
     </div>

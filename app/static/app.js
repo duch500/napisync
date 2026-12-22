@@ -258,7 +258,7 @@
     const mode = $(".topmode");
     if (!mode) return;
     let lastAct = null;
-    const refreshable = /^\/(series|movies|queue|activity|item|tasks)/.test(location.pathname);
+    const refreshable = /^\/(series|movies|queue|activity|history|item|tasks)/.test(location.pathname);
     const onTasks = location.pathname.startsWith("/tasks");
     async function tick() {
       try {

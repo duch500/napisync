@@ -1,5 +1,27 @@
 # Changelog
 
+## Napisync 0.3.0
+
+**Zmienia strukturę bazy** (wersja 3). Kopia powstaje sama: `backups/przed-migracja-v2-*.db`.
+
+**Zapis**
+- Kopia oryginału trafia do folderu danych (`originals/`), poza bibliotekę, z sumą kontrolną. Zostaje, dopóki sam jej nie usuniesz
+- Nowe napisy powstają obok pod ukrytą nazwą i jednym ruchem zastępują stare, więc film ani przez chwilę nie jest bez napisów
+- Plik zmieniony w trakcie pomiaru nie zostaje nadpisany
+- Przerwany zapis (prąd, zatrzymany kontener, NAS) jest dokańczany albo wycofywany przy następnym zadaniu
+- Poprawiona wersja napisów wbudowanych w film to osobny plik `<film>.Poprawione Napisync.pl.srt`. Film zostaje bez zmian
+- Napisync nie uruchamia już jednorazowych napraw po starszych wersjach Subarra
+
+**Historia i cofanie**
+- Strona „Historia”: zmiany z widokiem przed i po, cofanie pojedynczo i całą partią, cofanie cofnięcia
+- Gdy plik zmienił się poza Napisync, przywrócenie wymaga potwierdzenia, a obecna wersja trafia do kopii
+- Zmiany ustawień też są w historii i można je cofnąć. Wartości kluczy i haseł nie są zapisywane
+- „Fix” w dry run liczy i sprawdza poprawkę, ale tylko dodaje ją do listy „Do zastosowania”. Wyłączenie dry run niczego samo nie zapisuje
+
+**Inne**
+- Otwarta strona pokazuje nowe wyniki także przy rozwiniętych szczegółach
+- Ustawienie „Keep original subtitles for (days)” zniknęło
+
 ## Napisync 0.2.0
 
 **Zmienia strukturę bazy.** Przed zmianą Napisync sam robi kopię `backups/przed-migracja-*.db` w folderze danych. Pliki obserwowanych tytułów zostaną zmierzone jeszcze raz, w godzinach pracy.

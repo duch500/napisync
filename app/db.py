@@ -72,9 +72,22 @@ def _result_per_language(c):
         c.execute("UPDATE settings SET value=? WHERE key='subtitle_language'", (json.dumps("pol"),))
 
 
+def _undo_and_plans(c):
+    """Changes that can be undone together, undoing an undo, a list of fixes worked out in dry run, settings history."""
+    for col, kind in (("lang", "TEXT"), ("batch", "TEXT"), ("undo_of", "INTEGER")):
+        c.execute(f"ALTER TABLE changes ADD COLUMN {col} {kind}")
+    c.execute("CREATE INDEX changes_status ON changes(status)")
+    c.execute("CREATE TABLE planned (id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, app TEXT, file_id INTEGER, lang TEXT, "
+              "path TEXT, detail TEXT, sha TEXT, preview TEXT, UNIQUE (app, file_id, lang))")
+    c.execute("CREATE TRIGGER files_gone_planned AFTER DELETE ON files BEGIN "
+              "DELETE FROM planned WHERE app=OLD.app AND file_id=OLD.file_id; END")
+    c.execute("CREATE TABLE setting_changes (id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, before TEXT, after TEXT, "
+              "secrets TEXT, status TEXT DEFAULT 'active')")
+
+
 # In order; the number of the last one done is kept in the database itself (PRAGMA user_version). Never change or
 # reorder one that has been released: add another.
-MIGRATIONS = (_subarr_columns, _result_per_language)
+MIGRATIONS = (_subarr_columns, _result_per_language, _undo_and_plans)
 
 _lock = threading.RLock()
 _conn = None

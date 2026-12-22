@@ -9,7 +9,7 @@ import time
 from tests import helpers as T
 from tests.helpers import MEDIA, check, db, engine, movie, settings, state
 
-from app import bazarr, features, generate, peer, subs, writer
+from app import bazarr, features, generate, history, peer, subs, writer
 
 cues = T.talk(600)
 
@@ -95,13 +95,14 @@ check(state(1)["status"] == "missing" and state(2)["status"] == "missing", "queu
 check(state(3)["status"] == "out_of_sync" or state(3)["status"] == "unchecked", "Fix in dry run changes nothing")
 check(writer.cleanup(30) == 0 and T.sums() == before, "dry run: old backups aren't cleaned up either")
 
+settings.set("dry_run", False)
+swap = writer.Swap("radarr", 2, 2, "bazarr", [f"{MEDIA}/f2/F.pl.srt"])     # begun before dry run was switched on
+settings.set("dry_run", True)
 for name, call in {
-    "backup": lambda: writer.backup(f"{MEDIA}/f2/F.pl.srt"),
-    "keep_copy": lambda: writer.keep_copy(f"{MEDIA}/f2/F.pl.srt"),
-    "delete": lambda: writer.delete(f"{MEDIA}/f2/F.pl.srt"),
-    "put_back": lambda: writer.put_back(f"{MEDIA}/f2/F.pl.srt", f"{MEDIA}/f2/X.srt"),
+    "Swap": lambda: writer.Swap("radarr", 2, 2, "bazarr", [f"{MEDIA}/f2/F.pl.srt"]),
+    "Swap.drop": lambda: swap.drop(f"{MEDIA}/f2/F.mkv"),
+    "Swap.finish": lambda: swap.finish(f"{MEDIA}/f2/F.pl.srt", "x"),
     "rename": lambda: writer.rename(f"{MEDIA}/f2/F.pl.srt", f"{MEDIA}/f2/X.srt"),
-    "write_text": lambda: writer.write_text(f"{MEDIA}/f2/F.pl.srt", "x"),
     "save": lambda: writer.save("radarr", 2, 2, "retime", f"{MEDIA}/f2/F.pl.srt", "x"),
     "remove_sidecar": lambda: writer.remove_sidecar("radarr", 2, 2, f"{MEDIA}/f2/F.pl.srt"),
     "remove_embedded": lambda: writer.remove_embedded("radarr", 2, 2, v[1], 0),
@@ -117,6 +118,14 @@ for name, call in {
     if not stopped or T.sums() != before:
         check(False, f"dry run: {name} got through")
 check(all(m == "GET" for m, _ in calls) and T.sums() == before, "dry run: every function of the write module refuses")
+swap.cancel([f"{MEDIA}/f2/F.pl.srt"])
+check(T.sums() == before and not db.q("SELECT 1 FROM changes WHERE status='pending'"), "cancelling leaves nothing behind")
+
+# ------------------------------------------------------------------ Fix in dry run: only a list of what would be done
+check(history.planned() and history.planned()[0]["file_id"] == 3 and "Do zastosowania" in state(3)["detail"],
+      f"Fix in dry run puts the confirmed correction on a list -> {state(3)['detail']}")
+view = db.jload(history.planned()[0]["preview"])
+check(view and all(abs((a[0] - b[0]) - 3) < 0.2 and a[2] == b[2] for a, b in view), "...with the lines before and after")
 
 engine.job_restore(old)
 with open(f"{MEDIA}/f5/F.pl.srt", encoding="utf-8") as fh:
@@ -125,6 +134,8 @@ with open(f"{MEDIA}/f5/F.pl.srt", encoding="utf-8") as fh:
 # ------------------------------------------------------------------ dry run off: still nothing by itself
 settings.set("dry_run", False)
 before = T.sums()
+T.drain()
+check(T.sums() == before and len(history.planned()) == 1, "switching dry run off applies nothing by itself")
 movie(3, v[2])
 movie(4, v[3])
 calls.clear()
@@ -211,6 +222,21 @@ with TestClient(app, base_url="http://localhost") as c:
     check("czarną listę" in c.get("/item/radarr/2").text, "Try Bazarr says it blacklists")
     settings.set("dry_run", True)
     check(c.post("/api/backups/clear", headers=H, json={"what": "all"}).status_code == 400, "dry run: backups stay")
+    before = T.sums()
+    r = c.post("/api/files/fix", headers=H, json={"app": "radarr", "ids": [3]})
+    T.drain()
+    check(r.status_code == 200 and T.sums() == before and len(history.planned()) == 1, "Fix may be pressed in dry run: the list again")
+    page = c.get("/history").text
+    check("Do zastosowania · 1" in page and "Przed i po" in page, "the list is on the History page")
+    r = c.post("/api/planned/apply", headers=H, json={"all": True})
+    check(r.status_code == 400 and not engine.queue_size(), f"it can't be applied in dry run -> {r.json().get('error')}")
+    settings.set("dry_run", False)
+    check(c.post("/api/planned/apply", headers=H, json={"ids": [999]}).status_code == 400, "an unknown one: nothing happens")
+    c.post("/api/planned/apply", headers=H, json={"ids": [history.planned()[0]["id"]]})
+    T.drain()
+    changed = {p for p, h in T.sums().items() if before.get(p) != h}
+    check(state(3)["status"] == "fixed" and changed == {os.path.join("f3", "F.pl.srt")} and not history.planned(),
+          f"applied: that one file, and off the list -> {state(3)['status']}, {changed}")
 check(not peer.configured(), "Dubbarr is never contacted")
 
 T.done()
