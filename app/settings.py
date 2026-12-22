@@ -2,6 +2,8 @@
 import json
 import os
 import secrets
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from . import db
 
@@ -14,6 +16,7 @@ DEFAULTS = {
     "auth_method": "forms",            # forms | basic | external
     "auth_required": "enabled",        # enabled | disabled_for_local
     "api_key": "",
+    "webhook_token": "",               # only its SHA-256: the token itself is shown once, when it's made
     "secret_key": "",
     # behaviour
     "dry_run": True,                   # check and report only; nothing is written
@@ -62,8 +65,8 @@ DEFAULTS = {
     "generate_model": "auto",          # auto: large-v3-turbo with a GPU, small on a CPU
     "cpu_threads": 0,
     "whisper_idle_minutes": 5,         # stop the Whisper process after this long idle (frees the GPU/RAM)                  # 0 = let faster-whisper decide
-    "quiet_hours": "",                 # e.g. "1-7": full generation only runs in these hours (empty = any time)
-    "check_hours": "",                 # e.g. "1-7": automatic checks only run in these hours (empty = any time)
+    "quiet_hours": "10-19",            # full generation only runs in these hours (empty = any time)
+    "check_hours": "10-19",            # work on its own, scans included, only in these hours (empty = any time)
     "check_days": [0, 1, 2, 3, 4, 5, 6],  # weekdays automatic work may run (0 = Monday)
     "max_line_chars": 42,
     # backups
@@ -94,7 +97,8 @@ def guard_dry_run(what):
         raise DryRun(f"Dry run: {what} - pominięte, nic nie zmieniono.")
 
 
-SECRET_KEYS = {"sonarr_api_key", "radarr_api_key", "bazarr_api_key", "dubbarr_api_key", "plex_token", "jellyfin_api_key", "secret_key", "api_key"}
+SECRET_KEYS = {"sonarr_api_key", "radarr_api_key", "bazarr_api_key", "dubbarr_api_key", "plex_token", "jellyfin_api_key", "secret_key", "api_key",
+               "webhook_token"}
 
 ENV_OVERRIDES = {
     "sonarr_url": "SONARR_URL",
@@ -143,7 +147,22 @@ def get(key):
         return row["value"]
 
 
+_secrets = None
+
+
+def secret_values():
+    """What must never show up in a log. Kept in memory: every log line asks."""
+    global _secrets
+    if _secrets is None:
+        vals = [str(get(k) or "") for k in SECRET_KEYS]
+        vals += [u.strip() for u in (get("notify_urls") or "").splitlines()]   # Apprise puts tokens in its URLs
+        _secrets = sorted((v for v in vals if len(v) >= 6), key=len, reverse=True)
+    return _secrets
+
+
 def set(key, value):  # noqa: A001
+    global _secrets
+    _secrets = None
     db.x("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
          (key, json.dumps(value)))
 
@@ -153,7 +172,7 @@ def all_public():
     out = {}
     for k in DEFAULTS:
         v = get(k)
-        out[k] = mask(v) if k in SECRET_KEYS and k != "api_key" else v
+        out[k] = mask(v) if k in SECRET_KEYS else v
         out[k + "_from_env"] = env_value(k) is not None
     return out
 
@@ -205,6 +224,14 @@ def map_path(path, key="path_mappings"):
         if path == src or path.startswith(src + "/"):
             return dst + path[len(src):]
     return path
+
+
+def local_now():
+    """The time the schedule goes by: the container's TZ, or Poland's when it isn't set."""
+    try:
+        return datetime.now(ZoneInfo(os.environ.get("TZ") or "Europe/Warsaw"))
+    except (KeyError, ValueError, OSError):   # an unknown zone name
+        return datetime.now()
 
 
 def allowed_days(dt):

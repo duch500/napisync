@@ -170,8 +170,15 @@
     }));
     const rk = $("#regen-key");
     if (rk) rk.addEventListener("click", async () => {
-      if (!confirm("Make a new API key? The old one stops working: update the webhook URLs in Sonarr/Radarr and the key in Dubbarr.")) return;
-      try { await api("/api/settings/regenerate-key"); location.reload(); } catch (err) { toast(err.message, true); }
+      if (!confirm("Utworzyć nowy klucz API? Stary przestanie działać.")) return;
+      try { const j = await api("/api/settings/regenerate-key"); $("#api-key").value = j.api_key; $("#copy-key").hidden = false; toast("Skopiuj klucz teraz: później go nie zobaczysz"); }
+      catch (err) { toast(err.message, true); }
+    });
+    const nh = $("#new-hook");
+    if (nh) nh.addEventListener("click", async () => {
+      if (nh.dataset.again === "1" && !confirm("Utworzyć nowy token? Stary przestanie działać: trzeba go podmienić w Sonarrze i Radarrze.")) return;
+      try { const j = await api("/api/settings/webhook-token"); $("#hook-token").value = j.token; $("#hook-row").hidden = false; nh.dataset.again = "1"; toast("Skopiuj token teraz: później go nie zobaczysz"); }
+      catch (err) { toast(err.message, true); }
     });
     $("#test-notify").addEventListener("click", async () => {
       try { await api("/api/settings", collect()); const j = await api("/api/settings/test-notify"); toast(j.ok ? "Sent" : "Couldn't send (check the URLs)", !j.ok); }

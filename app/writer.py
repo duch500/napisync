@@ -29,6 +29,28 @@ def undoing():
         _undo.on = before
 
 
+def _note(folder):
+    """Remember what this backup folder holds, so the Settings page needn't wake the disks to show it."""
+    known = settings.get("_backup_sizes") or {}
+    v = [0, 0, 0, 0]
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        names = []
+    for name in names:
+        try:
+            size = os.path.getsize(os.path.join(folder, name))
+        except OSError:
+            continue
+        k = 0 if name.lower().endswith(VIDEO_EXT) else 2
+        v[k] += 1
+        v[k + 1] += size
+    known.pop(folder, None)
+    if any(v):
+        known[folder] = v
+    settings.set("_backup_sizes", known)
+
+
 def guard(what):
     """Every function here that changes the library calls this first."""
     if not getattr(_undo, "on", False):
@@ -54,6 +76,7 @@ def backup(path):
     os.makedirs(folder, exist_ok=True)
     dest = os.path.join(folder, f"{time.strftime('%Y%m%d-%H%M%S')}.{os.path.basename(path)}")
     os.replace(path, dest)
+    _note(folder)
     return dest
 
 
@@ -64,6 +87,7 @@ def keep_copy(path):
     os.makedirs(folder, exist_ok=True)
     dest = os.path.join(folder, f"{time.strftime('%Y%m%d-%H%M%S')}.{os.path.basename(path)}")
     shutil.copy2(path, dest)
+    _note(folder)
     return dest
 
 
@@ -82,6 +106,7 @@ def put_back(bak, path):
     """A kept original returns to its place."""
     guard("przywrócenie pliku")
     os.replace(bak, path)
+    _note(os.path.dirname(bak))
 
 
 def rename(old, new):
@@ -171,6 +196,7 @@ def restore(change_id):
             os.remove(ch["path"])
     for orig, bak in moved:
         os.replace(bak, orig)
+        _note(os.path.dirname(bak))
     db.x("UPDATE changes SET status='restored' WHERE id=?", (change_id,))
     return ch
 
@@ -190,6 +216,7 @@ def cleanup(days, video_days=None):
                     os.remove(bak)
                     n += 1
                 folder = os.path.dirname(bak)
+                _note(folder)
                 if os.path.isdir(folder) and not os.listdir(folder):
                     shutil.rmtree(folder, ignore_errors=True)
             except OSError as e:
@@ -213,20 +240,11 @@ def backup_folders():
 
 
 def backup_usage():
-    """{videos: {n, bytes}, subtitles: {n, bytes}, folders}"""
-    out = {"videos": {"n": 0, "bytes": 0}, "subtitles": {"n": 0, "bytes": 0}, "folders": 0}
-    for d in backup_folders():
-        out["folders"] += 1
-        for name in os.listdir(d):
-            p = os.path.join(d, name)
-            try:
-                size = os.path.getsize(p)
-            except OSError:
-                continue
-            k = "videos" if name.lower().endswith(VIDEO_EXT) else "subtitles"
-            out[k]["n"] += 1
-            out[k]["bytes"] += size
-    return out
+    """{videos: {n, bytes}, subtitles: {n, bytes}, folders}, from the database: opening a page never wakes the disks."""
+    rows = list((settings.get("_backup_sizes") or {}).values())
+    total = [sum(r[i] for r in rows) for i in range(4)]
+    return {"videos": {"n": total[0], "bytes": total[1]}, "subtitles": {"n": total[2], "bytes": total[3]},
+            "folders": len(rows)}
 
 
 def clear_backups(videos_only=False):
@@ -251,6 +269,7 @@ def clear_backups(videos_only=False):
                 os.rmdir(d)
         except OSError:
             pass
+        _note(d)
     q = "UPDATE changes SET status='expired' WHERE status='active'"
     db.x(q + (" AND kind='remove_embedded'" if videos_only else ""))
     return n, size

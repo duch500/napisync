@@ -12,9 +12,8 @@ import itertools
 import re
 import threading
 import time
-from datetime import datetime
 
-from . import (arr, asr, bazarr, db, features, generate, languages, media, notify, pathfind, peer, plex, settings, subs, sync,
+from . import (arr, asr, bazarr, db, features, generate, languages, library, media, notify, pathfind, peer, plex, settings, subs, sync,
                vocab, writer)
 
 log = logging.getLogger("subarr.engine")
@@ -64,7 +63,9 @@ def ep_label(eps):
     return lab
 
 
-JOB_NAMES = {"full_scan": "Sync library", "sync_item": "Sync", "survey_item": "Check (report)", "check": "Check",
+JOB_NAMES = {"full_scan": "Sync library", "list_library": "Read the library list", "list_item": "List files",
+             "hook_item": "Sync", "survey_now": "Check (report)", "cleanup": "Delete old backups",
+             "confirm_removal": "Remove missing titles", "sync_item": "Sync", "survey_item": "Check (report)", "check": "Check",
              "check_once": "Check (report)", "check_now": "Check", "fix_now": "Fix", "generate": "Generate",
              "generate_now": "Generate", "bazarr_now": "Try Bazarr", "bazarr": "Try Bazarr", "restore": "Restore",
              "tidy": "Tidy subtitles", "tidy_now": "Remove other subtitles"}
@@ -75,9 +76,9 @@ def job_text(job):
     if not job:
         return ""
     lab = JOB_NAMES.get(job[0], job[0].replace("_", " ").capitalize())
-    if job[0] == "full_scan":
+    if job[0] in ("full_scan", "list_library", "cleanup", "confirm_removal"):
         return lab
-    if job[0] in ("sync_item", "survey_item") and len(job) >= 3:
+    if job[0] in ("sync_item", "survey_item", "survey_now", "hook_item", "list_item") and len(job) >= 3:
         it = db.q1("SELECT title FROM items WHERE app=? AND item_id=?", (job[1], job[2]))
         return f"{lab} {it['title']}" if it else lab
     if len(job) >= 3:
@@ -91,6 +92,10 @@ def job_text(job):
 class Cancelled(BaseException):
     """You pressed Stop on the running task. A BaseException so the many "never fail on this" handlers
     (except Exception) don't swallow it."""
+
+
+class OutOfHours(BaseException):
+    """The working hours ended while a background task was running: it stops at its next step and waits."""
 
 
 class Engine:
@@ -107,6 +112,9 @@ class Engine:
         self.started = False
         self.next_full_scan = 0
         self.paused = False
+        self.lane = self.taken = "urgent"   # which lane the running job came from; of the job taken last
+        self.offline = {}   # library folder that doesn't answer -> since when
+        self.parked = []    # (folder, job) waiting for it to come back
         self.nodub = {}   # app -> {file_id}: Dubbarr found no audio in your language: subtitles matter most here
 
     # ------------------------------------------------------------- queue
@@ -118,8 +126,9 @@ class Engine:
         threading.Thread(target=self._scheduler, daemon=True, name="subarr-scheduler").start()
         threading.Thread(target=self._backfill_extras, daemon=True, name="subarr-extras").start()
 
-    URGENT = ("tidy_now", "restore", "fix_now", "check_now", "generate_now", "sync_item", "bazarr_now")
-    SYNC = ("full_scan", "survey_item")  # talking to Sonarr/Radarr is cheap: not limited by the schedule
+    URGENT = ("tidy_now", "restore", "fix_now", "check_now", "generate_now", "sync_item", "bazarr_now", "survey_now",
+              "list_item", "list_library", "confirm_removal")
+    SYNC = ("full_scan", "survey_item", "hook_item")  # these read folders in the library, so they keep to the hours too
     HEAVY = ("generate",)
 
     def lane_of(self, job):
@@ -139,16 +148,17 @@ class Engine:
 
     def waiting_for_schedule(self):
         """Work is queued but the schedule says not now."""
-        t = datetime.now()
+        t = settings.local_now()
         L = self.lanes
-        return (not self.paused and not L["urgent"] and not L["sync"] and
-                ((bool(L["light"]) and not settings.checks_allowed(t)) or
-                 (not L["light"] and bool(L["heavy"]) and not settings.generation_allowed(t))))
+        waiting = bool(L["sync"] or L["light"])
+        return (not self.paused and not L["urgent"] and
+                ((waiting and not settings.checks_allowed(t)) or
+                 (not waiting and bool(L["heavy"]) and not settings.generation_allowed(t))))
 
     def take(self, gates=None):
         """The next job whose lane may run now (None if none). Your clicks first, then syncs, checks, generation."""
-        t = datetime.now()
-        gates = gates or {"urgent": True, "sync": not self.paused,
+        t = settings.local_now()
+        gates = gates or {"urgent": True, "sync": not self.paused and settings.checks_allowed(t),
                           "light": not self.paused and settings.checks_allowed(t),
                           "heavy": not self.paused and settings.generation_allowed(t)}
         with self.pending_lock:
@@ -156,6 +166,7 @@ class Engine:
                 if gates.get(name) and self.lanes[name]:
                     _, job = self.lanes[name].popleft()
                     self.pending.discard(job)
+                    self.taken = name
                     return job
         return None
 
@@ -243,6 +254,46 @@ class Engine:
     def checkpoint(self):
         if self.stopping:
             raise Cancelled()
+        if self.lane != "urgent":
+            allowed = settings.generation_allowed if self.lane == "heavy" else settings.checks_allowed
+            if not allowed(settings.local_now()):
+                raise OutOfHours()
+
+    def put_first(self, job, lane):
+        """Back to the front of its lane."""
+        with self.pending_lock:
+            if job not in self.pending:
+                self.pending.add(job)
+                self.lanes[lane].appendleft((next(self._ids), job))
+
+    # ------------------------------------------------------------- the library is away
+    def went_offline(self, root):
+        if root in self.offline:
+            return
+        self.offline[root] = now()
+        db.log("error", "Biblioteka niedostępna", f"Folder {root} nie istnieje, jest pusty albo nie odpowiada. Zadania "
+               "czekają, a wyniki zostają bez zmian. Sprawdź, czy NAS działa i jest zamontowany, albo popraw mapowanie "
+               "ścieżek w ustawieniach.")
+
+    def back_online(self, root):
+        """The folder answers again: carry on with what was waiting for it."""
+        if self.offline.pop(root, None) is None:
+            return
+        jobs, self.parked = [j for r, j in self.parked if r == root], [(r, j) for r, j in self.parked if r != root]
+        for job in jobs:
+            self.enqueue(*job)
+        db.log("info", "Biblioteka znowu dostępna", f"Folder {root} odpowiada. Zadania wracają do kolejki: {len(jobs)}.")
+
+    def retry_offline(self):
+        for root in list(self.offline):
+            if library.online(root):
+                self.back_online(root)
+
+    def require_library(self, item):
+        library.require(item)
+        root = library.root_of((item or {}).get("path"))
+        if root in self.offline:
+            self.back_online(root)
 
     def _next_job(self):
         while True:
@@ -258,11 +309,22 @@ class Engine:
 
     def run_job(self, job):
         self.current, self.current_since, self.stopping = job, time.time(), False
+        self.lane, self.taken = self.taken, "urgent"
         try:
             getattr(self, "job_" + job[0])(*job[1:])
         except (Cancelled, asr.Cancelled):
             self.undo_queued_status(job)
             db.log("info", "Stopped by you", job_text(job) + ". Anything it had already finished is kept.")
+        except OutOfHours:
+            self.put_first(job, self.lane)
+            db.log("info", "Koniec godzin pracy", f"{job_text(job)}: przerwane, dokończy się w następnym oknie.")
+        except library.LibraryOffline as e:
+            self.went_offline(e.root)
+            if self.lane == "urgent":
+                self.undo_queued_status(job, "Biblioteka jest niedostępna, nic nie zmieniono.")
+                db.log("info", "Biblioteka niedostępna", f"{job_text(job)}: spróbuj ponownie, gdy wróci.")
+            elif (e.root, job) not in self.parked:
+                self.parked.append((e.root, job))
         except settings.DryRun as e:
             self.undo_queued_status(job, str(e))
             db.log("info", "Dry run", f"{job_text(job)}: {e}")
@@ -273,7 +335,7 @@ class Engine:
             log.exception("job %s failed", job)
             db.log("error", "Internal error", f"{job[0]}: {e.__class__.__name__}: {e}")
         finally:
-            self.current, self.stopping = None, False
+            self.current, self.stopping, self.lane = None, False, "urgent"
 
     def _scheduler(self):
         time.sleep(5)
@@ -293,21 +355,46 @@ class Engine:
                 if now() - float(settings.get("last_backup") or 0) > DAY:
                     db.backup()
                     settings.set("last_backup", now())
-                    writer.cleanup(int(settings.get("backup_days") or 30), int(settings.get("video_backup_days") or 7))
+                    self.enqueue("cleanup")
+                if self.offline and settings.checks_allowed(settings.local_now()):
+                    self.retry_offline()
             except Exception:  # noqa: BLE001
                 log.exception("scheduler tick failed")
             time.sleep(60)
 
     # ------------------------------------------------------------- library
-    def job_full_scan(self):
+    def job_cleanup(self):
+        writer.cleanup(int(settings.get("backup_days") or 30), int(settings.get("video_backup_days") or 7))
+
+    def job_list_library(self):
+        """Sync Library button: read the titles from Sonarr/Radarr without touching the disks."""
         for app in arr.configured_apps():
+            self.sync_library(app, touch=False)
+
+    def job_confirm_removal(self, app):
+        self.sync_library(app, touch=False, confirmed=True)
+
+    def job_full_scan(self):
+        away = set()
+        for app in arr.configured_apps():
+            self.checkpoint()
             self.sync_library(app)
             self.look_after_nodub(app)
-            for it in db.q("SELECT item_id FROM items WHERE app=? AND enabled=1 ORDER BY sort_title", (app,)):
+            for it in db.q("SELECT item_id, path FROM items WHERE app=? AND enabled=1 ORDER BY sort_title", (app,)):
+                self.checkpoint()
+                root = library.root_of(it["path"])
+                if root in away:
+                    continue
                 try:
                     self.sync_files(app, it["item_id"])
                 except arr.ArrError as e:
                     log.warning("sync of %s %s failed: %s", app, it["item_id"], e)
+                except library.LibraryOffline as e:
+                    away.add(e.root)
+        for root in away:
+            self.went_offline(root)
+            if (root, ("full_scan",)) not in self.parked:
+                self.parked.append((root, ("full_scan",)))
 
     def look_after_nodub(self, app):
         """Files Dubbarr found with no audio in your language rely on their subtitles: check those first,
@@ -339,14 +426,21 @@ class Engine:
                 if sig and (row["status"] == "unchecked" or row["sig"] != sig or only_reported):
                     self.enqueue("check_once", app, fid)
 
-    def sync_library(self, app):
+    @staticmethod
+    def looks_wrong(gone, known, got):
+        """Sonarr/Radarr suddenly lists nothing, or far less than before: more likely a fault than a clean-out."""
+        return bool(gone) and (not got or (gone > 10 and gone > known * 0.1))
+
+    def sync_library(self, app, touch=True, confirmed=False):
+        """touch=False: only what Sonarr/Radarr say, no look at the disks."""
         c = arr.client(app)
         seen = set()
         try:
             tag_names = {t["id"]: t.get("label") or "" for t in c.tags()}
         except Exception:  # noqa: BLE001 - tags are only a hint for anime detection
             tag_names = {}
-        for it in c.items():
+        listed = c.items()
+        for it in listed:
             iid = it["id"]
             seen.add(iid)
             imgs = {i.get("coverType"): i.get("remoteUrl") or i.get("url") for i in it.get("images") or []}
@@ -363,25 +457,47 @@ class Engine:
                  "file_count=excluded.file_count, last_sync=excluded.last_sync",
                  (app, iid, it.get("title"), it.get("sortTitle") or it.get("title"), it.get("year"), it.get("path"),
                   json.dumps(meta), files or 0, now(), 1 if settings.get("monitor_new") else 0))
-        try:
-            pathfind.auto_map(app)
-        except Exception:  # noqa: BLE001 - a guess that fails must not stop the sync
-            log.exception("automatic path mapping failed")
-        for r in db.q("SELECT item_id FROM items WHERE app=?", (app,)):
-            if r["item_id"] not in seen:
-                db.x("DELETE FROM items WHERE app=? AND item_id=?", (app, r["item_id"]))
-                db.x("DELETE FROM files WHERE app=? AND item_id=?", (app, r["item_id"]))
+        roots = {library.root_of(r["path"]) for r in db.q("SELECT path FROM items WHERE app=?", (app,))} if touch else ()
+        if touch and not any(library.hangs(r) for r in roots if r):
+            try:
+                pathfind.auto_map(app)
+            except Exception:  # noqa: BLE001 - a guess that fails must not stop the sync
+                log.exception("automatic path mapping failed")
+        known = [r["item_id"] for r in db.q("SELECT item_id FROM items WHERE app=?", (app,))]
+        gone = [i for i in known if i not in seen]
+        before = settings.get(f"_missing_{app}") or {}
+        # your confirmation covers the number you were shown, not whatever is missing by now
+        if self.looks_wrong(len(gone), len(known), len(listed)) and not (confirmed and len(gone) <= before.get("gone", 0)):
+            if before.get("gone") != len(gone):
+                db.log("error", f"{app.title()} nie podaje części biblioteki", f"Brakuje {len(gone)} z {len(known)} "
+                       "pozycji. Nic nie usunięto z Napisync. Jeśli to celowe, potwierdź usunięcie na górze strony.")
+            settings.set(f"_missing_{app}", {"gone": len(gone), "known": len(known)})
+            return
+        for iid in gone:
+            db.x("DELETE FROM items WHERE app=? AND item_id=?", (app, iid))
+            db.x("DELETE FROM files WHERE app=? AND item_id=?", (app, iid))
+        if before:
+            settings.set(f"_missing_{app}", None)
 
     def job_sync_item(self, app, item_id):
         if not db.q1("SELECT 1 FROM items WHERE app=? AND item_id=?", (app, item_id)):
             self.sync_library(app)
         self.sync_files(app, item_id)
 
-    def sync_files(self, app, item_id):
+    job_hook_item = job_sync_item   # a webhook: the same, but it keeps to the working hours
+
+    def job_list_item(self, app, item_id):
+        """Opening a page: get the file list from Sonarr/Radarr, without looking at the disks."""
+        self.sync_files(app, item_id, touch=False)
+
+    def sync_files(self, app, item_id, touch=True):
         """Pull the item's files from Sonarr/Radarr; queue a check for anything new or changed."""
         item = db.q1("SELECT * FROM items WHERE app=? AND item_id=?", (app, item_id))
         if not item:
             return
+        if touch and item["enabled"]:
+            self.require_library(item)
+            self.note_writable(item)
         c = arr.client(app)
         files = c.files(item_id)
         eps = {}
@@ -408,17 +524,30 @@ class Engine:
                  "ep_title=excluded.ep_title",
                  (app, fid, item_id, label, season, episode, f.get("path"), f.get("size"),
                   mi.get("audioLanguages") or "", mi.get("subtitles") or "", now(), ep_ids, ep_title))
-            if item["enabled"] and (not row or row["status"] not in ("ignored", "gen_queued", "bazarr_queued", "bazarr_wait")):
+            if touch and item["enabled"] and (not row or row["status"] not in ("ignored", "gen_queued", "bazarr_queued", "bazarr_wait")):
                 sig = local_sig(settings.map_path(f.get("path")))
                 if sig is None:
                     if not row or row["status"] != "error":
                         self._set(app, fid, status="error", detail=self._missing_file_msg(f.get("path")))
                 elif not row or row["sig"] != sig or row["status"] == "unchecked":
                     self.enqueue("check", app, fid)
-        for r in db.q("SELECT file_id FROM files WHERE app=? AND item_id=?", (app, item_id)):
-            if r["file_id"] not in seen:
-                db.x("DELETE FROM files WHERE app=? AND file_id=?", (app, r["file_id"]))
+        known = [r["file_id"] for r in db.q("SELECT file_id FROM files WHERE app=? AND item_id=?", (app, item_id))]
+        gone = [i for i in known if i not in seen]
+        if len(files) < (item["file_count"] or 0) and self.looks_wrong(len(gone), len(known), len(files)):
+            log.warning("%s lists %d file(s) of %s but counts %d: kept what was known", app, len(files), item["title"],
+                        item["file_count"])
+        else:
+            for fid in gone:
+                db.x("DELETE FROM files WHERE app=? AND file_id=?", (app, fid))
         self.refresh_item(app, item_id)
+
+    @staticmethod
+    def note_writable(item):
+        """For the Settings page, which must not look at the disks itself."""
+        folder = settings.map_path(item["path"])
+        ok = os.path.isdir(folder) and os.access(folder, os.W_OK)
+        if settings.get("_media_writable") is not ok:
+            settings.set("_media_writable", ok)
 
     @staticmethod
     def _missing_file_msg(path):
@@ -644,9 +773,10 @@ class Engine:
 
     def _backfill_extras(self):
         """Files checked before Subarr counted other subtitles: count them once, slowly, in the background."""
-        time.sleep(30)
-        if settings.get("dry_run"):
-            return   # these change files; they run at the next start once dry run is off
+        while True:
+            time.sleep(30)
+            if not settings.get("dry_run") and settings.checks_allowed(settings.local_now()):
+                break   # these read and change files: never in dry run, and only in the working hours
         for fix in (self.rename_tagged_files, self.repair_removed_written, self.clean_written_srt,
                     self.learn_names_backfill, self.recase_generated, self.restore_removed_sdh):
             try:
@@ -821,6 +951,7 @@ class Engine:
         care = settings.get("dubbarr_nodub") and (dub.get("nodub") or file_id in self.nodub.get(app, set()))
         report = not item.get("enabled") and not manual and not care
         name = f"{item.get('title', '?')} {f['label'] if app == 'sonarr' else ''}".strip()
+        self.require_library(item)
         local = settings.map_path(f["path"])
         sig = local_sig(local)
         if sig is None:
@@ -828,6 +959,7 @@ class Engine:
             return self.refresh_item(app, f["item_id"])
         ch, err = self.choose(local, dub, self.original_language(item))
         if err:
+            self.require_library(item)   # gone in the meantime? then it isn't the file's fault
             self._set(app, file_id, status="error", detail=err, sig=sig, last_check=now())
             return self.refresh_item(app, f["item_id"])
         src, target = ch["source"], ch["target"]
@@ -854,11 +986,13 @@ class Engine:
                       verdict=None, sig=sig, last_check=now())
             return self.refresh_item(app, f["item_id"])
         except Exception as e:  # noqa: BLE001
+            self.require_library(item)
             self._set(app, file_id, status="error", detail=f"Couldn't read the subtitle: {e}", sig=sig, last_check=now())
             return self.refresh_item(app, f["item_id"])
         duration = ch["info"]["duration"]
         self.learn_names(app, file_id, sub, src)
         v, track = self.run_check(local, sub, src, ch, duration, anime=self.is_anime(item))
+        self.require_library(item)   # went away while measuring: the result means nothing
         src["audio_n"], src["audio_lang"], src["check_kw"] = track["n"], track["lang"], track["kw"]
         self.apply_verdict(app, f, item, name, local, sig, src, sub, v, duration, manual, report=report)
         if not report and src.get("kind") == "sidecar":
@@ -884,6 +1018,7 @@ class Engine:
         audio = ch["audio"][-1]  # the main track: disc subtitles are timed to the original audio
         v = sync.check(self.clip_fn(local, audio["n"]), sub, src["lang"], audio["lang"], ch["info"]["duration"],
                        cfg(), timing_only=True)
+        self.require_library(db.q1("SELECT path FROM items WHERE app=? AND item_id=?", (app, f["item_id"])))
         src.update(audio_n=audio["n"], audio_lang=audio["lang"])
         store.update(verdict=json.dumps(v), source=json.dumps(src))
         if v["kind"] == "in_sync":
@@ -1139,7 +1274,7 @@ class Engine:
 
     @staticmethod
     def bazarr_downloads_today():
-        midnight = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+        midnight = settings.local_now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
         return (db.q1("SELECT COUNT(*) n FROM bazarr_tried WHERE ts>=?", (midnight,)) or {}).get("n", 0)
 
     def job_bazarr_now(self, app, file_id, gen_after, model=None):
@@ -1160,6 +1295,7 @@ class Engine:
         if not item.get("enabled") and not manual:
             self._set(app, file_id, status="bad", detail="Not monitored any more: Bazarr wasn't asked.")
             return self.refresh_item(app, f["item_id"])
+        self.require_library(item)
         b = bazarr.Bazarr()
         ep_ids = db.jload(f.get("ep_ids"), []) or []
         if app == "sonarr" and not ep_ids:
@@ -1649,7 +1785,11 @@ class Engine:
         self.refresh_item(app, f["item_id"])
 
     # ------------------------------------------------------------- buttons
-    def job_survey_item(self, app, item_id):
+    def job_survey_now(self, app, item_id):
+        """Check all on one title: right away, with its file list read first."""
+        self.job_survey_item(app, item_id, ("check_now", "check_now"))
+
+    def job_survey_item(self, app, item_id, jobs=("check", "check_once")):
         """Check All: list the item's files and check each once. Unmonitored: report only."""
         if not db.q1("SELECT 1 FROM items WHERE app=? AND item_id=?", (app, item_id)):
             self.sync_library(app)
@@ -1658,7 +1798,7 @@ class Engine:
         for r in db.q("SELECT file_id, status FROM files WHERE app=? AND item_id=?", (app, item_id)):
             if r["status"] in ("ignored", "gen_queued", "bazarr_queued", "bazarr_wait"):
                 continue
-            self.enqueue("check" if it.get("enabled") else "check_once", app, r["file_id"])
+            self.enqueue(jobs[0] if it.get("enabled") else jobs[1], app, r["file_id"])
 
     def job_check_once(self, app, file_id):
         self.job_check(app, file_id, forced=True)

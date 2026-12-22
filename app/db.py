@@ -80,6 +80,8 @@ def x(sql, args=()):
 
 
 def log(kind, title, message="", app=None, item_id=None, file_id=None):
+    from .redact import redact   # here: it needs settings, which need this module
+    message = redact(message)
     x("INSERT INTO activity (ts, app, item_id, file_id, kind, title, message) VALUES (?,?,?,?,?,?,?)",
       (time.time(), app, item_id, file_id, kind, title, message))
     x("DELETE FROM activity WHERE id < (SELECT COALESCE(MAX(id),0) - 20000 FROM activity)")

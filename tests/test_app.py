@@ -482,9 +482,9 @@ with TestClient(app, base_url="http://localhost") as c:
     check("Check all" in r.text and "sacts" in r.text, "show and season headers have Check all")
     check("Spots checked" in r.text and "Restore original" in r.text, "item page shows checked spots and restore")
     r = c.post("/api/webhook/sonarr", json={"eventType": "Test"})
-    check(r.status_code == 401, "webhook needs the API key")
-    key = settings.get("api_key")
-    r = c.post(f"/api/webhook/sonarr?apikey={key}", json={"eventType": "Download", "series": {"id": 1}})
+    check(r.status_code == 401, "webhook needs its token")
+    hook = c.post("/api/settings/webhook-token", headers=H, json={}).json()["token"]
+    r = c.post("/api/webhook/sonarr", headers={"X-Webhook-Token": hook}, json={"eventType": "Download", "series": {"id": 1}})
     check(r.status_code == 200 and engine.queue_size() >= 1, "webhook queues a sync")
     drain()
     c.post("/api/items/disable", headers=H, json={"app": "sonarr", "ids": [1]})

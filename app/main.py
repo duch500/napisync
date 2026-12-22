@@ -13,7 +13,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import arr, asr, auth, bazarr, db, features, languages, notify, peer, settings, vocab, writer
+from . import arr, asr, auth, bazarr, db, features, languages, notify, peer, redact, settings, vocab, writer
 from .engine import JOB_NAMES, engine, job_text
 
 __version__ = "0.1.0"
@@ -21,12 +21,14 @@ UPSTREAM = "Subarr 0.18.1"
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
                     format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+redact.install()
 
 HERE = os.path.dirname(__file__)
 
 
 @asynccontextmanager
 async def lifespan(_app):
+    redact.install()   # again: the server may have set up its log outputs after this module was loaded
     db.conn()
     settings.ensure_bootstrap()
     if os.environ.get("SUBARR_NO_WORKER") != "1":
@@ -133,8 +135,8 @@ async def security(request: Request, call_next):
     request.state.csrf = request.cookies.get(auth.CSRF_COOKIE) or auth.new_csrf()
 
     if path.startswith("/api/webhook/"):
-        if not auth.api_key_ok(request):
-            return JSONResponse({"error": "invalid api key"}, status_code=401)
+        if not auth.webhook_ok(request):
+            return JSONResponse({"error": "missing or wrong X-Webhook-Token header"}, status_code=401)
     elif path.startswith(PUBLIC):
         if path == "/setup" and auth.has_user():
             return RedirectResponse("/login", 303)
@@ -171,7 +173,7 @@ async def security(request: Request, call_next):
 @app.exception_handler(Exception)
 async def crash_page(request: Request, exc: Exception):
     logging.getLogger("subarr").exception("error on %s", request.url.path)
-    msg = f"{exc.__class__.__name__}: {exc}"[:500]
+    msg = redact.redact(f"{exc.__class__.__name__}: {exc}")[:500]
     if request.url.path.startswith("/api/"):
         return JSONResponse({"error": msg}, status_code=500)
     return HTMLResponse(f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -202,7 +204,8 @@ def job_label(job):
     names = {"full_scan": "Syncing library", "check": "Checking", "check_now": "Checking", "fix_now": "Fixing",
              "generate": "Generating", "generate_now": "Generating", "sync_item": "Syncing", "restore": "Restoring",
              "tidy": "Tidying subtitles", "tidy_now": "Removing other subtitles", "bazarr_now": "Asking Bazarr",
-             "bazarr": "Asking Bazarr", "survey_item": "Checking"}
+             "bazarr": "Asking Bazarr", "survey_item": "Checking", "survey_now": "Checking", "hook_item": "Syncing",
+             "list_item": "Listing files of", "list_library": "Reading the library list"}
     if not job:
         return ""
     text = job_text(job)
@@ -226,6 +229,8 @@ def render(request, name, **ctx):
         "queued": engine.queue_size(),
         "paused": engine.paused,
         "scheduled": engine.waiting_for_schedule(),
+        "missing": {a: m for a in ("sonarr", "radarr") if (m := settings.get(f"_missing_{a}"))},
+        "offline": sorted(engine.offline), "parked": len(engine.parked),
         "user": request.state.user,
         "auth_method": settings.get("auth_method"),
         "target": languages.name(languages.primary()),
@@ -252,6 +257,7 @@ def ids_of(data):
     return out
 
 
+NOW_MAX = 10   # titles checked right away when selected together
 OFF = "Ta funkcja jest wyłączona w Napisync."
 
 
@@ -436,7 +442,7 @@ def item_page(request: Request, app_name: str, item_id: int):
     item["m"] = db.jload(item["meta"], {}) or {}
     files = db.q("SELECT * FROM files WHERE app=? AND item_id=? ORDER BY season DESC, episode DESC", (app_name, item_id))
     if not files and item["file_count"]:
-        engine.enqueue("sync_item", app_name, item_id)  # unmonitored: list its files so single ones can be checked
+        engine.enqueue("list_item", app_name, item_id)  # so that single files can be checked, monitored or not
     changes = {c["file_id"]: c for c in db.q("SELECT * FROM changes WHERE app=? AND item_id=? AND status='active' "
                                               "ORDER BY id", (app_name, item_id))}
     seasons = {}
@@ -497,18 +503,10 @@ def activity_page(request: Request):
     return render(request, "activity.html", rows=rows)
 
 
-def _media_writable():
-    for r in db.q("SELECT path FROM files WHERE path IS NOT NULL LIMIT 20"):
-        d = os.path.dirname(settings.map_path(r["path"]))
-        if os.path.isdir(d):
-            return os.access(d, os.W_OK)
-    return os.path.isdir("/media") and os.access("/media", os.W_OK)
-
-
 @app.get("/settings", response_class=HTMLResponse)
 def settings_page(request: Request):
     base = str(request.base_url).rstrip("/")
-    return render(request, "settings.html", s=settings.all_public(), base_url=base, media_writable=_media_writable(),
+    return render(request, "settings.html", s=settings.all_public(), base_url=base, media_writable=settings.get("_media_writable"),
                   whisper_ok=asr.available(), cuda=asr.cuda_ok(), models=asr.MODELS, gen_models=asr.GEN_MODELS,
                   username=(db.q1("SELECT username FROM users") or {}).get("username", ""),
                   events=notify.EVENTS, welcome=request.query_params.get("welcome"))
@@ -523,7 +521,7 @@ def health():
 
 LANE_INFO = {
     "urgent": ("Your clicks", "Buttons you pressed. Run first, whatever the schedule or pause."),
-    "sync": ("Library syncs", "Reading shows, movies and files from Sonarr/Radarr. Quick; not limited by the schedule."),
+    "sync": ("Library syncs", "Reading shows, movies and files from Sonarr/Radarr and looking for changes on disk. Follows the schedule."),
     "light": ("Checks and fixes", "Sync checks, re-timing, Bazarr and clean-up for monitored titles. Follow the schedule."),
     "heavy": ("Generating", "Whisper making new subtitles. Follows the generation hours."),
 }
@@ -552,7 +550,7 @@ def tasks_state():
     if engine.current is not None:
         now = {"label": job_label(engine.current), "for": int(time.time() - engine.current_since),
                "stopping": engine.stopping}
-    t = datetime.now()
+    t = settings.local_now()
     return {"now": now, "lanes": lanes, "queued": engine.queue_size(), "paused": engine.paused,
             "checks_open": settings.checks_allowed(t), "gen_open": settings.generation_allowed(t)}
 
@@ -622,6 +620,7 @@ def api_status():
 
 @app.post("/api/scan")
 async def api_scan(request: Request):
+    engine.enqueue("list_library")   # the titles now, without waking the disks; the files in the working hours
     engine.enqueue("full_scan")
     return {"ok": True}
 
@@ -652,7 +651,8 @@ async def api_items(request: Request, action: str):
     if action == "check":  # check every file of these items once (unmonitored: report only)
         for i in ids:
             db.x("UPDATE files SET status='unchecked' WHERE app=? AND item_id=? AND status='ignored'", (app_name, i))
-            engine.enqueue("survey_item", app_name, i)
+            # a click on a title runs now; a big selection is a library check and keeps to the working hours
+            engine.enqueue("survey_now" if len(ids) <= NOW_MAX else "survey_item", app_name, i)
         return {"ok": True, "queued": len(ids)}
     if action == "sync":
         for i in ids:
@@ -732,6 +732,16 @@ async def peer_lock(request: Request):
 async def peer_unlock(request: Request):
     data = await body(request)
     peer.release(str(data.get("key") or ""), str(data.get("owner") or ""))
+    return {"ok": True}
+
+
+@app.post("/api/library/confirm-removal")
+async def api_confirm_removal(request: Request):
+    """Yes, those titles are really gone from Sonarr/Radarr: forget them here too."""
+    app_name = app_of(await body(request))
+    if not app_name or not settings.get(f"_missing_{app_name}"):
+        return JSONResponse({"error": "Nie ma czego potwierdzać."}, 400)
+    engine.enqueue("confirm_removal", app_name)
     return {"ok": True}
 
 
@@ -895,6 +905,7 @@ async def api_settings(request: Request):
     if int(settings.get("min_clips")) > int(settings.get("check_clips")):
         settings.set("min_clips", int(settings.get("check_clips")))
     if any(settings.get(k) != v for k, v in before.items()):
+        engine.enqueue("list_library")
         engine.enqueue("full_scan")
     if errors:
         return JSONResponse({"ok": False, "errors": errors}, 400)
@@ -952,6 +963,11 @@ async def api_test(request: Request, app_name: str):
 async def api_test_notify(request: Request):
     ok = notify.send("digest", "Test notification", "If you can read this, Napisync notifications work.", force=True)
     return {"ok": ok}
+
+
+@app.post("/api/settings/webhook-token")
+async def api_webhook_token(request: Request):
+    return {"ok": True, "token": auth.new_webhook_token()}
 
 
 @app.post("/api/settings/regenerate-key")
@@ -1021,7 +1037,7 @@ async def webhook(request: Request, app_name: str):
     except (TypeError, ValueError):
         return {"ok": True, "ignored": True}
     if event in ("Download", "Upgrade", "SeriesAdd", "MovieAdded", "Rename", "MovieFileDelete", "EpisodeFileDelete"):
-        engine.enqueue("sync_item", app_name, iid)
+        engine.enqueue("hook_item", app_name, iid)
     return {"ok": True}
 
 

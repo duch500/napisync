@@ -1,6 +1,6 @@
 """Authentication modelled on Sonarr/Radarr: Forms, Basic or External; required, or off for local addresses.
 
-Plus an API key (X-Api-Key header or ?apikey=) and double-submit CSRF protection for the browser.
+Plus an API key (X-Api-Key header), a separate token for webhooks (X-Webhook-Token header), and double-submit CSRF protection for the browser.
 """
 import base64
 import collections
@@ -101,8 +101,28 @@ def is_local(ip):
 
 
 def api_key_ok(request):
-    key = request.headers.get("x-api-key") or request.query_params.get("apikey")
-    return bool(key) and hmac.compare_digest(key, settings.get("api_key") or "")
+    """Header only: a key in the address would end up in the logs of every proxy on the way."""
+    key = request.headers.get("x-api-key")
+    return bool(key) and hmac.compare_digest(key.encode(), (settings.get("api_key") or "").encode())
+
+
+def new_webhook_token():
+    """Makes a new token (the old one stops working) and returns it: the only time it can be seen."""
+    token = secrets.token_urlsafe(32)
+    settings.set("webhook_token", hashlib.sha256(token.encode()).hexdigest())
+    return token
+
+
+def webhook_ok(request):
+    sent = request.headers.get("x-webhook-token") or ""
+    want = settings.get("webhook_token") or ""
+    return bool(sent and want) and hmac.compare_digest(hashlib.sha256(sent.encode()).hexdigest(), want)
+
+
+def proxied(request):
+    """Came through a reverse proxy, so the address it connects from says nothing about where the person is."""
+    return any(h in request.headers for h in ("x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-real-ip",
+                                              "forwarded", "via"))
 
 
 def basic_user(request):
@@ -128,7 +148,7 @@ def browser_user(request):
     ip = request.client.host if request.client else ""
     if method == "external":
         return "external"
-    if settings.get("auth_required") == "disabled_for_local" and is_local(ip):
+    if settings.get("auth_required") == "disabled_for_local" and is_local(ip) and not proxied(request):
         return "local"
     if method == "basic":
         return basic_user(request)

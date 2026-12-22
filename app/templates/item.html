@@ -2,7 +2,8 @@
 {% block title %}{{ item.title }}{% endblock %}
 {% macro bulkbtns(g, where, small) -%}
 {%- set cls = 'btn sm' if small else 'btn' -%}
-<button class="{{ cls }}" data-post="/api/files/check" data-body='{"app":"{{ app_name }}","ids":{{ g.all|tojson }}}' title="Check every file in {{ where }} again">Check all</button>
+{% if small %}<button class="{{ cls }}" data-post="/api/files/check" data-body='{"app":"{{ app_name }}","ids":{{ g.all|tojson }}}' title="Check every file in {{ where }} again">Check all</button>
+{%- else %}<button class="{{ cls }}" data-post="/api/items/check" data-body='{"app":"{{ app_name }}","ids":[{{ item.item_id }}]}' title="Check every file in {{ where }} again">Check all</button>{% endif %}
 {%- if g.fix %} <button class="{{ cls }} pri" data-post="/api/files/fix" data-body='{"app":"{{ app_name }}","ids":{{ g.fix|tojson }}}' data-confirm="Re-time the {{ g.fix|length }} out-of-sync subtitle(s) in {{ where }}?" title="Re-time the files that are out of sync">Fix all ({{ g.fix|length }})</button>{% endif %}
 {%- if features.GENERATE and g.regen %} {{ regenmenu(g.regen, '', 'Regenerate all (' ~ g.regen|length ~ ')', small) }}{% endif %}
 {%- if g.gen and bazarr_on %} <button class="{{ cls }}" data-post="/api/files/bazarr" data-body='{"app":"{{ app_name }}","ids":{{ g.gen|tojson }}}' data-confirm="Ask Bazarr for subtitles for the {{ g.gen|length }} file(s) in {{ where }} that are missing one or can't be fixed? Each one is checked by listening before it's kept. Złe napisy pobrane przez Bazarra trafią na jego czarną listę." title="Bazarr's subtitles, each checked before it's kept; the bad one goes on Bazarr's blacklist">Try Bazarr all ({{ g.gen|length }})</button>{% endif %}

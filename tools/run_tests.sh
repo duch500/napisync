@@ -4,6 +4,7 @@
 set -u
 cd "$(dirname "$0")/.." || exit 1
 PYTHON="${PYTHON:-python3}"
+export TZ=Europe/Warsaw
 out=$(mktemp -d)
 for f in tests/test_*.py; do
   t=$(basename "$f" .py)
