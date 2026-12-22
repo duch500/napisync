@@ -3,7 +3,7 @@
 {% macro time(t) %}{{ t|mmss }}{{ ('%.2f'|format(t % 1))[1:]|replace('.', ',') }}{% endmacro %}
 {% macro view(rows, key) %}{% if rows %}
 <details data-key="{{ key }}"><summary class="sub">Przed i po</summary>
-  <div class="tablewrap"><table class="mini"><thead><tr><th>Przed</th><th></th><th>Po</th><th></th></tr></thead><tbody>
+  <div class="tablewrap"><table class="mini beforeafter"><thead><tr><th>Przed</th><th></th><th>Po</th><th></th></tr></thead><tbody>
   {% for a, b in rows %}<tr>
     <td class="mono">{% if a %}{{ time(a[0]) }}{% endif %}</td><td>{% if a %}{{ a[2] }}{% else %}<span class="sub">brak</span>{% endif %}</td>
     <td class="mono">{% if b %}{{ time(b[0]) }}{% endif %}</td><td>{% if b %}{{ b[2] }}{% else %}<span class="sub">brak</span>{% endif %}</td></tr>{% endfor %}
