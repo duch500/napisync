@@ -129,7 +129,15 @@ def window_offset_text(pairs, tol):
     return med, len(good), spread, keep
 
 
-RATIOS = (1.0, 25 / 23.976, 23.976 / 25, 24 / 23.976, 23.976 / 24, 25 / 24, 24 / 25)
+# Framerate mix-ups that really happen: (what, subtitle seconds per second of video).
+FPS = (("25 → 23.976 fps", 25 / 23.976), ("23.976 → 25 fps", 23.976 / 25), ("24 → 23.976 fps", 24 / 23.976),
+       ("23.976 → 24 fps", 23.976 / 24), ("25 → 24 fps", 25 / 24), ("24 → 25 fps", 24 / 25))
+# How far a measured ratio may be from one of these. The closest two (1 and 24/23.976) are 0.001 apart; on real
+# episodes the measured ratio was within 0.0001 of the true one, 0.0002 with any one spot left out.
+FPS_TOL = 0.0003
+RATIOS = (1.0, *(r for _, r in FPS))
+AUTO_MIN_SPOTS = 4       # fixing without asking needs at least this many good spots...
+AUTO_MAX_SHIFT = 30.0    # ...and a constant shift no bigger than this (seconds)
 
 
 def _xcorr(sig, kernel):
@@ -183,7 +191,7 @@ class Checker:
     """One sync check of one subtitle against one audio track."""
 
     def __init__(self, clip_fn, sub, sub_lang, audio_lang, duration, cfg, transcribe=None, vad=None, timing_only=False,
-                 tolerance=None, strict=False):
+                 tolerance=None, strict=False, text_only=False):
         self.clip_fn = clip_fn                    # (start, length) -> float32 samples
         self.sub = sub
         self.cues = sub.speech_cues(strict=strict)
@@ -197,6 +205,7 @@ class Checker:
         self.windows = []
         self.text_ok = False if timing_only else (True if not self.audio_lang else self.audio_lang == sub_lang)
         self.lang_votes = []
+        self.text_only = text_only                # untagged audio: only words can prove it's the right track
 
     @property
     def tol(self):
@@ -224,6 +233,8 @@ class Checker:
             if not self.audio_lang and tr.language_prob >= 0.6:
                 self.lang_votes.append(tr.language)
             if tr.language and want and tr.language != want and tr.language_prob >= 0.8 and not self.audio_lang:
+                if self.text_only:
+                    return {**w, "status": "unclear", "mode": "text", "note": f"the audio is in another language ({tr.language})"}
                 # untagged audio turned out to be another language: switch to timing for the whole check
                 self.text_ok = False
                 return self.measure(t0)
@@ -291,6 +302,9 @@ class Checker:
         if len(nomatch) >= self.cfg.min_clips and len(good) <= 1:
             return verdict("mismatch", f"At {len(nomatch)} spots people are talking but none of it matches the "
                            "subtitle. It's probably for another episode, another cut, or another language.", self)
+        if self.text_only and any("another language" in (w.get("note") or "") for w in self.windows):
+            return verdict("review", "The audio track has no language tag and turned out to be in another language, so "
+                           "it may be a voice-over. Nothing to compare the subtitle with for certain.", self)
         if len(good) < self.cfg.min_clips:
             n_ns = sum(1 for w in self.windows if w["status"] == "nospeech")
             return verdict("review", f"Only {len(good)} usable spot(s) out of {len(self.windows)} tried "
@@ -309,16 +323,26 @@ class Checker:
         resid = os_ - (a + b * ts)
         if np.all(np.abs(resid) <= tol):
             span = ts.max() - ts.min()
-            if abs(b) * span <= tol or abs(b) < 2e-4:
+            if abs(b) * span <= tol or abs(b) <= FPS_TOL:
                 off = float(np.median(os_))
+                if np.any(np.abs(os_ - off) > tol):   # a ratio of 1 is never a framerate mix-up
+                    return verdict("review", f"The gap changes slowly, from {os_[0]:+.2f}s to {os_[-1]:+.2f}s, but no "
+                                   "framerate mix-up does that.", self)
                 late = "late" if off > 0 else "early"
                 return verdict("offset", f"Subtitles are {abs(off):.2f}s {late} all the way through.", self,
                                offset=off)
             pts = [pp for w in good for pp in w.get("pairs", [])]
             if len(pts) >= 8:  # text mode: fit every matched line, not just one number per spot
                 a, b = theil_sen(np.array([p for p, _ in pts]), np.array([o for _, o in pts]))
+            fps = known_fps(b)
+            if fps:   # use the exact ratio: a measured one that's off by 0.0003 is 1.6s off after 90 minutes
+                b = fps[1] - 1
+                a = float(np.median(os_ - b * ts))
+                if np.any(np.abs(os_ - (a + b * ts)) > tol):
+                    fps = None
+                    a, b = theil_sen(ts, os_)
             return verdict("drift", f"Subtitles drift from {a + b * ts.min():+.2f}s to {a + b * ts.max():+.2f}s "
-                           f"({fps_hint(b)}).", self, offset=float(a), slope=float(b))
+                           f"({fps_hint(b, fps)}).", self, offset=float(a), slope=float(b), fps=fps[0] if fps else None)
         segs = self.find_cuts(good, tol)
         if segs:
             desc = ", ".join(f"{s['offset']:+.1f}s" for s in segs)
@@ -418,19 +442,34 @@ def theil_sen(x, y):
     return a, b
 
 
-def fps_hint(b):
-    r = 1 + b
-    for name, val in (("25 → 23.976 fps", 25 / 23.976), ("23.976 → 25 fps", 23.976 / 25),
-                      ("24 → 23.976 fps", 24 / 23.976), ("23.976 → 24 fps", 23.976 / 24),
-                      ("25 → 24 fps", 25 / 24), ("24 → 25 fps", 24 / 25)):
-        if abs(r - val) < 0.0015:
-            return f"looks like a {name} framerate mismatch"
-    return f"{b * 3600:+.1f}s per hour"
+def known_fps(slope):
+    """(name, exact ratio) of the framerate mix-up this drift comes from, or None."""
+    r = 1 + slope
+    if abs(r - 1) <= FPS_TOL:
+        return None
+    return next(((name, val) for name, val in FPS if abs(r - val) <= FPS_TOL), None)
 
 
-def verdict(kind, detail, chk, offset=None, slope=None, segments=None):
+def fps_hint(b, fps=None):
+    if fps:
+        return f"looks like a {fps[0]} framerate mismatch"
+    return f"{b * 3600:+.1f}s per hour, no known framerate mismatch"
+
+
+def auto_ok(v):
+    """May this be fixed without asking? Only a small constant shift or a known framerate mix-up, seen at enough
+    spots. Different cuts and odd ratios can be fixed too, but only when you press Fix."""
+    spots = sum(1 for w in v.get("windows") or [] if w.get("status") == "ok")
+    if spots < AUTO_MIN_SPOTS:
+        return False
+    if v["kind"] == "offset":
+        return abs(v["offset"]) <= AUTO_MAX_SHIFT
+    return v["kind"] == "drift" and bool(v.get("fps"))
+
+
+def verdict(kind, detail, chk, offset=None, slope=None, segments=None, fps=None):
     modes = {w.get("mode") for w in chk.windows if w.get("status") == "ok"}
-    return {"kind": kind, "detail": detail, "offset": offset, "slope": slope, "segments": segments,
+    return {"kind": kind, "detail": detail, "offset": offset, "slope": slope, "segments": segments, "fps": fps,
             "mode": "text" if modes == {"text"} else "timing" if modes == {"timing"} else
             ("mixed" if modes else ("text" if chk.text_ok else "timing")),
             "windows": chk.windows, "cues": len(chk.cues)}

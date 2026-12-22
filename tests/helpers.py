@@ -115,8 +115,9 @@ def mkv(path, audio, subs=(), seconds=2):
 
 
 def write(path, cues, encoding="utf-8"):
+    """"@h" in a line becomes a leftover ASS code, \\h (the app's own writer would clean it away)."""
     with open(path, "wb") as f:
-        f.write(fixtures.srt(cues).encode(encoding))
+        f.write(fixtures.srt(cues).replace("@h", "\\h").encode(encoding))
     return path
 
 
@@ -163,4 +164,6 @@ def login(client):
 
 
 settings.ensure_bootstrap()
+settings.set("check_hours", "")      # tests run at any time of day; test_window sets its own hours
+settings.set("quiet_hours", "")
 engine.media_changed = lambda *a: None

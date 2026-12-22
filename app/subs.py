@@ -113,14 +113,82 @@ def normalize(text):
     return " ".join(w.strip("'") for w in t.split() if w.strip("'"))
 
 
-def decode(data):
+class UnsureEncoding(ValueError):
+    """The file's encoding can't be told for certain: reading on would risk breaking its letters."""
+
+
+# Letters each language adds to a-z. Files older than UTF-8 use one of two code pages per language, and the wrong one
+# turns some of these letters into signs or into letters the language doesn't have.
+_LETTERS = {
+    "pol": "ąćęłńóśźż", "cze": "áčďéěíňóřšťúůýž", "slo": "áäčďéíĺľňóôŕšťúýž", "hun": "áéíóöőúüű",
+    "hrv": "čćđšž", "slv": "čšž",
+}
+_SHARED = set("áâäéëíîóôöúüýçßÁÂÄÉËÍÎÓÔÖÚÜÝÇ")   # names and loan words; the same byte in every page below
+_TYPO = set("\u00a0\u00ad§°©®™€…–—„”“’‘‚‹›«»•´·×÷†‡‰")
+_WEST = set("àáâãäåæçèéêëìíîïñòóôõöøùúûüýÿœšžßÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÕÖØÙÚÛÜÝŸŒŠŽ¡¿ºª£")
+
+
+def _judge(text, letters):
+    """(letters that fit the language, characters that don't belong) among the non-ASCII ones."""
+    good = bad = 0
+    for i, ch in enumerate(text):
+        if ch < "\x80":
+            continue
+        if ch in letters:
+            # Spanish "¿" opens a word; in the middle of one it's a letter read with the wrong page
+            if ch in "¡¿ºª£" and i and text[i - 1].isalpha():
+                bad += 1
+            else:
+                good += 1
+        elif ch not in _SHARED and ch not in _TYPO:
+            bad += 1
+    return good, bad
+
+
+def _strict(data, enc):
+    try:
+        return data.decode(enc)
+    except UnicodeDecodeError:
+        return None
+
+
+def decode(data, lang=None):
+    """Subtitle bytes -> text. Raises UnsureEncoding rather than guess: a wrong guess, once saved, destroys letters.
+
+    Order: byte-order mark, UTF-8, then the old Windows/ISO pages of the subtitle's language."""
     for bom, enc in ((b"\xef\xbb\xbf", "utf-8-sig"), (b"\xff\xfe", "utf-16"), (b"\xfe\xff", "utf-16")):
         if data.startswith(bom):
-            return data.decode(enc, errors="replace")
-    try:
-        return data.decode("utf-8")
-    except UnicodeDecodeError:
-        return data.decode("cp1252", errors="replace")
+            text = _strict(data, enc)
+            if text is None:
+                raise UnsureEncoding("uszkodzony plik (niepoprawne znaki mimo oznaczenia kodowania)")
+            return text
+    if b"\0" in data[:4000]:
+        raise UnsureEncoding("plik wygląda na UTF-16 bez oznaczenia kodowania albo nie jest tekstem")
+    text = _strict(data, "utf-8")
+    if text is not None:
+        return text
+    lang = lang or "eng"
+    if lang in _LETTERS:
+        letters = set(_LETTERS[lang] + _LETTERS[lang].upper())
+        pages = ("cp1250", "iso8859_2")
+    elif lang in ("eng", "spa", "por", "fre", "ger", "ita", "dut", "swe", "nor", "dan", "fin"):
+        letters, pages = _WEST, ("cp1252",)
+    else:
+        raise UnsureEncoding(f"nieobsługiwane stare kodowanie dla języka {lang}")
+    ranked = []
+    for enc in pages:
+        text = _strict(data, enc)
+        if text is not None:
+            good, bad = _judge(text, letters)
+            ranked.append((bad, -good, text))
+    ranked.sort(key=lambda r: r[:2])
+    if ranked:
+        bad, good, text = ranked[0][0], -ranked[0][1], ranked[0][2]
+        rival = next((r for r in ranked[1:] if r[2] != text), None)
+        # a stray sign is fine in a file full of the right letters, as long as the other page is clearly worse
+        if (bad == 0 or bad * 50 <= good) and (rival is None or rival[0] >= bad + max(1, 2 * bad)):
+            return text
+    raise UnsureEncoding("nie da się pewnie rozpoznać kodowania (Windows-1250, ISO-8859-2 czy inne)")
 
 
 def fmt_of(path):
@@ -132,9 +200,9 @@ def fmt_of(path):
     return "srt"
 
 
-def load(path):
+def load(path, lang=None):
     with open(path, "rb") as f:
-        return parse(decode(f.read()), fmt_of(path))
+        return parse(decode(f.read(), lang), fmt_of(path))
 
 
 def parse(text, fmt="srt"):

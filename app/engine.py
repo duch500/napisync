@@ -558,8 +558,9 @@ class Engine:
         if not path or not path.lower().endswith((".srt", ".vtt")) or not os.path.isfile(path):
             return False
         try:
-            with open(path, encoding="utf-8", errors="replace") as fh:
-                text = fh.read()
+            with open(path, "rb") as fh:
+                text = subs.decode(fh.read(), src.get("lang") or languages.primary())
+            text = text.replace("\r\n", "\n")
             if not self.needs_cleaning(text):
                 return False
             sub = subs.parse(text, "vtt" if path.lower().endswith(".vtt") else "srt")
@@ -686,8 +687,8 @@ class Engine:
             return {}
         return peer.files(app, f["item_id"]).get(int(f["file_id"])) or {}
 
-    def choose(self, local, dub=None):
-        """Find the subtitle to check and the audio to check it against."""
+    def choose(self, local, dub=None, original=None):
+        """Find the subtitle to check and the audio to check it against (original: the language the title was made in)."""
         info = media.probe(local)
         if info and dub and isinstance(dub.get("audio"), list) and len(dub["audio"]) == len(info["audio"]):
             # Dubbarr listened to the tracks: trust that over the tags (mislabeled / untagged audio)
@@ -717,18 +718,45 @@ class Engine:
             elif emb:
                 s = sorted(emb, key=lambda s: (s["sdh"], not s["default"]))[0]
                 src = {"kind": "image", "n": s["n"], "codec": s["codec"], "lang": target, "title": s["title"]}
-        # audio: same language as the subtitle when there is one (text mode), else the main track (timing mode)
         tracks = info["audio"]
         if not tracks:
             return None, "The file has no audio track."
-        same = [a for a in tracks if a["lang"] == target]
-        main = next((a for a in tracks if a["default"]), tracks[0])
-        order = []
-        if same:
-            order.append(same[0])
-        if main not in order:
-            order.append(main)
-        return {"info": info, "source": src, "audio": order, "target": target}, None
+        order, why = self.reference_audio(tracks, target, original)
+        return {"info": info, "source": src, "audio": order, "target": target, "why": why}, None
+
+    # Languages whose "dub" is usually a voice-over: one reader, a second or two behind the actors, original underneath.
+    VOICE_OVER = ("pol", "rus", "ukr")
+    NOT_DIALOGUE = re.compile(r"comment|komentarz|descri|opis|\bad\b|isolated|score", re.I)
+
+    @classmethod
+    def reference_audio(cls, tracks, target, original):
+        """(audio tracks to measure against, why there are none).
+
+        Only the original language counts: a voice-over runs late on purpose, so measuring against it would push good
+        subtitles out of sync. Polish audio is the reference only for Polish productions."""
+        speech = [a for a in tracks if not cls.NOT_DIALOGUE.search(a.get("title") or "")] or tracks
+        if original:
+            hits = sorted((a for a in speech if a["lang"] == original), key=lambda a: not a["default"])
+            if hits:
+                return hits[:1], ""
+            if len(speech) == 1 and not speech[0]["lang"] and target == original:
+                return [{**speech[0], "check": {"text_only": True}}], ""   # the words will tell if it's the right track
+            have = ", ".join(sorted({languages.name(a["lang"]) if a["lang"] else "bez oznaczenia" for a in tracks}))
+            return [], (f"Brak pewnej ścieżki w języku oryginału ({languages.name(original)}); w pliku: {have}. "
+                        "Lektor lub dubbing nie nadaje się do pomiaru.")
+        # Sonarr/Radarr didn't say: the subtitle's own language first, then the main track, but never a voice-over
+        sure = [a for a in speech if a["lang"] not in cls.VOICE_OVER and (a["lang"] or target not in cls.VOICE_OVER)]
+        if not sure:
+            return [], "Nieznany język oryginału, a jedyna ścieżka może być lektorem."
+        order = [a for a in sure if a["lang"] == target][:1]
+        main = next((a for a in sure if a["default"]), sure[0])
+        return order + [main] * (main not in order), ""
+
+    @staticmethod
+    def original_language(item):
+        """Canonical code of the language the title was made in, '' if Sonarr/Radarr didn't say."""
+        meta = db.jload((item or {}).get("meta"), {}) or {}
+        return languages.canonical(re.sub(r"\s*\(.*\)$", "", meta.get("original_language") or ""))
 
     # ------------------------------------------------------------- anime
     @staticmethod
@@ -763,18 +791,18 @@ class Engine:
         the only track, with more slack (dub lines are written to fit the original mouth movements, so translated
         subtitles land close to them, but not exactly). Signs, songs and notes are left out of the timing."""
         if not anime:
-            return [(a, {}) for a in ch["audio"]]
+            return [(a, dict(a.get("check") or {})) for a in ch["audio"]]
         tracks, target = ch["info"]["audio"], ch["target"]
-        orig = sorted([a for a in tracks if a["lang"] and a["lang"] != target],
+        orig = sorted([a for a in tracks if a["lang"] and a["lang"] != target and a["lang"] not in self.VOICE_OVER],
                       key=lambda a: (a["lang"] != "jpn", not a["default"]))
-        dub = [a for a in tracks if a["lang"] == target] or [a for a in tracks if not a["lang"]]
+        dub = [a for a in tracks if a["lang"] == target and target not in self.VOICE_OVER] or [a for a in tracks if not a["lang"]]
         plan = []
         if orig:
             plan.append((orig[0], {"timing_only": True, "strict": True}))
         if dub:
             slack = max(float(settings.get("anime_dub_tolerance") or 0.75), cfg().tolerance)
             plan.append((dub[0], {"timing_only": True, "strict": True, "tolerance": slack}))
-        return plan or [(ch["audio"][0], {"timing_only": True, "strict": True})]
+        return plan or [(a, {"timing_only": True, "strict": True}) for a in ch["audio"][:1]]
 
     # ------------------------------------------------------------- the check
     def job_check(self, app, file_id, manual=False, forced=False):
@@ -798,7 +826,7 @@ class Engine:
         if sig is None:
             self._set(app, file_id, status="error", detail=self._missing_file_msg(f["path"]))
             return self.refresh_item(app, f["item_id"])
-        ch, err = self.choose(local, dub)
+        ch, err = self.choose(local, dub, self.original_language(item))
         if err:
             self._set(app, file_id, status="error", detail=err, sig=sig, last_check=now())
             return self.refresh_item(app, f["item_id"])
@@ -811,11 +839,20 @@ class Engine:
                 self.replace(app, file_id, name, f"no {lname} subtitle", manual, missing=True,
                              anime=self.is_anime(item))
             return self.refresh_item(app, f["item_id"])
+        anime = self.is_anime(item)
+        if not (self.check_plan(ch, anime) if src["kind"] != "image" else ch["audio"]):
+            self._set(app, file_id, status="review", detail=ch["why"] or "Brak pewnej ścieżki dźwiękowej do porównania.",
+                      source=json.dumps(src), verdict=None, sig=sig, last_check=now())
+            return self.refresh_item(app, f["item_id"])
         if src["kind"] == "image":
             self.check_picture(app, f, name, local, sig, src, ch, manual, report, anime=self.is_anime(item))
             return self.refresh_item(app, f["item_id"])
         try:
             sub = self.load_sub(local, src)
+        except subs.UnsureEncoding as e:
+            self._set(app, file_id, status="review", detail=f"Nic nie zmieniono: {e}.", source=json.dumps(src),
+                      verdict=None, sig=sig, last_check=now())
+            return self.refresh_item(app, f["item_id"])
         except Exception as e:  # noqa: BLE001
             self._set(app, file_id, status="error", detail=f"Couldn't read the subtitle: {e}", sig=sig, last_check=now())
             return self.refresh_item(app, f["item_id"])
@@ -891,7 +928,7 @@ class Engine:
             if not path or not os.path.isfile(path):
                 continue
             try:
-                self.learn_names(f["app"], f["file_id"], subs.load(path), src)
+                self.learn_names(f["app"], f["file_id"], subs.load(path, src.get("lang")), src)
                 n += 1
             except Exception:  # noqa: BLE001
                 pass
@@ -949,7 +986,7 @@ class Engine:
 
     def load_sub(self, local, src):
         if src["kind"] == "sidecar":
-            return subs.load(src["path"])
+            return subs.load(src["path"], src.get("lang"))
         data = media.extract_sub(local, src["n"], src["fmt"])
         if data is None:
             raise RuntimeError("ffmpeg couldn't extract the embedded track")
@@ -996,9 +1033,12 @@ class Engine:
         if kind == "in_sync":
             self._set(app, file_id, status="in_sync", detail=f"{v['detail']} ({where})", **store)
         elif kind in sync.FIXABLE:
-            if dry or not (settings.get("auto_fix") or manual or force_fix):
-                why = ("Not monitored, so nothing was changed: press Fix to re-time it." if report else
-                       "Dry run: would re-time it." if dry else "Re-time it with the Fix button.")
+            may = settings.get("auto_fix") and sync.auto_ok(v)
+            if dry or not (may or manual or force_fix):
+                why = ("Niepewny przypadek: automat go nie rusza, możesz użyć Fix." if settings.get("auto_fix") and
+                       not may and not dry else"Not monitored, so nothing was changed: press Fix to re-time it." if report else
+                       "Dry run: would re-time it." if dry and (may or manual) else
+                       "Dry run: nic nie zmieniono." if dry else "Re-time it with the Fix button.")
                 self._set(app, file_id, status="out_of_sync", detail=f"{v['detail']} {why}", **store)
             else:
                 self._set(app, file_id, **store)
@@ -1161,10 +1201,12 @@ class Engine:
 
         if media_id is None:
             return give_up("Sonarr doesn't list an episode for this file")
-        ch, err = self.choose(local, self.dub_info(app, f))
+        ch, err = self.choose(local, self.dub_info(app, f), self.original_language(item))
         if err:
             return give_up(err)
         anime = self.is_anime(item)
+        if not self.check_plan(ch, anime):
+            return give_up(ch["why"] or "brak pewnej ścieżki dźwiękowej do porównania")
         src = ch["source"]
         if src and src["kind"] == "sidecar":
             current = src["path"]
@@ -1226,7 +1268,12 @@ class Engine:
                 else:
                     picked = "Bazarr's own pick"
                 path = max(new, key=os.path.getmtime)
-                sub = subs.load(path)
+                try:
+                    sub = subs.load(path, target)
+                except subs.UnsureEncoding as e:
+                    notes.append(f"{picked}: {e}")
+                    current = path
+                    continue
                 cand_src = {"kind": "sidecar", "path": path, "fmt": "ass" if path.lower().endswith((".ass", ".ssa"))
                             else "srt", "lang": target}
                 v, track = self.run_check(local, sub, cand_src, ch, duration, anime=anime)
@@ -1489,7 +1536,7 @@ class Engine:
         try:
             if orig.get("kind") == "sidecar" and orig.get("backup") and os.path.isfile(orig["backup"]):
                 with open(orig["backup"], "rb") as fh:
-                    return subs.parse(subs.decode(fh.read()), subs.fmt_of(orig.get("path") or orig["backup"]))
+                    return subs.parse(subs.decode(fh.read(), target), subs.fmt_of(orig.get("path") or orig["backup"]))
             if orig.get("kind") == "embedded":
                 info = media.probe(local) or {"subs": []}
                 s = info["subs"][orig["n"]] if orig["n"] < len(info["subs"]) else None
@@ -1513,9 +1560,9 @@ class Engine:
         item = db.q1("SELECT * FROM items WHERE app=? AND item_id=?", (app, f["item_id"])) or {}
         name = f"{item.get('title', '?')} {f['label'] if app == 'sonarr' else ''}".strip()
         local = settings.map_path(f["path"])
-        ch, err = self.choose(local, self.dub_info(app, f))
-        if err:
-            self._set(app, file_id, status="error", detail=err)
+        ch, err = self.choose(local, self.dub_info(app, f), self.original_language(item))
+        if err or not ch["audio"]:
+            self._set(app, file_id, status="error", detail=err or ch["why"])
             return self.refresh_item(app, f["item_id"])
         target = ch["target"]
         src = ch["source"]

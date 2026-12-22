@@ -68,7 +68,7 @@ v = [T.mkv(f"{MEDIA}/f{i}/F.mkv", [("eng", 1, "")], seconds=12) for i in range(1
 T.write(f"{MEDIA}/f2/F.pl.srt", T.shifted(cues, 3))
 T.write(f"{MEDIA}/f3/F.pl.srt", T.shifted(cues, 3))
 T.write(f"{MEDIA}/f3/F.de.srt", cues)
-T.write(f"{MEDIA}/f4/F.pl.srt", [(a, b, t + "\\h") for a, b, t in cues])
+T.write(f"{MEDIA}/f4/F.pl.srt", [(a, b, t + "@h") for a, b, t in cues])
 T.Speech(cues).install(600)
 movie(1, v[0], status="gen_queued")
 movie(2, v[1], status="bazarr_queued")
