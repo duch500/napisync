@@ -25,10 +25,10 @@ WHEN = ["last night", "on Tuesday", "before the storm", "after dinner", "near th
 
 def sentences(n, seed):
     rnd = random.Random(seed)
-    out = set()
+    out = {}   # not a set: its order changes from run to run, and with it the whole test episode
     while len(out) < n:
         s = f"{rnd.choice(SUBJ)} {rnd.choice(VERB)} {rnd.choice(OBJ)} {rnd.choice(WHEN)}"
-        out.add(s[0].upper() + s[1:] + ".")
+        out[s[0].upper() + s[1:] + "."] = True
     return sorted(out, key=lambda _: rnd.random())
 
 
