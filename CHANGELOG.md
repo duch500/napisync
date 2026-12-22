@@ -1,5 +1,11 @@
 # Changelog
 
+## Napisync 0.1.0 (w budowie)
+
+Pierwsza wersja forka, na podstawie Subarr 0.18.1. Zmiany opisuje historia git i README.
+
+# Subarr (do 0.18.1)
+
 Subarr is created and maintained by [Jetring1992](https://github.com/Jetring1992). New versions are listed on the [Releases](https://github.com/Jetring1992/Subarr/releases) page, which starts at 0.16.3; earlier versions are below.
 
 ## 0.18.1 (2026-12-09)

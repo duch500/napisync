@@ -1,8 +1,8 @@
 FROM python:3.12-slim
-LABEL org.opencontainers.image.authors="Jetring1992" \
-      org.opencontainers.image.vendor="Jetring1992" \
-      org.opencontainers.image.title="Subarr" \
-      org.opencontainers.image.source="https://github.com/Jetring1992/Subarr" \
+LABEL org.opencontainers.image.authors="duch500, Jetring1992 (Subarr)" \
+      org.opencontainers.image.vendor="duch500" \
+      org.opencontainers.image.title="Napisync" \
+      org.opencontainers.image.source="https://github.com/duch500/napisync" \
       org.opencontainers.image.licenses="GPL-3.0"
 
 # Whisper model baked into the image so it works without internet. Others download once on first use.
@@ -32,6 +32,7 @@ RUN python -c "from faster_whisper import WhisperModel; \
 WhisperModel('${WHISPER_MODEL}', device='cpu', compute_type='int8', download_root='/opt/whisper')" \
  && chmod -R a+rX /opt/whisper
 
+COPY LICENSE ./
 COPY app ./app
 COPY docker/entrypoint.sh /entrypoint.sh
 RUN chmod 755 /entrypoint.sh

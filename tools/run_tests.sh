@@ -1,0 +1,23 @@
+#!/bin/sh
+# Runs every test module at the same time (each one uses its own temporary folders).
+# Usage: PYTHON=path/to/python tools/run_tests.sh
+set -u
+cd "$(dirname "$0")/.." || exit 1
+PYTHON="${PYTHON:-python3}"
+out=$(mktemp -d)
+for f in tests/test_*.py; do
+  t=$(basename "$f" .py)
+  ( "$PYTHON" -m "tests.$t" >"$out/$t.log" 2>&1; echo $? >"$out/$t.rc" ) &
+done
+wait
+bad=0
+for f in tests/test_*.py; do
+  t=$(basename "$f" .py)
+  rc=$(cat "$out/$t.rc")
+  n=$(grep -cE '^\[?PASS' "$out/$t.log")
+  if [ "$rc" = 0 ]; then echo "OK    $t ($n checks)"; else
+    bad=1; echo "FAIL  $t (exit $rc)"; grep -E '^\[?FAIL' "$out/$t.log" || true; tail -n 25 "$out/$t.log"
+  fi
+done
+rm -rf "$out"
+exit $bad
