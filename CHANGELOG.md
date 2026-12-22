@@ -2,7 +2,35 @@
 
 ## Napisync 0.1.0 (w budowie)
 
-Pierwsza wersja forka, na podstawie Subarr 0.18.1. Zmiany opisuje historia git i README.
+Pierwsza wersja forka, na podstawie Subarr 0.18.1. Struktura bazy bez zmian.
+
+**Bezpieczeństwo plików**
+- Dry run blokuje każdy zapis w jednym module i każdą zmianę w Bazarrze, także dla zadań, które już czekały w kolejce. Wyjątek: kliknięte przywrócenie oryginału
+- Przerwane szukanie w Bazarrze przywraca poprzednie napisy
+- Wyłączone na stałe: usuwanie ścieżek i napisów w innych językach, generowanie napisów Whisperem, współpraca z Dubbarrem
+- Domyślnie wyłączone: automatyczna naprawa, automatyczna wymiana przez Bazarra, czyszczenie kodów
+- Czarna lista Bazarra tylko po kliknięciu
+
+**Pomiar**
+- Rozpoznawanie Windows-1250 i ISO-8859-2. Niepewne kodowanie trafia do oceny, a plik zostaje bez zmian
+- Pomiar względem ścieżki w języku oryginału, nigdy względem lektora. Bez pewnej ścieżki: do oceny
+- Znane pary fps z tolerancją 0,0003 i dokładnym współczynnikiem korekty
+- Naprawa bez pytania: co najmniej 4 punkty oraz znana para fps lub stałe przesunięcie do 30 s
+
+**Biblioteka**
+- Skany, webhooki i sprawdzanie w tle tylko w godzinach 10-19. Zadanie trwające o 19 przerywa się i wraca do kolejki
+- Strony czytają tylko bazę i nie budzą dysków
+- „Check all" działa od pierwszego wejścia na stronę filmu lub serialu
+- Pusta odpowiedź lub nagły ubytek w Sonarrze albo Radarrze niczego nie usuwa bez potwierdzenia
+- Niedostępny NAS to pauza: wyniki zostają, zadania czekają
+
+**Dostęp**
+- Obsługa reverse proxy przez `FORWARDED_ALLOW_IPS`. Ruch przez proxy zawsze wymaga logowania
+- Webhook ma osobny token w nagłówku `X-Webhook-Token`. Klucz API w adresie już nie działa
+- Klucze nie trafiają do przeglądarki ani do logów
+
+**Wdrożenie**
+- Własny `docker-compose.yml` i `.env.example`: biblioteka tylko do odczytu, UID/GID 1000, limity CPU i pamięci
 
 # Subarr (do 0.18.1)
 

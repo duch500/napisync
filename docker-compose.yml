@@ -1,37 +1,42 @@
+# Napisync. Wartości z ${...} pochodzą z pliku .env (wzór: .env.example).
 services:
-  subarr:
-    image: ghcr.io/jetring1992/subarr:latest     # or :cuda for an NVIDIA GPU (see below)
-    # build: .
-    container_name: Subarr
+  napisync:
+    build: .
+    image: napisync:0.1.0
+    container_name: napisync
     restart: unless-stopped
+    user: "${NAPISYNC_UID:-1000}:${NAPISYNC_GID:-1000}"
     ports:
-      - "6464:6464"       # keep this on your LAN / VPN only
+      - "${NAPISYNC_BIND:-0.0.0.0}:${NAPISYNC_PORT:-6465}:6464"
     environment:
-      - TZ=America/New_York
-      - PUID=99           # Unraid default: nobody
-      - PGID=100          # Unraid default: users
-      # Optional: set secrets here instead of in the web UI (or use *_FILE for Docker secrets)
-      # - SONARR_URL=http://sonarr:8989
-      # - SONARR_API_KEY=xxxxxxxx
-      # - RADARR_URL=http://radarr:7878
-      # - RADARR_API_KEY=xxxxxxxx
+      TZ: "${TZ:-Europe/Warsaw}"
+      FORWARDED_ALLOW_IPS: "${FORWARDED_ALLOW_IPS:-127.0.0.1}"
+      OMP_NUM_THREADS: "${NAPISYNC_THREADS:-2}"
+      SONARR_URL: "${SONARR_URL:-}"
+      SONARR_API_KEY: "${SONARR_API_KEY:-}"
+      RADARR_URL: "${RADARR_URL:-}"
+      RADARR_API_KEY: "${RADARR_API_KEY:-}"
+      BAZARR_URL: "${BAZARR_URL:-}"
+      BAZARR_API_KEY: "${BAZARR_API_KEY:-}"
+      JELLYFIN_URL: "${JELLYFIN_URL:-}"
+      JELLYFIN_API_KEY: "${JELLYFIN_API_KEY:-}"
     volumes:
-      - /mnt/user/appdata/subarr:/config
-      # Media, mounted at the SAME path Sonarr/Radarr use (so no path mappings are needed).
-      # Read/write so Subarr can write subtitles. Use :ro for check-only (dry run).
-      - /mnt/user/Media:/media
+      - "${NAPISYNC_DATA:?Ustaw NAPISYNC_DATA w pliku .env}:/config"
+      # Ta sama ścieżka co w Sonarrze i Radarrze. ro = tylko do odczytu.
+      - "${NAPISYNC_MEDIA:?Ustaw NAPISYNC_MEDIA w pliku .env}:/data:${NAPISYNC_MEDIA_MODE:-ro}"
+    cpus: "${NAPISYNC_CPUS:-2}"
+    mem_limit: "${NAPISYNC_MEMORY:-3g}"
+    memswap_limit: "${NAPISYNC_MEMORY:-3g}"   # bez dodatkowego swapu
+    pids_limit: 256
     read_only: true
     tmpfs:
-      - /tmp:size=2g      # audio is decoded here while generating (about 115 MB per hour of video)
+      - /tmp:size=512m,mode=1777              # tu powstają wycinki dźwięku
     security_opt:
       - no-new-privileges:true
     cap_drop:
       - ALL
-    cap_add:              # only needed to chown /config and drop to PUID/PGID at start
-      - CHOWN
-      - SETUID
-      - SETGID
-    # NVIDIA GPU: use the :cuda image and uncomment
-    # runtime: nvidia
-    # environment:
-    #   - NVIDIA_VISIBLE_DEVICES=all
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"

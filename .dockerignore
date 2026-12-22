@@ -1,7 +1,15 @@
 .git
 .github
+.env
+.env.*
+dist
+docs
+testdata
 tests
+tools
+config
+data
 **/__pycache__
 *.pyc
 *.db
-config
+*.tar.gz
