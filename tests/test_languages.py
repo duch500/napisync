@@ -183,5 +183,14 @@ with TestClient(app, base_url="http://localhost") as c:
     check(state(3)["status"] == "missing", "both: the worse one again")
     page = c.get("/settings").text
     check('name="second_language"' in page and 'name="accept_early"' in page, "the settings are on the page")
+    # B26: a result that writes nothing to Activity (in sync) still has to reach an open page
+    was = c.get("/api/status").json()
+    engine.enqueue("check_now", "radarr", 1)
+    T.Speech(EN).install()
+    T.drain()
+    now = c.get("/api/status").json()
+    check(was["activity"] == now["activity"] and was.get("results") != now.get("results"), "B26: open pages hear about every new result")
+    js = c.get("/static/app.js").text
+    check("st.results" in js and "details[open] details[open]" not in js, "B26: open sections don't hold the refresh back")
 
 T.done()

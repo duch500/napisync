@@ -270,10 +270,13 @@
         else if (st.paused) { mode.appendChild(el("span", "y", "Paused")); mode.appendChild(document.createTextNode(" · ")); }
         else if (st.scheduled) { mode.appendChild(el("span", "y", "Waiting for schedule (" + st.queued + " queued)")); mode.appendChild(document.createTextNode(" · ")); }
         mode.appendChild(st.dry_run ? el("span", "y", "Dry run") : el("span", "g", "Live"));
-        const key = onTasks ? [st.activity, st.current, st.queued, st.paused].join("|") : st.activity;
-        if (lastAct !== null && key !== lastAct && refreshable && !document.body.classList.contains("selecting") &&
-            !document.querySelector("input:checked.sel, details[open] details[open], details.tbmenu[open]") &&
-            !(document.activeElement && document.activeElement.matches("input,select,textarea"))) {
+        const key = [st.activity, st.results].concat(onTasks ? [st.current, st.queued, st.paused] : []).join("|");
+        if (lastAct === null) lastAct = key;
+        if (key !== lastAct && refreshable) {
+          // in the middle of something (choosing, typing, copying text): lastAct stays, so a later tick catches up
+          if (document.body.classList.contains("selecting") || String(window.getSelection() || "") ||
+              document.querySelector("input:checked.sel, details.tbmenu[open]") ||
+              (document.activeElement && document.activeElement.matches("input,select,textarea"))) return;
           const html = await (await fetch(location.href, { credentials: "same-origin" })).text();
           const fresh = new DOMParser().parseFromString(html, "text/html").querySelector("main.main");
           const cur = $("main.main");

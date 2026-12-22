@@ -621,9 +621,11 @@ def page_tasks(request: Request):
 @app.get("/api/status")
 def api_status():
     last = db.q1("SELECT MAX(id) m FROM activity")
+    seen = db.q1("SELECT MAX((SELECT COALESCE(MAX(updated_at),0) FROM files), "
+                 "(SELECT COALESCE(MAX(updated_at),0) FROM results)) m")
     return {"version": __version__, "busy": engine.current is not None, "current": job_label(engine.current),
             "queued": engine.queue_size(), "paused": engine.paused, "scheduled": engine.waiting_for_schedule(),
-            "activity": (last or {}).get("m") or 0, "counts": counts(), "dry_run": settings.get("dry_run")}
+            "activity": (last or {}).get("m") or 0, "results": seen["m"], "counts": counts(), "dry_run": settings.get("dry_run")}
 
 
 @app.post("/api/scan")
