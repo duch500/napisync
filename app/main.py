@@ -16,7 +16,8 @@ from fastapi.templating import Jinja2Templates
 from . import arr, asr, auth, bazarr, db, languages, notify, peer, settings, vocab, writer
 from .engine import JOB_NAMES, engine, job_text
 
-__version__ = "0.18.1"
+__version__ = "0.1.0"
+UPSTREAM = "Subarr 0.18.1"
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
                     format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -33,7 +34,7 @@ async def lifespan(_app):
     yield
 
 
-app = FastAPI(title="Subarr", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+app = FastAPI(title="Napisync", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=os.path.join(HERE, "static")), name="static")
 templates = Jinja2Templates(directory=os.path.join(HERE, "templates"))
 
@@ -96,6 +97,7 @@ templates.env.filters["mmss"] = lambda t: f"{int(t // 60)}:{int(t % 60):02d}" if
 templates.env.globals["STATUS"] = STATUS
 templates.env.globals["TABS"] = TABS
 templates.env.globals["version"] = __version__
+templates.env.globals["upstream"] = UPSTREAM
 templates.env.globals["lang_choices"] = languages.choices
 # Regenerate menu: biggest first. "next bigger than the one used" is marked as the suggestion.
 REGEN_MODELS = [("large-v3", "Most accurate; best for translating"), ("large-v3-turbo", "Nearly as good, faster"),
@@ -144,7 +146,7 @@ async def security(request: Request, call_next):
         user = auth.browser_user(request)
         if user is None:
             if settings.get("auth_method") == "basic":
-                return Response("Login required", 401, {"WWW-Authenticate": 'Basic realm="Subarr"'})
+                return Response("Login required", 401, {"WWW-Authenticate": 'Basic realm="Napisync"'})
             if path.startswith("/api/"):
                 return JSONResponse({"error": "login required"}, status_code=401)
             return RedirectResponse("/login", 303)
@@ -172,11 +174,11 @@ async def crash_page(request: Request, exc: Exception):
     if request.url.path.startswith("/api/"):
         return JSONResponse({"error": msg}, status_code=500)
     return HTMLResponse(f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Error · Subarr</title><link rel="stylesheet" href="/static/style.css"></head><body>
-<div class="card authbox"><div class="brand"><img src="/static/logo.svg" alt="" style="width:40px;height:40px"> Subarr</div>
+<title>Error · Napisync</title><link rel="stylesheet" href="/static/style.css"></head><body>
+<div class="card authbox"><div class="brand"><img src="/static/logo.svg" alt="" style="width:40px;height:40px"> Napisync</div>
 <h2>Something went wrong on this page</h2><p class="sub">Send this to the developer:</p>
 <code style="white-space:pre-wrap;overflow-wrap:anywhere;background:#0f1114;border:1px solid #2f3540;padding:10px;border-radius:8px">{escape(request.url.path)}\n{escape(msg)}</code>
-<a class="btn" href="/" style="justify-content:center">Back to Subarr</a></div></body></html>""", status_code=500)
+<a class="btn" href="/" style="justify-content:center">Back to Napisync</a></div></body></html>""", status_code=500)
 
 
 # ------------------------------------------------------------------ page helpers
@@ -652,7 +654,7 @@ async def api_items(request: Request, action: str):
         # Fix all: re-time out-of-sync files. Generate all: files missing a subtitle or that can't be fixed
         # (Bazarr first if connected, then Whisper with the chosen model).
         if settings.get("dry_run"):
-            return JSONResponse({"error": "Dry run is on. Turn it off in Settings to let Subarr change files."}, 400)
+            return JSONResponse({"error": "Dry run is on. Turn it off in Settings to let Napisync change files."}, 400)
         model = str(data.get("model") or "")
         if model and model not in asr.MODELS:
             return JSONResponse({"error": "Unknown model."}, 400)
@@ -764,7 +766,7 @@ async def api_files(request: Request, action: str):
     dry = settings.get("dry_run")
     model = str(data.get("model") or "")
     if action in ("fix", "generate", "bazarr", "replace", "regenerate") and dry:
-        return JSONResponse({"error": "Dry run is on. Turn it off in Settings to let Subarr change files."}, 400)
+        return JSONResponse({"error": "Dry run is on. Turn it off in Settings to let Napisync change files."}, 400)
     for fid in ids:
         if action == "check":
             db.x("UPDATE files SET status='unchecked' WHERE app=? AND file_id=? AND status='ignored'", (app_name, fid))
@@ -935,7 +937,7 @@ async def api_test(request: Request, app_name: str):
 
 @app.post("/api/settings/test-notify")
 async def api_test_notify(request: Request):
-    ok = notify.send("digest", "Test notification", "If you can read this, Subarr notifications work.", force=True)
+    ok = notify.send("digest", "Test notification", "If you can read this, Napisync notifications work.", force=True)
     return {"ok": ok}
 
 
@@ -971,11 +973,11 @@ def api_diagnostics():
         local = settings.map_path(it["path"])
         exists = os.path.isdir(local)
         add(f"Media path ({it['title']})", exists,
-            f"Sonarr/Radarr path {it['path']} → in Subarr {local}: " + ("found" if exists else
+            f"Sonarr/Radarr path {it['path']} → in Napisync {local}: " + ("found" if exists else
             "NOT found. Mount your media at the same container path Sonarr uses, or add a path mapping."))
         if exists:
             add("Media access", os.access(local, os.W_OK),
-                "read/write: Subarr can write subtitles" if os.access(local, os.W_OK) else
+                "read/write: Napisync can write subtitles" if os.access(local, os.W_OK) else
                 "read-only: checking works, but fixing and generating need read/write")
         checked += 1
         if checked >= 3:

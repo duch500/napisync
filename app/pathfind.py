@@ -89,7 +89,7 @@ def auto_map(app):
         settings.set("path_mappings", "\n".join(ln for ln in lines if ln.strip()))
         added.append((root, best))
         db.log("info", "Path mapping added automatically",
-               f"{app.title()} keeps files under {root}; in Subarr that's {best} "
+               f"{app.title()} keeps files under {root}; in Napisync that's {best} "
                f"({votes[best]} of {len(sample)} folders checked were found there). Change it in Settings if wrong.")
         log.info("auto path mapping %s=%s", root, best)
     return added

@@ -1,10 +1,10 @@
 <!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Log in · Subarr</title><link rel="icon" href="/static/logo.svg"><link rel="stylesheet" href="/static/style.css"></head>
+<title>Log in · Napisync</title><link rel="icon" href="/static/logo.svg"><link rel="stylesheet" href="/static/style.css"></head>
 <body>
 <form class="card authbox" method="post" action="/login">
-  <div class="brand"><img src="/static/logo.svg" alt="" style="width:40px;height:40px"> Subarr</div>
+  <div class="brand"><img src="/static/logo.svg" alt="" style="width:40px;height:40px"> Napisync</div>
   {% if error %}<div class="err" role="alert">{{ error }}</div>{% endif %}
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <label class="field">Username<input class="input" name="username" autocomplete="username" required autofocus></label>

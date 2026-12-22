@@ -46,7 +46,7 @@
     </div>
   </div>
 </div>
-{% if not item.enabled %}<div class="flash">Not monitored: Subarr doesn't check this {{ 'show' if app_name == 'sonarr' else 'movie' }} on its own. Press <b>Monitor this</b> to check every file now and every new one as it's imported, or use <b>Check</b> on a single file.</div>{% endif %}
+{% if not item.enabled %}<div class="flash">Not monitored: Napisync doesn't check this {{ 'show' if app_name == 'sonarr' else 'movie' }} on its own. Press <b>Monitor this</b> to check every file now and every new one as it's imported, or use <b>Check</b> on a single file.</div>{% endif %}
 {% if seasons|length > 1 %}<div class="seasonbar"><button type="button" class="btn sm" data-toggle-all="details.srow">Expand all</button></div>{% endif %}
 {% for season, files in seasons.items() %}
 <details class="srow" data-key="season-{{ season }}" {{ 'open' if loop.first }}>
@@ -55,7 +55,7 @@
     {% if app_name == 'sonarr' %}<span class="sacts">{{ bulkbtns(bulk[season], ('Specials' if season == 0 else 'Season ' ~ season), True) }}</span>{% endif %}</summary>
   <div class="tablewrap">
   <table class="eps">
-    <thead><tr>{% if app_name == 'sonarr' %}<th>Episode</th>{% endif %}<th>Status</th><th>What Subarr found</th><th></th></tr></thead>
+    <thead><tr>{% if app_name == 'sonarr' %}<th>Episode</th>{% endif %}<th>Status</th><th>What Napisync found</th><th></th></tr></thead>
     <tbody>
     {% for f in files %}
     <tr>
@@ -93,15 +93,15 @@
   </div>
 </details>
 {% else %}
-<div class="card empty">No files yet. Subarr picks them up on the next sync{% if not item.enabled %} (this {{ 'show' if app_name == 'sonarr' else 'movie' }} isn't monitored){% endif %}.</div>
+<div class="card empty">No files yet. Napisync picks them up on the next sync{% if not item.enabled %} (this {{ 'show' if app_name == 'sonarr' else 'movie' }} isn't monitored){% endif %}.</div>
 {% endfor %}
 <div class="card pad"><h2>Names &amp; words for Whisper</h2>
-  <p class="sub">When Subarr generates subtitles for this {{ 'show' if app_name == 'sonarr' else 'movie' }}, Whisper is told these spellings first. It already picks up names from the old subtitle and the {{ 'show and episode titles' if app_name == 'sonarr' else 'title' }}; add anything it still gets wrong. Commas or one per line.</p>
+  <p class="sub">When Napisync generates subtitles for this {{ 'show' if app_name == 'sonarr' else 'movie' }}, Whisper is told these spellings first. It already picks up names from the old subtitle and the {{ 'show and episode titles' if app_name == 'sonarr' else 'title' }}; add anything it still gets wrong. Commas or one per line.</p>
   <textarea class="input" id="words" rows="3" placeholder="e.g. Hiro Nakamura, Claire Bennet, Odessa">{{ item.words or '' }}</textarea>
   <div style="margin-top:8px"><button type="button" class="btn sm" id="save-words" data-url="/api/items/{{ app_name }}/{{ item.item_id }}/words">Save words</button></div>
 </div>
 <div class="card pad"><h2>Anime</h2>
-  <p class="sub">Anime subtitles are usually translated from the Japanese, so an English dub's words won't match them even when the timing is right. For anime, Subarr checks the timing against the original audio instead of comparing words, leaves signs, songs and notes out, and only asks Bazarr on its own (Generate is up to you).
+  <p class="sub">Anime subtitles are usually translated from the Japanese, so an English dub's words won't match them even when the timing is right. For anime, Napisync checks the timing against the original audio instead of comparing words, leaves signs, songs and notes out, and only asks Bazarr on its own (Generate is up to you).
   {% if item.anime_auto %}Detected automatically: {{ item.anime_auto }}.{% else %}Not detected as anime.{% endif %}</p>
   {%- set am = 'auto' if item.anime is none else ('on' if item.anime == 1 else 'off') %}
   <div class="seg">

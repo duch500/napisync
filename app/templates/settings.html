@@ -17,7 +17,7 @@
 {%- endmacro %}
 {% block content %}
 <div class="bar"><h1>Settings</h1><div class="right"><button class="btn pri" id="save-settings">Save</button></div></div>
-{% if welcome %}<div class="flash">Welcome! Connect Sonarr and/or Radarr below, then press Save. Subarr starts in dry-run mode: it checks your library and shows what it would do without changing anything.</div>{% endif %}
+{% if welcome %}<div class="flash">Welcome! Connect Sonarr and/or Radarr below, then press Save. Napisync starts in dry-run mode: it checks your library and shows what it would do without changing anything.</div>{% endif %}
 <form id="settings" class="grid2">
 
 <div class="card pad"><h2>Sonarr</h2>
@@ -33,11 +33,11 @@
   {{ inp('bazarr_api_key', 'API key', 'password', 'Bazarr → Settings → General → Security.') }}
   <button type="button" class="btn sm" data-test="bazarr">Test</button>
   <h2 style="margin-top:18px">Dubbarr</h2>
-  <p class="sub">Optional. Subarr uses what Dubbarr heard on each audio track, shows each episode's dub status, and the two take turns when both want to rewrite the same video. In Dubbarr, add this Subarr's URL (port 6464) and its API key (Security, below).</p>
+  <p class="sub">Optional. Napisync uses what Dubbarr heard on each audio track, shows each episode's dub status, and the two take turns when both want to rewrite the same video. In Dubbarr, add this Napisync's URL (port 6464) and its API key (Security, below).</p>
   {{ inp('dubbarr_url', 'URL', help='Dubbarr runs on port 6363 unless you changed it.', ph='http://192.168.1.10:6363') }}
   {{ inp('dubbarr_api_key', 'API key', 'password', 'Dubbarr → Settings → Security.') }}
   <button type="button" class="btn sm" data-test="dubbarr">Test</button>
-  <label class="field" style="margin-top:12px">Path mappings (one per line: path in Sonarr=path in Subarr)
+  <label class="field" style="margin-top:12px">Path mappings (one per line: path in Sonarr=path in Napisync)
     <textarea class="input" name="path_mappings" placeholder="/tv=/media/tv">{{ s.path_mappings }}</textarea></label>
 </div>
 
@@ -49,30 +49,30 @@
   {{ tog('auto_fix', 'Re-time out-of-sync subtitles automatically', 'Shifts, stretches or splits the timing, then re-checks it at new spots before saving.') }}
   {{ tog('auto_generate_bad', "Generate a new subtitle when one can't be fixed", 'Wrong episode, wrong language, or a timing mess. The old one is kept in the backup folder.') }}
   {{ tog('bazarr_replace', 'Ask Bazarr for a better subtitle first', "Before generating, try Bazarr's other subtitles for the file, checking each one. A bad one Bazarr downloaded is blacklisted there so it never comes back.") }}
-  {{ tog('bazarr_set_profile', 'Set up shows in Bazarr when needed', "When you press Try Bazarr (or Subarr asks on its own) and Bazarr doesn't have the show or movie, or it has no languages profile, Subarr asks Bazarr to sync it and gives it a profile with your language, then searches. From then on Bazarr also looks after it itself.") }}
+  {{ tog('bazarr_set_profile', 'Set up shows in Bazarr when needed', "When you press Try Bazarr (or Napisync asks on its own) and Bazarr doesn't have the show or movie, or it has no languages profile, Napisync asks Bazarr to sync it and gives it a profile with your language, then searches. From then on Bazarr also looks after it itself.") }}
   {{ inp('bazarr_profile', 'Bazarr languages profile to use', help='Name or ID of a profile in Bazarr. Empty: the one that has only your language (else the smallest that includes it).') }}
   {{ inp('bazarr_candidates', 'Bazarr downloads to try per file', 'number') }}
-  {{ inp('bazarr_daily_limit', 'Bazarr downloads per day (all files)', 'number', 'Subtitle sites limit free accounts (OpenSubtitles: about 20 a day). When the limit is reached, Subarr waits until tomorrow.') }}
-  {{ tog('dubbarr_nodub', 'Look after files with no dub (needs Dubbarr)', "When Dubbarr finds a file without audio in your language, its subtitles are all you have: Subarr checks it first and fixes or generates as usual, even if the show isn't monitored here.") }}
+  {{ inp('bazarr_daily_limit', 'Bazarr downloads per day (all files)', 'number', 'Subtitle sites limit free accounts (OpenSubtitles: about 20 a day). When the limit is reached, Napisync waits until tomorrow.') }}
+  {{ tog('dubbarr_nodub', 'Look after files with no dub (needs Dubbarr)', "When Dubbarr finds a file without audio in your language, its subtitles are all you have: Napisync checks it first and fixes or generates as usual, even if the show isn't monitored here.") }}
   {{ tog('auto_generate_missing', 'Generate subtitles for files that have none', 'Uses the full Whisper model on the whole file. Slow on a CPU: consider setting a Schedule.') }}
   {{ tog('assume_untagged_sidecar', 'Treat subtitle files with no language in the name as your language') }}
   {{ tog('trust_disc_subs', 'Trust disc subtitles (PGS / VobSub)', "Picture subtitles from Blu-ray/DVD count as good unless the quick timing check shows they're clearly off. Off: they go to Needs review.") }}
-  {{ tog('anime_detect', 'Handle anime differently', "Anime subtitles are usually translated from the Japanese, so a dub's words won't match them. For shows Sonarr types as Anime, tagged anime, or with the genre Anime, Subarr checks the timing against the original audio instead, leaving out signs, songs and translator notes. Each show's page can override this.") }}
+  {{ tog('anime_detect', 'Handle anime differently', "Anime subtitles are usually translated from the Japanese, so a dub's words won't match them. For shows Sonarr types as Anime, tagged anime, or with the genre Anime, Napisync checks the timing against the original audio instead, leaving out signs, songs and translator notes. Each show's page can override this.") }}
   {{ tog('anime_auto_generate', 'Let Whisper generate for anime on its own', "Off: for anime only Bazarr is asked automatically (human subtitles are much better than Whisper's translation); Generate still works when you press it.") }}
   {{ inp('anime_dub_tolerance', 'Anime: allowed gap when only a dub can be checked (seconds)', 'number', "With no Japanese track, the timing is checked against the dub, whose lines are close to the original's but not exact. Default 0.75.") }}
   {{ tog('check_forced', 'Also check forced subtitles', 'Forced tracks only cover signs and foreign lines, so there is usually too little to check.') }}
   {{ tog('keep_sdh_forced', 'Keep SDH and forced subtitles in my language', "When you press Remove other subtitles, one SDH (hearing impaired / CC) and one forced subtitle in your language stay alongside the one that checked out. The automatic clean-up always keeps them.") }}
-  {{ tog('clean_codes', 'Clean formatting codes out of subtitle files', "Some .srt files carry codes from another format, like \\h or {\\i1}, which most players show as text. Subarr removes them from the files it checks or writes (italics are kept). Timing and words don't change, and the original can be restored.") }}
-  {{ tog('subs_only_mine', 'Keep only my language\'s subtitles', "For monitored shows and movies: remove subtitles in other languages (embedded tracks and files next to the video), and extra copies of your language, so what's left is one regular, one SDH and one forced. Once a subtitle checks out, other regular ones in your language go too, including a bad one Subarr replaced. Untagged subtitles are kept. Remux only, never re-encoded; originals are kept for Restore. With Dubbarr connected, Dubbarr follows this too and does the remux. Turn off to keep every subtitle.") }}
+  {{ tog('clean_codes', 'Clean formatting codes out of subtitle files', "Some .srt files carry codes from another format, like \\h or {\\i1}, which most players show as text. Napisync removes them from the files it checks or writes (italics are kept). Timing and words don't change, and the original can be restored.") }}
+  {{ tog('subs_only_mine', 'Keep only my language\'s subtitles', "For monitored shows and movies: remove subtitles in other languages (embedded tracks and files next to the video), and extra copies of your language, so what's left is one regular, one SDH and one forced. Once a subtitle checks out, other regular ones in your language go too, including a bad one Napisync replaced. Untagged subtitles are kept. Remux only, never re-encoded; originals are kept for Restore. With Dubbarr connected, Dubbarr follows this too and does the remux. Turn off to keep every subtitle.") }}
   {{ inp('subs_also_keep', 'Also keep subtitles in', help='Languages to keep besides yours, e.g. "jpn" or "Japanese, Spanish". Empty: only yours.') }}
-  {{ tog('remove_bad_embedded', 'Remove bad embedded tracks', 'When an embedded subtitle (text or Blu-ray PGS) was found to be out of sync or wrong and Subarr has written a replacement, remux the video without it. No re-encode, about a minute per file; needs free space the size of the file. Never removes a track that checked out fine. Skipped for files still seeding.') }}
+  {{ tog('remove_bad_embedded', 'Remove bad embedded tracks', 'When an embedded subtitle (text or Blu-ray PGS) was found to be out of sync or wrong and Napisync has written a replacement, remux the video without it. No re-encode, about a minute per file; needs free space the size of the file. Never removes a track that checked out fine. Skipped for files still seeding.') }}
   {{ inp('scan_interval_min', 'Library scan every (minutes)', 'number') }}
   {{ inp('backup_days', 'Keep original subtitles for (days)', 'number') }}
-  {{ inp('video_backup_days', 'Keep original videos for (days)', 'number', 'Used when Subarr removes subtitle tracks from a video. Each one is a full copy of the episode, so this is shorter.') }}
+  {{ inp('video_backup_days', 'Keep original videos for (days)', 'number', 'Used when Napisync removes subtitle tracks from a video. Each one is a full copy of the episode, so this is shorter.') }}
   <div class="field">Backups
     <p class="sub" id="backup-usage" style="margin:4px 0 8px">Counting…</p>
-    <button class="btn" type="button" data-post="/api/backups/clear" data-body='{"what":"videos"}' data-confirm="Delete every original video Subarr kept? Restore no longer works for those videos.">Clear video backups</button>
-    <button class="btn danger" type="button" data-post="/api/backups/clear" data-body='{"what":"all"}' data-confirm="Delete ALL of Subarr's backups (original subtitles and videos)? Restore no longer works for anything changed so far. This can't be undone.">Clear all backups</button>
+    <button class="btn" type="button" data-post="/api/backups/clear" data-body='{"what":"videos"}' data-confirm="Delete every original video Napisync kept? Restore no longer works for those videos.">Clear video backups</button>
+    <button class="btn danger" type="button" data-post="/api/backups/clear" data-body='{"what":"all"}' data-confirm="Delete ALL of Napisync's backups (original subtitles and videos)? Restore no longer works for anything changed so far. This can't be undone.">Clear all backups</button>
   </div>
   <p class="sub">{% if media_writable %}<span class="g">Media is writable:</span> fixing and generating will work.{% else %}<span class="r">Media looks read-only:</span> checking works, but fixing and generating need the media folder mounted read/write.{% endif %}</p>
 </div>
@@ -87,12 +87,12 @@
     <small>Bigger models make fewer mistakes. If generated subtitles get the phrasing wrong (like "into" where it should be "in two"), use a bigger model for more accuracy: large-v3-turbo (fast on a GPU) or large-v3 (the most accurate, and the best one for translating foreign audio into English). On a CPU, large models are several times slower than small. auto = large-v3-turbo with a GPU, small on a CPU.</small>
     <select class="input" name="generate_model">{% for m in gen_models %}<option {{ 'selected' if s.generate_model == m }}>{{ m }}</option>{% endfor %}</select></label>
   {{ inp('cpu_threads', 'CPU threads (0 = automatic)', 'number', 'Lower this to leave cores free for Plex.') }}
-  {{ inp('whisper_idle_minutes', 'Release the GPU after (minutes idle)', 'number', "Whisper runs in its own process that stops when there's nothing to do, so an idle Subarr holds no GPU memory and doesn't show as using the GPU. Starting it again takes a few seconds.") }}
+  {{ inp('whisper_idle_minutes', 'Release the GPU after (minutes idle)', 'number', "Whisper runs in its own process that stops when there's nothing to do, so an idle Napisync holds no GPU memory and doesn't show as using the GPU. Starting it again takes a few seconds.") }}
   {{ inp('max_line_chars', 'Characters per subtitle line', 'number') }}
 </div>
 
 <div class="card pad"><h2>Schedule</h2>
-  <p class="sub">When Subarr may work on its own. Buttons (Check, Fix, Generate) always run right away, and new imports are still noticed straight away; their check just waits for the next allowed time.</p>
+  <p class="sub">When Napisync may work on its own. Buttons (Check, Fix, Generate) always run right away, and new imports are still noticed straight away; their check just waits for the next allowed time.</p>
   <div class="field">Days
     <div class="days">{% for d in ('Mon','Tue','Wed','Thu','Fri','Sat','Sun') %}<label class="day"><input type="checkbox" name="check_days" value="{{ loop.index0 }}" {{ 'checked' if loop.index0 in (s.check_days or []) }}><span>{{ d }}</span></label>{% endfor %}</div></div>
   {{ inp('check_hours', 'Run checks between (hours, 24h)', help='e.g. 1-7 checks from 1am to 7am; 22-6 wraps past midnight. Empty = any time on the days above.', ph='any time') }}
@@ -151,7 +151,7 @@
 </div>
 
 <div class="card pad"><h2>Diagnostics</h2>
-  <p class="sub">Checks ffmpeg, Whisper (loads the model once), GPU, and whether Subarr can see your media.</p>
+  <p class="sub">Checks ffmpeg, Whisper (loads the model once), GPU, and whether Napisync can see your media.</p>
   <button type="button" class="btn sm" id="run-diag">Run checks</button>
   <div id="diag"></div>
 </div>

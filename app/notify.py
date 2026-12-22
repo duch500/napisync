@@ -29,7 +29,7 @@ def send(event, title, body, force=False):
     for u in urls:
         ap.add(u)
     try:
-        return bool(ap.notify(title=f"Subarr: {title}", body=body))
+        return bool(ap.notify(title=f"Napisync: {title}", body=body))
     except Exception as e:  # noqa: BLE001
         log.warning("notification failed: %s", e.__class__.__name__)
         return False

@@ -420,9 +420,9 @@ class Engine:
     @staticmethod
     def _missing_file_msg(path):
         local = settings.map_path(path)
-        return (f"Subarr can't see the file. Sonarr/Radarr say {path}" +
-                (f", which is {local} in Subarr" if local != path else "") +
-                ". Subarr tries to find the right folder by itself on each library sync; if it can't, mount your media "
+        return (f"Napisync can't see the file. Sonarr/Radarr say {path}" +
+                (f", which is {local} in Napisync" if local != path else "") +
+                ". Napisync tries to find the right folder by itself on each library sync; if it can't, mount your media "
                 "at the same path Sonarr/Radarr use, or add a path mapping in Settings (e.g. /tv=/media/tv).")
 
     def refresh_item(self, app, item_id):
@@ -509,7 +509,7 @@ class Engine:
                             old = None
                         else:                           # the tagged one is Subarr's: it wins, the other is kept
                             writer.remove_sidecar(f["app"], f["item_id"], f["file_id"], new,
-                                                  "replaced by Subarr's own subtitle when it dropped the extra name")
+                                                  "replaced by Napisync's own subtitle when it dropped the extra name")
                     if old:
                         os.rename(old, new)
                 except OSError as e:
@@ -631,8 +631,8 @@ class Engine:
             n += 1
             db.x("UPDATE files SET tidy_sig=NULL, extras=NULL WHERE app=? AND file_id=?", (ch["app"], ch["file_id"]))
             it = db.q1("SELECT title FROM items WHERE app=? AND item_id=?", (ch["app"], ch["item_id"])) or {}
-            db.log("info", f"Put back Subarr's subtitle: {it.get('title', '?')} {f.get('label') or ''}".strip(),
-                   f"Clean-up had moved {os.path.basename(ch['path'])} (the subtitle Subarr fixed or wrote) to the "
+            db.log("info", f"Put back Napisync's subtitle: {it.get('title', '?')} {f.get('label') or ''}".strip(),
+                   f"Clean-up had moved {os.path.basename(ch['path'])} (the subtitle Napisync fixed or wrote) to the "
                    "backup folder by mistake. It's back next to the video.", ch["app"], ch["item_id"], ch["file_id"])
         if n:
             log.info("Put back %d subtitle file(s) that clean-up had removed by mistake", n)
@@ -845,7 +845,7 @@ class Engine:
         if v["kind"] == "in_sync":
             self._set(app, file_id, status="in_sync", detail=f"Picture subtitles ({kind}): {v['detail']}", **store)
         elif v["kind"] in sync.FIXABLE:
-            msg = (f"Picture subtitles ({kind}) are out of sync: {v['detail']} They're images, so Subarr can't "
+            msg = (f"Picture subtitles ({kind}) are out of sync: {v['detail']} They're images, so Napisync can't "
                    "re-time them; Generate makes a text subtitle instead.")
             auto = self.will_replace(anime) and not settings.get("dry_run") and not report
             self._set(app, file_id, status="bad", detail=msg + (" A replacement is queued." if auto else ""), **store)
@@ -1037,7 +1037,7 @@ class Engine:
             replace = []
         if not writer.writable(path):
             self._set(app, file_id, status="out_of_sync",
-                      detail=f"{v['detail']} Subarr can't write next to the video (media mounted read-only?).")
+                      detail=f"{v['detail']} Napisync can't write next to the video (media mounted read-only?).")
             return
         cid = writer.save(app, f["item_id"], file_id, "retime", path, new.dumps(), replace,
                           {"verdict": v["kind"], "detail": v["detail"]})
@@ -1164,7 +1164,7 @@ class Engine:
                     if original and os.path.isfile(original[1]) and not os.path.isfile(original[0]):
                         os.replace(original[1], original[0])
                     self._set(app, file_id, status="bazarr_wait",
-                              detail=f"Bazarr's daily limit ({cap} download{'s' if cap != 1 else ''}) is used up. Subarr tries again tomorrow.")
+                              detail=f"Bazarr's daily limit ({cap} download{'s' if cap != 1 else ''}) is used up. Napisync tries again tomorrow.")
                     return self.refresh_item(app, f["item_id"])
                 new = []
                 if current:
@@ -1498,7 +1498,7 @@ class Engine:
             audio = ch["audio"][-1]  # the main track; translate from it
         path = writer.target_path(local, target, "srt")
         if not writer.writable(path):
-            self._set(app, file_id, status="error", detail="Subarr can't write next to the video (media read-only?).")
+            self._set(app, file_id, status="error", detail="Napisync can't write next to the video (media read-only?).")
             return self.refresh_item(app, f["item_id"])
         old, orig = None, None
         if regen:
@@ -1596,14 +1596,14 @@ class Engine:
         if not f:
             return
         if settings.get("dry_run"):
-            db.log("info", "Dry run is on", "Turn it off in Settings to let Subarr change files.")
+            db.log("info", "Dry run is on", "Turn it off in Settings to let Napisync change files.")
             return
         self.job_check(app, file_id, manual=True)
 
     def job_restore(self, change_id):
         ch = writer.restore(change_id)
         db.x("UPDATE files SET status='ignored', detail=?, sig=NULL WHERE app=? AND file_id=?",
-             ("Restored the original. Subarr leaves this file alone until you press Check.", ch["app"], ch["file_id"]))
+             ("Restored the original. Napisync leaves this file alone until you press Check.", ch["app"], ch["file_id"]))
         f = db.q1("SELECT * FROM files WHERE app=? AND file_id=?", (ch["app"], ch["file_id"]))
         if f:
             db.x("UPDATE files SET sig=? WHERE app=? AND file_id=?",
