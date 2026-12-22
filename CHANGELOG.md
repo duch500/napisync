@@ -1,6 +1,25 @@
 # Changelog
 
-## Napisync 0.1.0 (w budowie)
+## Napisync 0.2.0
+
+**Zmienia strukturę bazy.** Przed zmianą Napisync sam robi kopię `backups/przed-migracja-*.db` w folderze danych. Pliki obserwowanych tytułów zostaną zmierzone jeszcze raz, w godzinach pracy.
+
+**Dwa języki naraz**
+- Osobny wynik dla napisów polskich i angielskich, bez przełączania w ustawieniach. Przyciski działają na jeden język
+- Gdy dźwięk nie wystarcza, napisy polskie są porównywane z angielskimi z tego samego pliku, jeśli te są zgodne. Napisy z innego filmu trafiają do oceny
+- Sprzeczne pomiary to wynik „do oceny”
+- Stan „Nie dotyczy”: polskie produkcje, filmy tylko z polskim dźwiękiem oraz brak polskich napisów przy lektorze lub dubbingu
+
+**Pomiar**
+- Osobne progi: napisy spóźnione do 0,3 s i zbyt wczesne do 0,7 s są zgodne, tak samo dla każdego sposobu pomiaru. Strona pokazuje użyty próg
+- Po naprawie napisy muszą mieścić się w progach, a typowy błąd musi spaść co najmniej o połowę
+- Linia ucięta na początku fragmentu nie zafałszowuje już pomiaru
+
+**Baza**
+- Wersjonowane migracje: kopia, wszystko albo nic, odmowa startu z bazą z nowszej wersji
+- `python -m app.timings "Tytuł"` wypisuje same czasy napisów i mowy, do testów na prawdziwych plikach
+
+## Napisync 0.1.0
 
 Pierwsza wersja forka, na podstawie Subarr 0.18.1. Struktura bazy bez zmian.
 
