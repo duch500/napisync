@@ -1,0 +1,105 @@
+"""What was found for each file, separately for every language that is checked.
+
+Table `results` holds one row per file and language. The same columns in `files` repeat the worst of them, for the library
+view and the counts. With a single language the file's own row is the result, just as in Subarr.
+"""
+from . import db, languages
+
+COLS = ("sig", "status", "detail", "verdict", "source", "last_check", "updated_at")
+QUEUED = ("gen_queued", "bazarr_queued", "bazarr_wait")
+WORST_FIRST = (*QUEUED, "error", "out_of_sync", "bad", "missing", "review", "image_only", "unchecked", "fixed", "replaced",
+               "generated", "trusted", "in_sync", "na", "ignored")
+
+
+def rows(app, file_id):
+    """{language: result} for the languages checked now; one never checked is 'unchecked'."""
+    langs = languages.wanted()
+    if len(langs) == 1:
+        f = db.q1("SELECT * FROM files WHERE app=? AND file_id=?", (app, file_id))
+        return {langs[0]: {k: f[k] for k in COLS}} if f else {}
+    known = {r["lang"]: r for r in db.q("SELECT * FROM results WHERE app=? AND file_id=?", (app, file_id))}
+    return {code: {k: known.get(code, {}).get(k) for k in COLS} | ({} if code in known else {"status": "unchecked"})
+            for code in langs}
+
+
+def file(app, file_id):
+    """The file, with its result in the language being worked on (languages.primary())."""
+    f = db.q1("SELECT * FROM files WHERE app=? AND file_id=?", (app, file_id))
+    if f:
+        f.update(rows(app, file_id).get(languages.primary(), {}))
+    return f
+
+
+def put(app, file_id, lang=None, **kw):
+    """Store part of a result, for one language (default: the one being worked on)."""
+    lang = lang or languages.primary()
+    cols = list(kw)
+    db.x(f"INSERT INTO results (app, file_id, lang, {', '.join(cols)}) VALUES (?,?,?{',?' * len(cols)}) "
+         f"ON CONFLICT(app, file_id, lang) DO UPDATE SET {', '.join(f'{c}=excluded.{c}' for c in cols)}",
+         (app, file_id, lang, *kw.values()))
+    if len(languages.wanted()) == 1:
+        db.x(f"UPDATE files SET {', '.join(f'{c}=?' for c in cols)} WHERE app=? AND file_id=?",
+             (*kw.values(), app, file_id))
+    else:
+        repeat(app, file_id)
+
+
+def change(app, file_id, lang=None, when=None, **kw):
+    """Same, for one language or all of them, only where the status is one of `when`. Returns the languages changed."""
+    hit = [code for code, r in rows(app, file_id).items()
+           if (lang is None or code == lang) and (when is None or r["status"] in when)]
+    for code in hit:
+        put(app, file_id, code, **kw)
+    return hit
+
+
+def repeat(app, file_id):
+    """Copy the worst result to the file's own row."""
+    found = rows(app, file_id)
+    if len(found) < 2:
+        return
+    worst = min(found.values(), key=lambda r: WORST_FIRST.index(r["status"]) if r["status"] in WORST_FIRST else 0)
+    db.x(f"UPDATE files SET {', '.join(f'{c}=?' for c in COLS)} WHERE app=? AND file_id=?",
+         (*(worst[c] for c in COLS), app, file_id))
+
+
+def languages_changed():
+    """Another choice of languages: every file's own row has to show the right result."""
+    langs = languages.wanted()
+    for f in db.q("SELECT app, file_id FROM files"):
+        if len(langs) == 1:
+            r = db.q1("SELECT * FROM results WHERE app=? AND file_id=? AND lang=?", (f["app"], f["file_id"], langs[0])) or {}
+            db.x(f"UPDATE files SET {', '.join(f'{c}=?' for c in COLS)} WHERE app=? AND file_id=?",
+                 (*(r.get(c) or ("unchecked" if c == "status" else None) for c in COLS), f["app"], f["file_id"]))
+        else:
+            repeat(f["app"], f["file_id"])
+
+
+def resign(app, file_id, old, new):
+    """Napisync itself changed a file: results that were valid until now still are."""
+    if old and new and old != new:
+        for table in ("results", "files"):
+            db.x(f"UPDATE {table} SET sig=? WHERE app=? AND file_id=? AND sig=?", (new, app, file_id, old))
+
+
+def tally():
+    """{status: how many results} over all files."""
+    langs = languages.wanted()
+    if len(langs) == 1:
+        return {r["status"]: r["n"] for r in db.q("SELECT status, COUNT(*) n FROM files GROUP BY status")}
+    return {r["status"]: r["n"] for r in db.q(
+        f"SELECT status, COUNT(*) n FROM results WHERE lang IN ({','.join('?' * len(langs))}) GROUP BY status", langs)}
+
+
+def listed(statuses, limit=1000):
+    """Results with one of these statuses, newest first, with their file and title."""
+    langs, marks = languages.wanted(), ",".join("?" * len(statuses))
+    if len(langs) == 1:
+        return [{**r, "lang": langs[0]} for r in db.q(
+            "SELECT f.*, i.title FROM files f JOIN items i ON i.app=f.app AND i.item_id=f.item_id "
+            f"WHERE f.status IN ({marks}) ORDER BY f.updated_at DESC LIMIT ?", (*statuses, limit))]
+    return db.q("SELECT f.app, f.file_id, f.item_id, f.label, i.title, r.lang, r.status, r.detail, r.updated_at "
+                "FROM results r JOIN files f ON f.app=r.app AND f.file_id=r.file_id "
+                "JOIN items i ON i.app=f.app AND i.item_id=f.item_id "
+                f"WHERE r.status IN ({marks}) AND r.lang IN ({','.join('?' * len(langs))}) "
+                "ORDER BY r.updated_at DESC LIMIT ?", (*statuses, *langs, limit))

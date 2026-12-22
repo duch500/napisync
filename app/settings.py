@@ -22,7 +22,8 @@ DEFAULTS = {
     "dry_run": True,                   # check and report only; nothing is written
     "scan_interval_min": 360,
     "path_mappings": "",               # lines of  /path/in/sonarr=/path/in/subarr
-    "subtitle_language": "eng",        # the subtitle language you want
+    "subtitle_language": "pol",        # the subtitle languages you want: each file is checked for both
+    "second_language": "eng",          # empty: only the first one
     "auto_fix": False,                 # re-time out-of-sync subtitles
     "auto_generate_missing": False,    # generate when there is no subtitle at all
     "auto_generate_bad": False,        # generate when a subtitle can't be fixed (wrong episode, different cut...)
@@ -57,7 +58,9 @@ DEFAULTS = {
     "check_clips": 5,                  # good clips wanted per file
     "min_clips": 3,                    # fewer than this -> Needs review
     "clip_seconds": 30,
-    "sync_tolerance": 0.35,            # seconds; under this counts as in sync
+    "sync_tolerance": 0.35,            # seconds; how closely the spots must agree to call it a shift, drift or cut
+    "accept_late": 0.3,                # seconds; up to this late counts as in sync
+    "accept_early": 0.7,               # seconds; up to this early counts as in sync
     "skip_edges_sec": 120,             # skip the first/last N seconds (openings, credits)
     # whisper
     "whisper_device": "auto",          # auto | cpu | cuda

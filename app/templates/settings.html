@@ -42,8 +42,10 @@
 </div>
 
 <div class="card pad"><h2>What to do</h2>
-  <label class="field">Subtitle language
+  <label class="field">Język napisów
     <select class="input" name="subtitle_language">{% for c, n in lang_choices() %}<option value="{{ c }}" {{ 'selected' if s.subtitle_language == c }}>{{ n }}</option>{% endfor %}</select></label>
+  <label class="field">Drugi język
+    <select class="input" name="second_language"><option value="">brak</option>{% for c, n in lang_choices() %}<option value="{{ c }}" {{ 'selected' if s.second_language == c }}>{{ n }}</option>{% endfor %}</select></label>
   {{ tog('monitor_new', 'Monitor new shows and movies', 'When Sonarr/Radarr add something new, start checking it right away. Off: you pick shows one by one (Monitor button).') }}
   {{ tog('dry_run', 'Dry run', 'Check and report only. Nothing is written until you turn this off.') }}
   {{ tog('auto_fix', 'Re-time out-of-sync subtitles automatically', 'Shifts, stretches or splits the timing, then re-checks it at new spots before saving.') }}
@@ -103,7 +105,9 @@
   {{ inp('check_clips', 'Spots to check per file', 'number') }}
   {{ inp('min_clips', 'Minimum usable spots for a verdict', 'number', 'Fewer than this and the file goes to Needs review.') }}
   {{ inp('clip_seconds', 'Clip length (seconds)', 'number') }}
-  {{ inp('sync_tolerance', 'In-sync tolerance (seconds)', 'number', 'Gaps smaller than this count as in sync. 0.35 is hard to notice.') }}
+  {{ inp('accept_late', 'Zgodne, gdy spóźnione najwyżej o (sekundy)', 'number', 'Napisy, które pojawiają się po wypowiedzi. Oko zauważa to szybko.') }}
+  {{ inp('accept_early', 'Zgodne, gdy zbyt wczesne najwyżej o (sekundy)', 'number', 'Napisy, które wyprzedzają wypowiedź. Przeszkadza to mniej.') }}
+  {{ inp('sync_tolerance', 'Zgodność punktów pomiaru (sekundy)', 'number', 'Tak blisko siebie muszą być punkty, żeby uznać je za stałe przesunięcie, rozjazd lub skok.') }}
   {{ inp('skip_edges_sec', 'Skip the first/last (seconds)', 'number', 'Openings and end credits.') }}
 </div>
 

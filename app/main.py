@@ -13,10 +13,10 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import arr, asr, auth, bazarr, db, features, languages, notify, peer, redact, settings, vocab, writer
+from . import arr, asr, auth, bazarr, db, features, languages, notify, peer, redact, results, settings, vocab, writer
 from .engine import JOB_NAMES, engine, job_text
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 UPSTREAM = "Subarr 0.18.1"
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
@@ -57,9 +57,12 @@ STATUS = {
     "error": ("Error", "gave"),
     "unchecked": ("Not checked", "off"),
     "ignored": ("Left alone", "off"),
+    "na": ("Nie dotyczy", "off"),
 }
 RESYNC = ("out_of_sync",)                      # Fix all: re-time these
 NEEDS_NEW = ("bad", "missing", "image_only")    # Generate all: these need a new subtitle
+
+ASKING = "Asking Bazarr for a better subtitle."
 
 TABS = {
     "out_of_sync": ("Out of sync", ("out_of_sync", "bad")),
@@ -101,6 +104,7 @@ templates.env.globals["TABS"] = TABS
 templates.env.globals["version"] = __version__
 templates.env.globals["upstream"] = UPSTREAM
 templates.env.globals["features"] = features
+templates.env.filters["langshort"] = lambda c: languages.file_code(c).upper()
 templates.env.globals["lang_choices"] = languages.choices
 # Regenerate menu: biggest first. "next bigger than the one used" is marked as the suggestion.
 REGEN_MODELS = [("large-v3", "Most accurate; best for translating"), ("large-v3-turbo", "Nearly as good, faster"),
@@ -189,8 +193,9 @@ async def crash_page(request: Request, exc: Exception):
 def counts():
     c = {r["status"]: r["n"] for r in db.q(
         "SELECT status, COUNT(*) n FROM files GROUP BY status")}
+    n = results.tally()
     for tab, (_, sts) in TABS.items():
-        c["tab_" + tab] = sum(c.get(s, 0) for s in sts)
+        c["tab_" + tab] = sum(n.get(s, 0) for s in sts)
     c["series"] = (db.q1("SELECT COUNT(*) n FROM items WHERE app='sonarr'") or {}).get("n", 0)
     c["movies"] = (db.q1("SELECT COUNT(*) n FROM items WHERE app='radarr'") or {}).get("n", 0)
     c["files"] = sum(v for k, v in c.items() if k in STATUS)
@@ -233,7 +238,8 @@ def render(request, name, **ctx):
         "offline": sorted(engine.offline), "parked": len(engine.parked),
         "user": request.state.user,
         "auth_method": settings.get("auth_method"),
-        "target": languages.name(languages.primary()),
+        "target": " and ".join(languages.name(c) for c in languages.wanted()),
+        "langs": languages.wanted(),
     }
     base.update(ctx)
     return templates.TemplateResponse(request, name, base)
@@ -393,7 +399,7 @@ def library(request, app_name, page_title):
         items = [i for i in items if not i["enabled"]]
     # Sonarr-style bar under each poster: share of files in sync / generating / unsure / bad
     agg = {}
-    for r in db.q("SELECT item_id, status, COUNT(*) n FROM files WHERE app=? AND status!='ignored' "
+    for r in db.q("SELECT item_id, status, COUNT(*) n FROM files WHERE app=? AND status NOT IN ('ignored', 'na') "
                   "GROUP BY item_id, status", (app_name,)):
         agg.setdefault(r["item_id"], {})[r["status"]] = r["n"]
     for i in items:
@@ -406,7 +412,7 @@ def library(request, app_name, page_title):
             parts[BAR_GROUP.get(k, "r")] = parts.get(BAR_GROUP.get(k, "r"), 0) + n
         i["bar"] = [(c, round(parts[c] * 100 / tot, 1)) for c in ("g", "b", "y", "r") if c in parts] if tot else []
         i["good"], i["total"] = parts.get("g", 0), tot
-        i["tip"] = f"{parts.get('g', 0)} of {tot} files have good {languages.name(languages.primary())} subtitles" \
+        i["tip"] = f"{parts.get('g', 0)} of {tot} files have good {' and '.join(languages.name(c) for c in languages.wanted())} subtitles" \
             if tot else "No files checked yet"
     stats = {k: sum(c for i in db.q("SELECT summary FROM items WHERE app=?", (app_name,))
                     for kk, c in (db.jload(i["summary"], {}) or {}).items() if kk in sts)
@@ -445,8 +451,10 @@ def item_page(request: Request, app_name: str, item_id: int):
         engine.enqueue("list_item", app_name, item_id)  # so that single files can be checked, monitored or not
     changes = {c["file_id"]: c for c in db.q("SELECT * FROM changes WHERE app=? AND item_id=? AND status='active' "
                                               "ORDER BY id", (app_name, item_id))}
+    dubs = peer.files(app_name, item_id) if peer.configured() else {}
     seasons = {}
     for f in files:
+        f["dub"] = dubs.get(int(f["file_id"])) or {}
         f["v"] = db.jload(f["verdict"], {}) or {}
         f["src"] = db.jload(f["source"], {}) or {}
         f["change"] = changes.get(f["file_id"])
@@ -459,6 +467,13 @@ def item_page(request: Request, app_name: str, item_id: int):
             m = hit.group(1) if hit else ""
         f["model"] = m or ""
         f["ours"] = f["src"].get("kind") in ("generated", "realigned")
+        found = results.rows(app_name, f["file_id"])
+        f["results"] = [f] if len(found) == 1 else [
+            {**f, **r, "lang": code, "v": db.jload(r["verdict"], {}) or {}, "src": db.jload(r["source"], {}) or {}}
+            for code, r in found.items()]
+        for r in f["results"]:    # Restore belongs to the language it changed
+            if r is not f and r["change"] and (db.jload(r["change"]["extra"], {}) or {}).get("lang") not in (None, r["lang"]):
+                r["change"] = None
 
     def groups(fs):
         return {"regen": [f["file_id"] for f in fs if f.get("ours") and f["status"] in ("generated", "fixed")],
@@ -470,9 +485,6 @@ def item_page(request: Request, app_name: str, item_id: int):
     bulk = {k: groups(v) for k, v in seasons.items()}
     bulk["show"] = groups(files)
     log = db.q("SELECT * FROM activity WHERE app=? AND item_id=? ORDER BY id DESC LIMIT 30", (app_name, item_id))
-    dubs = peer.files(app_name, item_id) if peer.configured() else {}
-    for f in files:
-        f["dub"] = dubs.get(int(f["file_id"])) or {}
     item["anime_why"] = engine.anime_reason(item)
     auto_item = dict(item, anime=None)
     item["anime_auto"] = engine.anime_reason(auto_item)
@@ -486,11 +498,7 @@ def queue_page(request: Request):
     tab = request.query_params.get("tab") or "out_of_sync"
     if tab not in TABS:
         tab = "out_of_sync"
-    sts = TABS[tab][1]
-    rows = db.q(f"SELECT f.*, i.title FROM files f JOIN items i ON i.app=f.app AND i.item_id=f.item_id "
-                f"WHERE f.status IN ({','.join('?' * len(sts))}) ORDER BY f.updated_at DESC LIMIT 1000", sts)
-    for r in rows:
-        r["v"] = db.jload(r["verdict"], {}) or {}
+    rows = results.listed(TABS[tab][1])
     return render(request, "queue.html", tab=tab, rows=rows)
 
 
@@ -650,7 +658,8 @@ async def api_items(request: Request, action: str):
         return {"ok": True}
     if action == "check":  # check every file of these items once (unmonitored: report only)
         for i in ids:
-            db.x("UPDATE files SET status='unchecked' WHERE app=? AND item_id=? AND status='ignored'", (app_name, i))
+            for r in db.q("SELECT file_id FROM files WHERE app=? AND item_id=?", (app_name, i)):
+                results.change(app_name, r["file_id"], when=("ignored",), status="unchecked")
             # a click on a title runs now; a big selection is a library check and keeps to the working hours
             engine.enqueue("survey_now" if len(ids) <= NOW_MAX else "survey_item", app_name, i)
         return {"ok": True, "queued": len(ids)}
@@ -678,12 +687,11 @@ async def api_items(request: Request, action: str):
             if action == "fix":
                 engine.enqueue("fix_now", app_name, r["file_id"])
             elif action == "bazarr":   # Bazarr's subtitles, each checked by listening; nothing good -> stays red
-                db.x("UPDATE files SET status='bazarr_queued', detail='Asking Bazarr for a better subtitle.' "
-                     "WHERE app=? AND file_id=?", (app_name, r["file_id"]))
+                results.change(app_name, r["file_id"], when=NEEDS_NEW, status="bazarr_queued", detail=ASKING)
                 engine.enqueue("bazarr_now", app_name, r["file_id"], False)
             else:                      # Whisper, with the chosen model
-                db.x("UPDATE files SET status='gen_queued', detail=? WHERE app=? AND file_id=?",
-                     ("Queued for generation" + (f" with the {model} model." if model else "."), app_name, r["file_id"]))
+                results.change(app_name, r["file_id"], when=NEEDS_NEW, status="gen_queued",
+                               detail="Queued for generation" + (f" with the {model} model." if model else "."))
                 engine.enqueue("generate_now", app_name, r["file_id"], model or None, False)
         for i in ids:
             engine.refresh_item(app_name, i)
@@ -787,26 +795,26 @@ async def api_files(request: Request, action: str):
             (action == "cleanup" and not features.REMOVE_TRACKS):
         return JSONResponse({"error": OFF}, 400)
     dry = settings.get("dry_run")
+    lang = data.get("lang") if data.get("lang") in languages.wanted() else None    # one language only, or all of them
     model = str(data.get("model") or "")
     if action in ("fix", "generate", "bazarr", "replace", "regenerate") and dry:
         return JSONResponse({"error": "Dry run is on. Turn it off in Settings to let Napisync change files."}, 400)
     for fid in ids:
         if action == "check":
-            db.x("UPDATE files SET status='unchecked' WHERE app=? AND file_id=? AND status='ignored'", (app_name, fid))
+            results.change(app_name, fid, lang, ("ignored",), status="unchecked")
             engine.enqueue("check_now", app_name, fid)
         elif action == "fix":
-            engine.enqueue("fix_now", app_name, fid)
+            engine.enqueue("fix_now", app_name, fid, *([lang] if lang else []))
         elif action == "generate":
             if model and model not in asr.MODELS:
                 return JSONResponse({"error": "Unknown model."}, 400)
-            db.x("UPDATE files SET status='gen_queued', detail=? WHERE app=? AND file_id=?",
-                 ("Queued for generation" + (f" with the {model} model." if model else "."), app_name, fid))
+            results.change(app_name, fid, lang, status="gen_queued",
+                           detail="Queued for generation" + (f" with the {model} model." if model else "."))
             engine.enqueue("generate_now", app_name, fid, model or None, False)
         elif action == "regenerate":
             if model not in asr.MODELS:
                 return JSONResponse({"error": "Pick a model."}, 400)
-            db.x("UPDATE files SET status='gen_queued', detail=? WHERE app=? AND file_id=?",
-                 (f"Queued: regenerating with the {model} model.", app_name, fid))
+            results.change(app_name, fid, lang, status="gen_queued", detail=f"Queued: regenerating with the {model} model.")
             engine.enqueue("generate_now", app_name, fid, model, True)
         elif action == "replace":
             f = db.q1("SELECT f.status, f.label, i.title FROM files f JOIN items i ON i.app=f.app AND "
@@ -818,16 +826,17 @@ async def api_files(request: Request, action: str):
         elif action == "bazarr":
             if not bazarr.Bazarr().configured:
                 return JSONResponse({"error": "Connect Bazarr in Settings first."}, 400)
-            db.x("UPDATE files SET status='bazarr_queued', detail='Asking Bazarr for a better subtitle.' "
-                 "WHERE app=? AND file_id=?", (app_name, fid))
+            several = lang is None and len(languages.wanted()) > 1     # then only where there's something to replace
+            results.change(app_name, fid, lang, NEEDS_NEW + RESYNC + ("review",) if several else None,
+                           status="bazarr_queued", detail=ASKING)
             engine.enqueue("bazarr_now", app_name, fid, False)
         elif action == "cleanup":
             if dry:
                 return JSONResponse({"error": "Dry run is on: turn it off in Settings to change files."}, 400)
             engine.enqueue("tidy_now", app_name, fid)
         elif action == "ignore":
-            db.x("UPDATE files SET status='ignored', detail='Left alone by you. Press Check to look at it again.' "
-                 "WHERE app=? AND file_id=?", (app_name, fid))
+            results.change(app_name, fid, lang, status="ignored",
+                           detail="Left alone by you. Press Check to look at it again.")
         else:
             return JSONResponse({"error": "unknown action"}, 400)
     for r in db.q(f"SELECT DISTINCT item_id FROM files WHERE app=? AND file_id IN ({','.join('?' * len(ids))})",
@@ -845,7 +854,7 @@ async def api_restore(cid: int):
 SETTING_TYPES = {
     "sonarr_url": str, "sonarr_api_key": str, "radarr_url": str, "radarr_api_key": str,
     "auth_method": str, "auth_required": str, "dry_run": bool, "scan_interval_min": int, "path_mappings": str,
-    "subtitle_language": str, "monitor_new": bool, "auto_fix": bool, "auto_generate_missing": bool, "auto_generate_bad": bool,
+    "subtitle_language": str, "second_language": str, "accept_late": float, "accept_early": float, "monitor_new": bool, "auto_fix": bool, "auto_generate_missing": bool, "auto_generate_bad": bool,
     "assume_untagged_sidecar": bool, "check_forced": bool, "trust_disc_subs": bool, "remove_bad_embedded": bool, "subs_only_mine": bool, "subs_also_keep": str, "clean_codes": bool, "keep_sdh_forced": bool,
     "bazarr_set_profile": bool, "bazarr_profile": str,
     "check_clips": int, "min_clips": int, "clip_seconds": int, "sync_tolerance": float, "skip_edges_sec": int,
@@ -866,6 +875,7 @@ LIMITS = {"whisper_idle_minutes": (1, 240), "bazarr_candidates": (1, 10), "bazar
 async def api_settings(request: Request):
     data = await body(request)
     errors = []
+    langs = languages.wanted()
     before = {k: settings.get(k) for k in ("sonarr_url", "sonarr_api_key", "radarr_url", "radarr_api_key")}
     for k, typ in SETTING_TYPES.items():
         if k not in data or settings.env_value(k) is not None:
@@ -898,12 +908,17 @@ async def api_settings(request: Request):
            (k == "check_model" and v not in asr.MODELS) or (k == "generate_model" and v not in asr.GEN_MODELS) or \
            (k == "whisper_device" and v not in ("auto", "cpu", "cuda")) or \
            (k == "subtitle_language" and v not in languages.LANGS) or \
+           (k == "second_language" and v and v not in languages.LANGS) or \
            (k in ("quiet_hours", "check_hours") and v and not re.match(r"^\d{1,2}-\d{1,2}$", v)):
             errors.append(k)
             continue
         settings.set(k, v)
     if int(settings.get("min_clips")) > int(settings.get("check_clips")):
         settings.set("min_clips", int(settings.get("check_clips")))
+    if languages.wanted() != langs:
+        results.languages_changed()
+        for i in db.q("SELECT app, item_id FROM items"):
+            engine.refresh_item(i["app"], i["item_id"])
     if any(settings.get(k) != v for k, v in before.items()):
         engine.enqueue("list_library")
         engine.enqueue("full_scan")

@@ -133,6 +133,7 @@ def movie(n, path, original="English", enabled=1, status="unchecked", source=Non
     db.x("INSERT OR REPLACE INTO items (app, item_id, title, sort_title, path, meta, enabled, file_count) "
          "VALUES ('radarr',?,?,?,?,?,?,?)", (n, f"Film {n}", f"film {n}", os.path.dirname(path),
                                               json.dumps({"original_language": original}), enabled, files))
+    db.x("DELETE FROM files WHERE app='radarr' AND file_id=?", (n,))
     db.x("INSERT OR REPLACE INTO files (app, file_id, item_id, label, path, status, source) VALUES "
          "('radarr',?,?,'Movie',?,?,?)", (n, n, path, status, json.dumps(source) if source else None))
 
@@ -174,4 +175,5 @@ def login(client):
 settings.ensure_bootstrap()
 settings.set("check_hours", "")      # tests run at any time of day; test_window sets its own hours
 settings.set("quiet_hours", "")
+settings.set("second_language", "")   # test_languages checks two
 engine.media_changed = lambda *a: None

@@ -13,8 +13,8 @@ import re
 import threading
 import time
 
-from . import (arr, asr, bazarr, db, features, generate, languages, library, media, notify, pathfind, peer, plex, settings, subs, sync,
-               vocab, writer)
+from . import (arr, asr, bazarr, db, features, generate, languages, library, media, notify, pathfind, peer, plex, results, settings, subs,
+               sync, vocab, writer)
 
 log = logging.getLogger("subarr.engine")
 DAY = 86400
@@ -32,6 +32,8 @@ def cfg(model=None):
     return sync.Config(clips=int(settings.get("check_clips") or 5), min_clips=int(settings.get("min_clips") or 3),
                        clip_seconds=int(settings.get("clip_seconds") or 30),
                        tolerance=float(settings.get("sync_tolerance") or 0.35),
+                       accept_late=float(settings.get("accept_late") or 0.3),
+                       accept_early=float(settings.get("accept_early") or 0.7),
                        skip_edges=int(settings.get("skip_edges_sec") or 120),
                        model=model or settings.get("check_model") or "small")
 
@@ -115,6 +117,7 @@ class Engine:
         self.lane = self.taken = "urgent"   # which lane the running job came from; of the job taken last
         self.offline = {}   # library folder that doesn't answer -> since when
         self.parked = []    # (folder, job) waiting for it to come back
+        self.in_sync = {}   # of the file being checked: see job_check
         self.nodub = {}   # app -> {file_id}: Dubbarr found no audio in your language: subtitles matter most here
 
     # ------------------------------------------------------------- queue
@@ -235,10 +238,11 @@ class Engine:
     def undo_queued_status(self, job, why="Cancelled by you on the Tasks page."):
         """A cancelled generation or Bazarr request: the file goes back to what it was waiting from."""
         if job[0] in ("generate", "generate_now", "bazarr_now", "bazarr") and len(job) >= 3:
-            f = db.q1("SELECT status, verdict FROM files WHERE app=? AND file_id=?", (job[1], job[2]))
-            if f and f["status"] in ("gen_queued", "bazarr_queued", "bazarr_wait"):
-                self._set(job[1], job[2], status="bad" if f["verdict"] else "missing",
-                          detail=why)
+            back = [(code, r) for code, r in results.rows(job[1], job[2]).items() if r["status"] in results.QUEUED]
+            for code, r in back:
+                with languages.using(code):
+                    self._set(job[1], job[2], status="bad" if r["verdict"] else "missing", detail=why)
+            if back:
                 fi = db.q1("SELECT item_id FROM files WHERE app=? AND file_id=?", (job[1], job[2]))
                 if fi:
                     self.refresh_item(job[1], fi["item_id"])
@@ -514,7 +518,6 @@ class Engine:
             mi = f.get("mediaInfo") or {}
             season = fe[0].get("seasonNumber") if fe else f.get("seasonNumber")
             episode = min((e.get("episodeNumber", 0) for e in fe), default=0)
-            row = db.q1("SELECT * FROM files WHERE app=? AND file_id=?", (app, fid))
             ep_ids = json.dumps(sorted(e["id"] for e in fe if e.get("id")))
             ep_title = " / ".join(e.get("title") or "" for e in fe if e.get("title"))[:300]
             db.x("INSERT INTO files (app, file_id, item_id, label, season, episode, path, size, audio, arr_subs, updated_at, "
@@ -524,12 +527,13 @@ class Engine:
                  "ep_title=excluded.ep_title",
                  (app, fid, item_id, label, season, episode, f.get("path"), f.get("size"),
                   mi.get("audioLanguages") or "", mi.get("subtitles") or "", now(), ep_ids, ep_title))
-            if touch and item["enabled"] and (not row or row["status"] not in ("ignored", "gen_queued", "bazarr_queued", "bazarr_wait")):
+            mine = {code: r for code, r in results.rows(app, fid).items() if r["status"] not in self.HANDS_OFF}
+            if touch and item["enabled"] and mine:
                 sig = local_sig(settings.map_path(f.get("path")))
                 if sig is None:
-                    if not row or row["status"] != "error":
-                        self._set(app, fid, status="error", detail=self._missing_file_msg(f.get("path")))
-                elif not row or row["sig"] != sig or row["status"] == "unchecked":
+                    results.change(app, fid, when={r["status"] for r in mine.values()} - {"error"}, status="error",
+                                   detail=self._missing_file_msg(f.get("path")), updated_at=now())
+                elif any(r["sig"] != sig or r["status"] == "unchecked" for r in mine.values()):
                     self.enqueue("check", app, fid)
         known = [r["file_id"] for r in db.q("SELECT file_id FROM files WHERE app=? AND item_id=?", (app, item_id))]
         gone = [i for i in known if i not in seen]
@@ -563,8 +567,10 @@ class Engine:
         for r in rows:
             counts[r["status"]] = counts.get(r["status"], 0) + 1
         st = {r["status"] for r in rows}
+        if st - {"na"}:
+            st -= {"na"}   # says nothing about the other files
         state = ("red" if st & set(BAD_STATES) else "yellow" if st & set(UNSURE_STATES + ("gen_queued",)) else
-                 "green" if st and st <= set(OK_STATES + ("ignored",)) else "none")
+                 "green" if st and st <= set(OK_STATES + ("ignored", "na")) else "none")
         if st == {"unchecked"} or not st:
             state = "none"
         db.x("UPDATE items SET summary=?, state=? WHERE app=? AND item_id=?",
@@ -572,9 +578,7 @@ class Engine:
         self.queue_tidy(app, item_id)
 
     def _set(self, app, file_id, **kw):
-        kw["updated_at"] = now()
-        cols = ", ".join(f"{k}=?" for k in kw)
-        db.x(f"UPDATE files SET {cols} WHERE app=? AND file_id=?", (*kw.values(), app, file_id))
+        results.put(app, file_id, updated_at=now(), **kw)
         if "status" in kw or "source" in kw:
             self.count_extras(app, file_id)
 
@@ -679,7 +683,7 @@ class Engine:
         Rewrite it clean (timing and words unchanged); the original is kept for Restore. True if it changed."""
         if settings.get("dry_run") or not settings.get("clean_codes"):
             return False
-        f = db.q1("SELECT * FROM files WHERE app=? AND file_id=?", (app, file_id))
+        f = results.file(app, file_id)
         if not f:
             return False
         src = db.jload(f["source"], {}) or {}
@@ -702,7 +706,7 @@ class Engine:
             log.warning("couldn't clean %s: %s", path, e)
             return False
         # a cleaned subtitle isn't a new one: keep the verdict, don't check again
-        db.x("UPDATE files SET sig=? WHERE app=? AND file_id=?", (local_sig(settings.map_path(f["path"])), app, file_id))
+        results.resign(app, file_id, f["sig"], local_sig(settings.map_path(f["path"])))
         return True
 
     def clean_written_srt(self):
@@ -799,7 +803,7 @@ class Engine:
         NULL when there's no subtitle that checked out."""
         if not features.REMOVE_TRACKS:
             return   # only that button needs it, and it reads the video
-        f = db.q1("SELECT * FROM files WHERE app=? AND file_id=?", (app, file_id))
+        f = results.file(app, file_id)
         n = None
         if f and f["status"] in OK_STATES:
             try:
@@ -882,6 +886,23 @@ class Engine:
         main = next((a for a in sure if a["default"]), sure[0])
         return order + [main] * (main not in order), ""
 
+    @classmethod
+    def not_applicable(cls, info, target, found, original):
+        """Why this file's subtitles are none of our business ('' if they are). Only about your own language: a film you
+        can listen to in Polish needs no subtitles."""
+        home = languages.HOME
+        if home not in languages.wanted():
+            return ""
+        name = languages.name(home)
+        if original == home:
+            return f"Produkcja w Twoim języku ({name}): napisy nie są sprawdzane."
+        speech = [a for a in info["audio"] if not cls.NOT_DIALOGUE.search(a.get("title") or "")] or info["audio"]
+        if all(a["lang"] == home for a in speech):
+            return f"Film ma tylko dźwięk w Twoim języku ({name}): napisy nie są potrzebne."
+        if target == home and not found and any(a["lang"] == home for a in speech):
+            return f"Bez napisów, ale jest lektor lub dubbing ({name})."
+        return ""
+
     @staticmethod
     def original_language(item):
         """Canonical code of the language the title was made in, '' if Sonarr/Radarr didn't say."""
@@ -935,8 +956,26 @@ class Engine:
         return plan or [(a, {"timing_only": True, "strict": True}) for a in ch["audio"][:1]]
 
     # ------------------------------------------------------------- the check
-    def job_check(self, app, file_id, manual=False, forced=False):
+    # results no automatic check touches
+    HANDS_OFF = ("ignored", *results.QUEUED)
+
+    def job_check(self, app, file_id, manual=False, forced=False, lang=None):
+        """Check the file's subtitles in every language wanted. The original language first (words can be compared), so
+        that a translation can be compared with it. manual (Fix) may be about one language only: lang."""
+        langs = languages.wanted()
         f = db.q1("SELECT * FROM files WHERE app=? AND file_id=?", (app, file_id))
+        if not f:
+            return
+        original = self.original_language(db.q1("SELECT * FROM items WHERE app=? AND item_id=?", (app, f["item_id"])))
+        self.in_sync = {}     # language -> (its subtitle, how far it is from the speech), for this file
+        for code in sorted(langs, key=lambda c: (c != original, c == languages.HOME)):
+            if len(langs) > 1 and results.rows(app, file_id)[code]["status"] in self.HANDS_OFF:
+                continue
+            with languages.using(code):
+                self.check_language(app, file_id, manual and lang in (None, code), forced)
+
+    def check_language(self, app, file_id, manual, forced):
+        f = results.file(app, file_id)
         if not f:
             return
         item = db.q1("SELECT * FROM items WHERE app=? AND item_id=?", (app, f["item_id"])) or {}
@@ -964,6 +1003,11 @@ class Engine:
             return self.refresh_item(app, f["item_id"])
         src, target = ch["source"], ch["target"]
         lname = languages.name(target)
+        skip = self.not_applicable(ch["info"], target, src, self.original_language(item))
+        if skip:
+            self._set(app, file_id, status="na", detail=skip, source=json.dumps(src) if src else None, verdict=None,
+                      sig=sig, last_check=now())
+            return self.refresh_item(app, f["item_id"])
         if not src:
             self._set(app, file_id, status="missing", detail=f"No {lname} subtitle.", source=None, verdict=None,
                       sig=sig, last_check=now())
@@ -993,6 +1037,9 @@ class Engine:
         self.learn_names(app, file_id, sub, src)
         v, track = self.run_check(local, sub, src, ch, duration, anime=self.is_anime(item))
         self.require_library(item)   # went away while measuring: the result means nothing
+        v = self.compare_languages(v, sub, target, duration)
+        if v["kind"] == "in_sync":
+            self.in_sync[target] = (sub, v["offset"] or 0.0)
         src["audio_n"], src["audio_lang"], src["check_kw"] = track["n"], track["lang"], track["kw"]
         self.apply_verdict(app, f, item, name, local, sig, src, sub, v, duration, manual, report=report)
         if not report and src.get("kind") == "sidecar":
@@ -1133,6 +1180,29 @@ class Engine:
             return media.audio(local, audio_n, start, length)
         return clip
 
+    def compare_languages(self, v, sub, target, duration):
+        """Compare with this file's subtitle in another language that was just found in sync. It decides when the audio
+        couldn't; when the two say different things, nobody decides."""
+        for code, (ref, gap) in self.in_sync.items():
+            if code == target:
+                continue
+            other = languages.name(code)
+            w = sync.compare(ref, gap, sub, target, duration, cfg())
+            decided = w["kind"] in ("in_sync",) + sync.FIXABLE
+            if v["kind"] in ("review", "unclear"):
+                if decided:
+                    w["ref"] = code
+                    w["detail"] = f"Dźwięk nie wystarczył, więc porównano z napisami: {other}. {w['detail']}"
+                    w["audio_windows"] = v["windows"]
+                    return w
+                v["detail"] += f" Porównanie z napisami ({other}) też nie dało odpowiedzi."
+            elif sync.disagree(v, w):
+                return {**v, "kind": "review", "detail": f"Dwa pomiary są sprzeczne. Według dźwięku: {v['detail']} "
+                        f"Według napisów ({other}): {w['detail']}"}
+            elif decided and v["kind"] != "mismatch":
+                v["detail"] += f" Zgadza się z napisami: {other}."
+        return v
+
     def run_check(self, local, sub, src, ch, duration, anime=False):
         """Check against the same-language audio first; if that can't decide, try the main audio track.
         Anime: see check_plan. The returned track carries how it was checked ("kw"), so a fix is verified the
@@ -1199,8 +1269,14 @@ class Engine:
     def fix(self, app, f, item, name, local, src, sub, v, duration, manual):
         file_id = f["file_id"]
         new = sync.apply_fix(sub, v)
+        make = None
+        if v.get("ref"):    # the audio couldn't decide, so it can't confirm either
+            ref, gap = self.in_sync[v["ref"]]
+
+            def make(s):
+                return sync.LineChecker(ref, gap, s, src["lang"], duration, cfg())
         vv = sync.verify(self.clip_fn(local, src["audio_n"]), new, src["lang"], src.get("audio_lang"), duration, cfg(),
-                         **(src.get("check_kw") or {}))
+                         before=sub, make=make, **(src.get("check_kw") or {}))
         if vv["kind"] != "in_sync":
             msg = f"{v['detail']} Re-timing didn't check out ({vv['detail']})"
             anime = self.is_anime(item)
@@ -1223,10 +1299,11 @@ class Engine:
             return
         try:
             cid = writer.save(app, f["item_id"], file_id, "retime", path, new.dumps(), replace,
-                              {"verdict": v["kind"], "detail": v["detail"]})
+                              {"verdict": v["kind"], "detail": v["detail"], "lang": src["lang"]})
         except settings.DryRun as e:   # switched on while this check was running
             self._set(app, file_id, status="out_of_sync", detail=f"{v['detail']} {e}")
             return
+        results.resign(app, file_id, (results.file(app, file_id) or {}).get("sig"), local_sig(local))
         extra = self.strip_if_bad(app, f, local, src, bad=True)
         msg = f"{v['detail']} Re-timed and confirmed: {vv['detail']}{extra}"
         self._set(app, file_id, status="fixed", detail=msg, sig=local_sig(local),
@@ -1281,12 +1358,19 @@ class Engine:
         self.job_bazarr(app, file_id, gen_after, manual=True, model=model)
 
     def job_bazarr(self, app, file_id, gen_after, manual=False, model=None):
+        """Every language that waits for Bazarr, one after another."""
+        for code, r in results.rows(app, file_id).items():
+            if r["status"] in ("bazarr_queued", "bazarr_wait"):
+                with languages.using(code):
+                    self.ask_bazarr(app, file_id, gen_after, manual, model)
+
+    def ask_bazarr(self, app, file_id, gen_after, manual=False, model=None):
         """Try Bazarr's other subtitles for this file, checking each one, until one is in sync (or fixable).
 
         A bad subtitle Bazarr downloaded is blacklisted in Bazarr: Bazarr deletes it, never picks it again, and
         searches for another one on its own, which is checked next. Otherwise Subarr asks for Bazarr's list of
         candidates and downloads the best-scoring one it hasn't tried. The first bad subtitle is kept for Restore."""
-        f = db.q1("SELECT * FROM files WHERE app=? AND file_id=?", (app, file_id))
+        f = results.file(app, file_id)
         if not f or f["status"] not in ("bazarr_queued", "bazarr_wait"):
             return
         settings.guard_dry_run("wymiana napisów przez Bazarra")
@@ -1419,13 +1503,13 @@ class Engine:
                 elif v["kind"] in sync.FIXABLE:
                     fixed = sync.apply_fix(sub, v)
                     vv = sync.verify(self.clip_fn(local, track["n"]), fixed, target, track["lang"], duration, cfg(),
-                                     **track["kw"])
+                                     before=sub, **track["kw"])
                     if vv["kind"] == "in_sync":
                         writer.write_text(path, fixed.dumps())
                         result = f"{picked}: {v['detail']} Re-timed and confirmed."
                 if result:
                     moved = [original] if original else []
-                    cid = writer.record(app, f["item_id"], file_id, "bazarr", path, moved, {"picked": picked})
+                    cid = writer.record(app, f["item_id"], file_id, "bazarr", path, moved, {"picked": picked, "lang": target})
                     msg = f"Replaced via Bazarr. {result}" + (f" (Before that: {'; '.join(notes)}.)" if notes else "")
                     msg += self.strip_if_bad(app, f, local, src)
                     self._set(app, file_id, status="replaced", detail=msg, sig=local_sig(local), last_check=now(),
@@ -1582,7 +1666,7 @@ class Engine:
         return self.job_tidy(app, file_id, everything=True)
 
     def job_tidy(self, app, file_id, everything=False):
-        f = db.q1("SELECT * FROM files WHERE app=? AND file_id=?", (app, file_id))
+        f = results.file(app, file_id)
         if not features.REMOVE_TRACKS:
             return
         if not f or settings.get("dry_run") or f["status"] not in (OK_STATES if everything else self.TIDY_STATES):
@@ -1683,7 +1767,7 @@ class Engine:
         return None
 
     def job_generate(self, app, file_id, manual=False, model=None, regen=False):
-        f = db.q1("SELECT * FROM files WHERE app=? AND file_id=?", (app, file_id))
+        f = results.file(app, file_id)
         if not f or f["status"] != "gen_queued":
             return
         settings.guard_dry_run("generowanie napisów")
@@ -1796,7 +1880,7 @@ class Engine:
         self.sync_files(app, item_id)
         it = db.q1("SELECT enabled FROM items WHERE app=? AND item_id=?", (app, item_id)) or {}
         for r in db.q("SELECT file_id, status FROM files WHERE app=? AND item_id=?", (app, item_id)):
-            if r["status"] in ("ignored", "gen_queued", "bazarr_queued", "bazarr_wait"):
+            if all(x["status"] in self.HANDS_OFF for x in results.rows(app, r["file_id"]).values()):
                 continue
             self.enqueue(jobs[0] if it.get("enabled") else jobs[1], app, r["file_id"])
 
@@ -1806,25 +1890,25 @@ class Engine:
     def job_check_now(self, app, file_id):
         self.job_check(app, file_id, manual=False, forced=True)
 
-    def job_fix_now(self, app, file_id):
+    def job_fix_now(self, app, file_id, lang=None):
         """Fix button: re-check (the file may have changed) and re-time even if auto-fix is off."""
-        f = db.q1("SELECT * FROM files WHERE app=? AND file_id=?", (app, file_id))
+        f = results.file(app, file_id)
         if not f:
             return
         if settings.get("dry_run"):
             db.log("info", "Dry run is on", "Turn it off in Settings to let Napisync change files.")
             return
-        self.job_check(app, file_id, manual=True)
+        self.job_check(app, file_id, manual=True, lang=lang)
 
     def job_restore(self, change_id):
         with writer.undoing():   # you clicked Restore: allowed in dry run
             ch = writer.restore(change_id)
-        db.x("UPDATE files SET status='ignored', detail=?, sig=NULL WHERE app=? AND file_id=?",
-             ("Restored the original. Napisync leaves this file alone until you press Check.", ch["app"], ch["file_id"]))
         f = db.q1("SELECT * FROM files WHERE app=? AND file_id=?", (ch["app"], ch["file_id"]))
         if f:
-            db.x("UPDATE files SET sig=? WHERE app=? AND file_id=?",
-                 (local_sig(settings.map_path(f["path"])), ch["app"], ch["file_id"]))
+            lang = (db.jload(ch["extra"], {}) or {}).get("lang")
+            results.change(ch["app"], ch["file_id"], lang if lang in languages.wanted() else None, status="ignored",
+                           sig=local_sig(settings.map_path(f["path"])), updated_at=now(),
+                           detail="Restored the original. Napisync leaves this file alone until you press Check.")
             self.refresh_item(ch["app"], f["item_id"])
             self.media_changed(ch["app"], f)
         db.log("info", "Restored original subtitle", ch["path"], ch["app"], ch["item_id"], ch["file_id"])

@@ -2,6 +2,9 @@
 
 Aliases cover what Sonarr/Radarr, ffprobe, subtitle file names and Whisper may report.
 """
+from contextlib import contextmanager
+from contextvars import ContextVar
+
 from . import settings
 
 LANGS = {
@@ -81,9 +84,29 @@ def choices():
     return sorted(((c, v[0]) for c, v in LANGS.items()), key=lambda x: (x[0] != "eng", x[1]))
 
 
+_working_on = ContextVar("language", default=None)
+HOME = "pol"    # films with only this audio need no subtitles
+
+
+def wanted():
+    """The languages whose subtitles are checked: one or two."""
+    first = settings.get("subtitle_language")
+    second = settings.get("second_language")
+    return list(dict.fromkeys(c for c in (first, second) if c in LANGS)) or ["eng"]
+
+
 def primary():
-    v = settings.get("subtitle_language") or "eng"
-    return v if v in LANGS else "eng"
+    """The language being worked on right now, else the first of those checked."""
+    return _working_on.get() or wanted()[0]
+
+
+@contextmanager
+def using(code):
+    token = _working_on.set(code)
+    try:
+        yield
+    finally:
+        _working_on.reset(token)
 
 
 def whisper_code(code):

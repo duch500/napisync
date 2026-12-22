@@ -35,29 +35,107 @@ CREATE TABLE IF NOT EXISTS bazarr_tried (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, app TEXT, file_id INTEGER, key TEXT, what TEXT);
 CREATE INDEX IF NOT EXISTS bazarr_tried_file ON bazarr_tried(app, file_id);
 """
-MIGRATIONS = ["ALTER TABLE files ADD COLUMN ep_ids TEXT", "ALTER TABLE files ADD COLUMN ep_title TEXT",
-              "ALTER TABLE items ADD COLUMN words TEXT", "ALTER TABLE items ADD COLUMN anime INTEGER",
-              "ALTER TABLE files ADD COLUMN tidy_sig TEXT", "ALTER TABLE files ADD COLUMN tidy_ts REAL",
-              "ALTER TABLE files ADD COLUMN extras INTEGER", "ALTER TABLE files ADD COLUMN names TEXT"]
+
+
+class MigrationError(RuntimeError):
+    """The database couldn't be brought up to date. Nothing was changed."""
+
+
+def _columns(c, table):
+    return {r[1] for r in c.execute(f"PRAGMA table_info({table})")}
+
+
+def _subarr_columns(c):
+    """Columns Subarr added over time, up to 0.18.1. Its databases have no version, so look at what's there."""
+    for table, col, kind in (("files", "ep_ids", "TEXT"), ("files", "ep_title", "TEXT"), ("items", "words", "TEXT"),
+                             ("items", "anime", "INTEGER"), ("files", "tidy_sig", "TEXT"), ("files", "tidy_ts", "REAL"),
+                             ("files", "extras", "INTEGER"), ("files", "names", "TEXT")):
+        if col not in _columns(c, table):
+            c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {kind}")
+
+
+def _result_per_language(c):
+    """One result per file and language. The columns in `files` stay: they show the file's worst result."""
+    c.execute("CREATE TABLE results (app TEXT, file_id INTEGER, lang TEXT, sig TEXT, status TEXT DEFAULT 'unchecked', "
+              "detail TEXT, verdict TEXT, source TEXT, last_check REAL, updated_at REAL, PRIMARY KEY (app, file_id, lang))")
+    c.execute("CREATE INDEX results_status ON results(status)")
+    c.execute("CREATE TRIGGER files_gone AFTER DELETE ON files BEGIN "
+              "DELETE FROM results WHERE app=OLD.app AND file_id=OLD.file_id; END")
+    old = {k: jload(v) for k, v in c.execute("SELECT key, value FROM settings WHERE key='subtitle_language'")}
+    lang = old.get("subtitle_language") or "eng"
+    # no signature: the limits changed too, so everything is measured again at its next turn
+    c.execute("INSERT INTO results (app, file_id, lang, status, detail, verdict, source, last_check, updated_at) "
+              "SELECT app, file_id, COALESCE(CASE WHEN json_valid(source) THEN json_extract(source, '$.lang') END, ?), "
+              "status, detail, verdict, source, last_check, updated_at FROM files WHERE status!='unchecked'", (lang,))
+    c.execute("UPDATE files SET sig=NULL")
+    if lang == "eng":   # the old single choice; Napisync checks Polish and English
+        c.execute("UPDATE settings SET value=? WHERE key='subtitle_language'", (json.dumps("pol"),))
+
+
+# In order; the number of the last one done is kept in the database itself (PRAGMA user_version). Never change or
+# reorder one that has been released: add another.
+MIGRATIONS = (_subarr_columns, _result_per_language)
 
 _lock = threading.RLock()
 _conn = None
+
+
+def _copy_before_migration(c, version):
+    """A checked copy of the whole database. Not one of the nightly ones: these are never deleted on their own."""
+    folder = os.path.join(CONFIG_DIR, "backups")
+    os.makedirs(folder, exist_ok=True)
+    name = f"przed-migracja-v{version}-{time.strftime('%Y%m%d-%H%M%S')}"
+    dest = os.path.join(folder, name + ".db")
+    n = 1
+    while os.path.exists(dest):
+        n += 1
+        dest = os.path.join(folder, f"{name}-{n}.db")
+    b = sqlite3.connect(dest)
+    try:
+        c.backup(b)
+        ok = b.execute("PRAGMA integrity_check").fetchone()[0]
+    finally:
+        b.close()
+    if ok != "ok":
+        raise MigrationError(f"Kopia bazy {dest} jest uszkodzona ({ok}).")
+    return dest
+
+
+def _migrate(c):
+    version = c.execute("PRAGMA user_version").fetchone()[0]
+    if version > len(MIGRATIONS):
+        raise MigrationError(f"Baza ma wersję {version}, a ten Napisync zna najwyżej {len(MIGRATIONS)}. Uruchom nowszą "
+                             "wersję albo przywróć kopię bazy sprzed aktualizacji.")
+    if version == len(MIGRATIONS):
+        return
+    used = c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='files'").fetchone()
+    copy = _copy_before_migration(c, version) if used else None
+    c.executescript(SCHEMA)
+    for n, step in enumerate(MIGRATIONS[version:], version + 1):
+        c.execute("BEGIN IMMEDIATE")
+        try:
+            step(c)
+            c.execute(f"PRAGMA user_version={n}")
+            c.execute("COMMIT")
+        except Exception as e:
+            c.execute("ROLLBACK")
+            raise MigrationError(f"Migracja bazy nr {n} nie powiodła się i została wycofana: {e}. "
+                                 + (f"Kopia sprzed migracji: {copy}" if copy else "")) from e
 
 
 def conn():
     global _conn
     if _conn is None:
         os.makedirs(CONFIG_DIR, exist_ok=True)
-        _conn = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=30)
-        _conn.row_factory = sqlite3.Row
-        _conn.execute("PRAGMA journal_mode=WAL")
-        _conn.executescript(SCHEMA)
-        for m in MIGRATIONS:
-            try:
-                _conn.execute(m)
-            except sqlite3.OperationalError:
-                pass  # already done
-        _conn.commit()
+        c = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=30)
+        c.row_factory = sqlite3.Row
+        try:
+            c.execute("PRAGMA journal_mode=WAL")
+            _migrate(c)
+        except BaseException:
+            c.close()
+            raise
+        _conn = c
     return _conn
 
 
@@ -105,6 +183,6 @@ def backup():
         b = sqlite3.connect(dest)
         conn().backup(b)
         b.close()
-        files = sorted(f for f in os.listdir(dest_dir) if f.endswith(".db"))
+        files = sorted(f for f in os.listdir(dest_dir) if f.startswith("subarr-") and f.endswith(".db"))
         for old in files[:-7]:
             os.remove(os.path.join(dest_dir, old))

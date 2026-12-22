@@ -1,0 +1,187 @@
+"""Polish and English at once: a result for each, Polish compared with English, files where subtitles don't matter.
+
+Run:  python -m tests.test_languages
+"""
+import json
+import random
+from html import unescape
+
+from tests import helpers as T
+from tests.helpers import MEDIA, check, db, engine, movie, settings, state
+
+from app import languages, results, sync
+from app.main import app
+from fastapi.testclient import TestClient
+
+settings.set("subtitle_language", "pol")
+settings.set("second_language", "eng")
+LEKTOR, ORIG = ("pol", 1, "Lektor"), ("eng", 0, "")
+EN = T.talk(3000)
+OTHER = T.talk(3000, 77)
+PROBE = T.engine_mod.media.probe
+n = 0
+
+
+def translated(cues, seed=5):
+    """A Polish version: some lines joined, some left out, starts a little different."""
+    rnd, out, i = random.Random(seed), [], 0
+    while i < len(cues):
+        a, b, _ = cues[i]
+        if rnd.random() < 0.3 and i + 1 < len(cues) and cues[i + 1][0] - b < 1.5:
+            i += 1
+            b = cues[i][1]
+        i += 1
+        if rnd.random() > 0.05:
+            out.append((a + rnd.gauss(0, 0.1), b, f"Polska kwestia numer {i}, żółć"))
+    return out
+
+
+PL = translated(EN)
+
+
+def run(pl=None, en=None, tracks=(ORIG,), speech=(EN,), original="English", quiet=False, job="check"):
+    """Check one film. quiet: the rhythm of speech tells nothing (music all the way), as with Ted."""
+    global n
+    n += 1
+    video = T.mkv(f"{MEDIA}/{n}/F.mkv", tracks)
+    for code, cues in (("pl", pl), ("en", en)):
+        if cues:
+            T.write(f"{MEDIA}/{n}/F.{code}.srt", cues)
+    movie(n, video, original=original)
+    s = T.Speech(*speech).install()
+    if quiet:
+        T.engine_mod.asr.backend.vad = lambda samples: [(0.0, samples.size / T.SR)]
+    T.engine_mod.media.probe = lambda p: {**PROBE(p), "duration": 3000}
+    engine.enqueue(job, "radarr", n)
+    T.drain()
+    r = results.rows("radarr", n)
+    run.speech = s
+    return r["pol"], r["eng"], state(n)
+
+
+def kinds(*rs):
+    return " / ".join(f"{r['status']}: {(r['detail'] or '')[:150]}" for r in rs)
+
+
+# ------------------------------------------------------------------ one result each
+pl, en, f = run(PL, EN)
+check((pl["status"], en["status"], f["status"]) == ("in_sync", "in_sync", "in_sync"), f"both fine -> {kinds(pl, en)}")
+check("Zgadza się z napisami: English" in pl["detail"], "the Polish result was confirmed by the English one")
+pl, en, f = run(T.shifted(PL, 2.0), EN)
+check(pl["status"] == "out_of_sync" and en["status"] == "in_sync", f"only the Polish one is late -> {kinds(pl, en)}")
+check(f["status"] == "out_of_sync", "the library shows the worse of the two")
+pl, en, f = run(None, EN)
+check(pl["status"] == "missing" and en["status"] == "in_sync" and f["status"] == "missing", f"no Polish subtitle -> {kinds(pl, en)}")
+
+# ------------------------------------------------------------------ Polish against English (Ted)
+pl, en, f = run(PL, T.shifted(EN, -0.46), quiet=True)
+check(en["status"] == "in_sync" and pl["status"] == "in_sync", f"the audio can't decide, the English subtitle can -> {kinds(pl)}")
+v = json.loads(pl["verdict"])
+check(v["mode"] == "lines" and v["ref"] == "eng" and v["audio_windows"], "...and the result says so")
+pl, en, f = run(PL, EN, quiet=True)
+check(pl["status"] == "in_sync", f"English exactly on time -> {kinds(pl)}")
+pl, en, f = run(T.shifted(PL, 1.5), EN, quiet=True)
+check(pl["status"] == "out_of_sync" and abs(json.loads(pl["verdict"])["offset"] - 1.5) < 0.15, f"late against English -> {kinds(pl)}")
+check(not sync.auto_ok(json.loads(pl["verdict"])), "such a fix always waits for a click")
+pl, en, f = run(T.shifted(PL, 0, 24 / 23.976), EN, quiet=True)
+check(json.loads(pl["verdict"])["fps"] == "24 → 23.976 fps", f"a framerate mix-up shows too -> {kinds(pl)}")
+for name, cues in (("another film", translated(OTHER)), ("another film, moved", T.shifted(translated(OTHER), 7))):
+    for q in (True, False):
+        pl, en, f = run(cues, EN, quiet=q)
+        check(pl["status"] == "review", f"{name}, {'no usable audio' if q else 'normal audio'}: never in sync -> {kinds(pl)}")
+pl, en, f = run(PL, T.shifted(EN, 3), quiet=True)
+check(en["status"] == "out_of_sync" and pl["status"] == "review", f"an English subtitle that's off proves nothing -> {kinds(pl, en)}")
+pl, en, f = run(PL, None, quiet=True)
+check(pl["status"] == "review" and en["status"] == "missing", f"no English one: review -> {kinds(pl)}")
+
+# ------------------------------------------------------------------ two measurements that contradict each other
+real = sync.check
+
+
+def fooled(clip_fn, sub, lang, audio, *a, **kw):
+    v = real(clip_fn, sub, lang, audio, *a, **kw)
+    return {**v, "kind": "in_sync", "offset": 0.0, "detail": "fine by the audio"} if lang == "pol" else v
+
+
+sync.check = fooled
+pl, en, f = run(T.shifted(PL, 2.0), EN)
+sync.check = real
+check(pl["status"] == "review" and "sprzeczne" in pl["detail"], f"the audio and the English subtitle disagree -> {kinds(pl)}")
+
+# ------------------------------------------------------------------ Polish audio
+pl, en, f = run(PL, EN, tracks=[LEKTOR], speech=[EN])
+check((pl["status"], en["status"], f["status"]) == ("na", "na", "na") and not run.speech.used, f"dubbing only: neither matters -> {kinds(pl)}")
+pl, en, f = run(None, EN, tracks=[LEKTOR, ORIG], speech=[OTHER, EN])
+check(pl["status"] == "na" and en["status"] == "in_sync" and f["status"] == "in_sync", f"voice-over, no Polish subtitle: not missing -> {kinds(pl, en)}")
+pl, en, f = run(PL, EN, tracks=[LEKTOR, ORIG], speech=[OTHER, EN])
+check(pl["status"] == en["status"] == "in_sync" and set(run.speech.used) == {1}, "voice-over and subtitles: checked with the original track")
+pl, en, f = run(PL, None, tracks=[("pol", 1, "")], original="Polish")
+check(pl["status"] == en["status"] == "na", f"a Polish production -> {kinds(pl, en)}")
+
+# ------------------------------------------------------------------ fixing one language
+settings.set("dry_run", False)
+pl, en, f = run(T.shifted(PL, 1.5), T.shifted(EN, 2.0), quiet=False)
+m = n
+before = T.sums(f"{MEDIA}/{m}")
+engine.enqueue("fix_now", "radarr", m, "eng")
+T.drain()
+r, after = results.rows("radarr", m), T.sums(f"{MEDIA}/{m}")
+check(r["eng"]["status"] == "fixed" and r["pol"]["status"] == "out_of_sync", f"Fix on English leaves Polish alone -> {kinds(r['pol'], r['eng'])}")
+check(after["F.pl.srt"] == before["F.pl.srt"] and after["F.en.srt"] != before["F.en.srt"], "only the English file was written")
+check(r["pol"]["sig"] == r["eng"]["sig"] == T.engine_mod.local_sig(f"{MEDIA}/{m}/F.mkv"), "and Polish needn't be measured again for that")
+engine.enqueue("restore", db.q1("SELECT MAX(id) i FROM changes")["i"])
+T.drain()
+r = results.rows("radarr", m)
+check(r["eng"]["status"] == "ignored" and r["pol"]["status"] == "out_of_sync" and T.sums(f"{MEDIA}/{m}")["F.en.srt"] == before["F.en.srt"],
+      f"Restore undoes that language only -> {r['pol']['status']}, {r['eng']['status']}")
+
+pl, en, f = run(T.shifted(PL, 1.5), EN, quiet=True)
+engine.enqueue("fix_now", "radarr", n, "pol")
+T.drain()
+r = results.rows("radarr", n)
+check(r["pol"]["status"] == "fixed", f"a fix found by comparing is confirmed the same way -> {kinds(r['pol'])}")
+settings.set("dry_run", True)
+
+# ------------------------------------------------------------------ the data script
+from app import timings  # noqa: E402
+import contextlib  # noqa: E402
+import io  # noqa: E402
+
+T.Speech(EN).install()
+timings.media.audio = lambda path, track, start, length: T.engine_mod.engine.clip_fn(path, track)(start, length)
+out = io.StringIO()
+with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+    timings.main("Film 1")
+d = json.loads(out.getvalue())[0]
+check(len(d["speech"]) > 500 and len(d["subtitles"]["pol"]["cues"]) > 300 and d["subtitles"]["eng"]["windows"] and d["reference"] == "eng",
+      f"timings of one film: {len(d['speech'])} stretches of speech")
+check("kwestia" not in out.getvalue() and "lines" not in out.getvalue() and "F.mkv" not in out.getvalue() and
+      not any(t.split()[0] in out.getvalue() for _, _, t in EN[:20]), "no words, no file names")
+
+# ------------------------------------------------------------------ pages and buttons
+with TestClient(app, base_url="http://localhost") as c:
+    H = T.login(c)
+    html = unescape(c.get(f"/item/radarr/{m}").text)
+    check('"lang":"pol"' in html and '"lang":"eng"' in html and "Checking Polish and English" in html, "the page has a row for each language")
+    check("zbyt wczesne najwyżej o 0.70 s, spóźnione najwyżej o 0.30 s" in html, "...and shows the limits that were used")
+    q = c.get("/queue?tab=out_of_sync").text
+    check(q.count(f'/item/radarr/{m}"') == 1 and ">PL<" in q, "the list names the language")
+    check("Nie dotyczy" not in q + c.get("/queue?tab=missing").text, "files that don't matter are in no list")
+    c.post("/api/files/ignore", headers=H, json={"app": "radarr", "ids": [1], "lang": "pol"})
+    r = results.rows("radarr", 1)
+    check(r["pol"]["status"] == "ignored" and r["eng"]["status"] == "in_sync", "Ignore is about one language")
+    c.post("/api/files/check", headers=H, json={"app": "radarr", "ids": [1], "lang": "../x"})
+    T.Speech(EN).install()
+    T.drain()
+    check(results.rows("radarr", 1)["pol"]["status"] == "in_sync", "Check brings it back")
+    check(c.post("/api/settings", headers=H, json={"second_language": "xx"}).status_code == 400, "an unknown language is refused")
+    c.post("/api/settings", headers=H, json={"second_language": ""})
+    check(state(3)["status"] == "missing" and languages.wanted() == ["pol"], "one language: its result is the file's")
+    c.post("/api/settings", headers=H, json={"subtitle_language": "eng"})
+    check(state(3)["status"] == "in_sync", "another one: its own result shows")
+    c.post("/api/settings", headers=H, json={"subtitle_language": "pol", "second_language": "eng"})
+    check(state(3)["status"] == "missing", "both: the worse one again")
+    page = c.get("/settings").text
+    check('name="second_language"' in page and 'name="accept_early"' in page, "the settings are on the page")
+
+T.done()

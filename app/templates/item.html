@@ -58,10 +58,10 @@
   <table class="eps">
     <thead><tr>{% if app_name == 'sonarr' %}<th>Episode</th>{% endif %}<th>Status</th><th>What Napisync found</th><th></th></tr></thead>
     <tbody>
-    {% for f in files %}
+    {% for file in files %}{% for f in file.results %}
     <tr>
-      {% if app_name == 'sonarr' %}<td class="mono">{{ f.label }}</td>{% endif %}
-      <td>{{ badge(f.status) }}{% if f.last_check %}<div class="sub">{{ f.last_check|ago }}</div>{% endif %}
+      {% if app_name == 'sonarr' %}<td class="mono">{{ f.label if loop.first }}</td>{% endif %}
+      <td>{% if langs|length > 1 %}<span class="chip" title="{{ f.lang|langname }}">{{ f.lang|langshort }}</span> {% endif %}{{ badge(f.status) }}{% if f.last_check %}<div class="sub">{{ f.last_check|ago }}</div>{% endif %}
         {% if f.dub.label %}<div class="dubchip d-{{ f.dub.class or 'off' }}" title="Dubbarr: {{ f.dub.detail or f.dub.label }}">Dub: {{ f.dub.label }}</div>{% endif %}</td>
       <td style="max-width:640px">
         <div>{{ f.detail or '' }}</div>
@@ -70,14 +70,15 @@
         {% elif f.src.kind == 'embedded' %}<div class="sub">Embedded track{% if f.src.n is number %} {{ f.src.n + 1 }}{% endif %}{% if f.src.title %} “{{ f.src.title }}”{% endif %} ({{ f.src.codec }})</div>{% endif %}
         {% if f.src.written %}<div class="sub">Wrote: {{ f.src.written|basename }}{% if f.ours and f.model %} · made with the {{ f.model }} model{% endif %}</div>{% endif %}
         {% if f.v.windows %}
-        <details data-key="spots-{{ f.file_id }}"><summary class="sub">Spots checked ({{ f.v.windows|selectattr('status','equalto','ok')|list|length }} of {{ f.v.windows|length }} usable, {{ f.v.mode }} mode)</summary>
+        <details data-key="spots-{{ f.file_id }}{{ f.lang }}"><summary class="sub">Spots checked ({{ f.v.windows|selectattr('status','equalto','ok')|list|length }} of {{ f.v.windows|length }} usable, {{ f.v.mode }} mode)</summary>
           <table class="mini"><tbody>
           {% for w in f.v.windows %}<tr><td class="mono">{{ w.t|mmss }}</td><td>{% if w.status == 'ok' %}<span class="g">{{ '%+.2f'|format(w.offset) }}s</span>{% elif w.status == 'nomatch' %}<span class="r">no match</span>{% else %}<span class="sub" style="display:inline">skipped</span>{% endif %}</td><td class="sub">{{ w.note }}{% if w.probe %} · locating the jump{% endif %}{% if w.try and w.try > 1 %} · retry {{ w.try - 1 }}{% endif %}</td></tr>{% endfor %}
           </tbody></table>
+          {% if f.v.accept %}<div class="sub">Zgodne to: zbyt wczesne najwyżej o {{ '%.2f'|format(f.v.accept[0]) }} s, spóźnione najwyżej o {{ '%.2f'|format(f.v.accept[1]) }} s.</div>{% endif %}
         </details>{% endif %}
       </td>
       <td class="eacts">
-        {% set ids = '{"app":"' ~ app_name ~ '","ids":[' ~ f.file_id ~ ']}' %}
+        {% set ids = '{"app":"' ~ app_name ~ '","ids":[' ~ f.file_id ~ ']' ~ (',"lang":"' ~ f.lang ~ '"' if langs|length > 1 else '') ~ '}' %}
         <button class="btn sm" data-post="/api/files/check" data-body='{{ ids }}'>Check</button>
         {% if f.status == 'out_of_sync' %}<button class="btn sm pri" data-post="/api/files/fix" data-body='{{ ids }}'>Fix</button>{% endif %}
         {% if bazarr_on and f.status in ('bad','missing','image_only','review','out_of_sync','trusted') %}<button class="btn sm" data-post="/api/files/bazarr" data-body='{{ ids }}' data-confirm="Szukać innych napisów w Bazarrze? Obecne napisy, jeśli pobrał je Bazarr, trafią na jego czarną listę i Bazarr już ich nie wybierze." title="Ask Bazarr for another subtitle and check each one">Try Bazarr</button>{% endif %}
@@ -88,6 +89,7 @@
         {% if f.status not in ('ignored',) %}<button class="btn sm" data-post="/api/files/ignore" data-body='{{ ids }}' title="Leave this file alone">Ignore</button>{% endif %}
       </td>
     </tr>
+    {% endfor %}
     {% endfor %}
     </tbody>
   </table>

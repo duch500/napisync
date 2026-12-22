@@ -9,7 +9,7 @@
 <tbody>
 {% for r in rows %}
 <tr><td><a href="/item/{{ r.app }}/{{ r.item_id }}">{{ r.title }}</a>{% if r.app == 'sonarr' %} <span class="mono">{{ r.label }}</span>{% endif %}</td>
-<td>{{ badge(r.status) }}</td><td style="max-width:600px">{{ r.detail or '' }}</td><td class="sub">{{ r.updated_at|ago }}</td></tr>
+<td>{% if langs|length > 1 %}<span class="chip">{{ r.lang|langshort }}</span> {% endif %}{{ badge(r.status) }}</td><td style="max-width:600px">{{ r.detail or '' }}</td><td class="sub">{{ r.updated_at|ago }}</td></tr>
 {% endfor %}
 </tbody></table></div>{% endif %}
 {% endblock %}

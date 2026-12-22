@@ -265,7 +265,8 @@ from app.main import app  # noqa: E402
 
 # Napisync ships these inherited functions switched off; this file keeps covering them.
 features.GENERATE = features.REMOVE_TRACKS = features.DUBBARR = True
-LEGACY = {"auto_fix": True, "auto_generate_bad": True, "clean_codes": True, "bazarr_replace": True}
+LEGACY = {"auto_fix": True, "auto_generate_bad": True, "clean_codes": True, "bazarr_replace": True,
+          "subtitle_language": "eng", "second_language": ""}   # one language, as in Subarr
 
 # ------------------------------------------------------------------ simulated Whisper
 state = {}
