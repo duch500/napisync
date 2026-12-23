@@ -2,7 +2,7 @@
 services:
   napisync:
     build: .
-    image: napisync:0.4.4
+    image: napisync:0.5.0
     container_name: napisync
     restart: unless-stopped
     user: "${NAPISYNC_UID:-1000}:${NAPISYNC_GID:-1000}"

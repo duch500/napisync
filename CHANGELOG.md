@@ -1,5 +1,14 @@
 # Changelog
 
+## Napisync 0.5.0
+
+Baza i ustawienia bez zmian. Zmienia się wybór miejsc pomiaru, więc ponowne sprawdzenie może dać inny wynik niż dotąd.
+
+- Pomiar trafia tam, gdzie naprawdę ktoś mówi. Dotąd program wybierał moment tuż po rozmowie (błąd był też w Subarrze)
+- Film z małą liczbą dialogów: gdy równo rozłożone miejsca nie wystarczą, program szuka rozmów w całym filmie. Miejsca z jednej części filmu nie wystarczą do wyniku „zgodne”
+- Porównanie języków działa w obie strony: angielskie napisy bez pewnego wyniku są porównywane z polskimi, które wyszły zgodne, a nie tylko odwrotnie. Każdy język nadal jest najpierw mierzony osobno
+- Zła liczba klatek (na przykład 25 zamiast 23,976) jest rozpoznawana także w polskich tłumaczeniach
+
 ## Napisync 0.4.4
 
 Baza i ustawienia bez zmian.
