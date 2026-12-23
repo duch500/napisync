@@ -256,11 +256,13 @@ engine.enqueue("check_now", "radarr", i)
 T.drain()
 check(results.rows("radarr", i)["eng"]["status"] == "in_sync", "English is in sync")
 sent = T.sums(os.path.dirname(path))
+eng_was = raw(eng_path)
 post("translate", i)
 form = next(x for m, p, x in b.calls if (m, p) == ("PATCH", "subtitles"))
 check(form["action"] == "translate" and form["path"] == eng_path and form["language"] == "pl" and form["type"] == "movie" and form["id"] == i,
       f"Bazarr is asked as it wants to be -> {form}")
 check(pol(i)["status"] == "replaced" and "Tłumaczenie automatyczne" in pol(i)["detail"], f"translated, and it says so -> {say(i)}")
+check(raw(eng_path) == eng_was, "your English file stays as it was")
 check(changes(i)[-1]["kind"] == "translate" and "Tłumaczenie z Bazarra" in c.get("/history").text, "it's in the history")
 undo(i)
 check(T.sums(os.path.dirname(path)) == sent, "undone: the folder is as it was")
@@ -287,6 +289,31 @@ check(sorted(set(now) - set(before)) == ["F.pl.srt"], f"only the translation is 
 check("nieprzetłumaczone" in c.get(f"/item/radarr/{i}").text, "lines left in English are pointed out")
 undo(i)
 check(T.sums(os.path.dirname(path)) == before, "undone: no subtitle there, as before")
+
+# Bazarr is already doing the very same thing, started on its own page: it drops our order without a word
+i, path, b = film(en=EN)
+engine.enqueue("check_now", "radarr", i)
+T.drain()
+was, b.delay = raw(path), 1.2
+b.subtitles = [{"code2": "en", "path": path.replace(".pl.", ".en."), "id": 5, "embedded_track_id": None, "forced": False, "hi": False}]
+bazarr.Bazarr().translate("radarr", i, b.subtitles[0], "pl")
+post("translate", i)
+b.idle()
+check(len(b.jobs) == 1 and raw(path) != was and len(changes(i)) == 1, f"the job that was there already is waited for -> {say(i)}")
+undo(i) if changes(i) else None
+check(raw(path) == was, "...and what it wrote can be undone")
+i, path, b = film(en=EN)
+engine.enqueue("check_now", "radarr", i)
+T.drain()
+b.subtitles = [{"code2": "en", "path": path.replace(".pl.", ".en."), "id": 5, "embedded_track_id": None, "forced": False, "hi": False}]
+b.delay, engine.WAIT_TRANSLATION = 4, .3
+bazarr.Bazarr().translate("radarr", i, b.subtitles[0], "pl")
+post("translate", i)
+check(b.jobs[0]["status"] != "deleted" and len(changes(i, "pending")) == 1, f"it isn't taken away from Bazarr: not our order -> {b.jobs[0]['status']}")
+engine.WAIT_TRANSLATION = 30
+b.idle()
+engine.enqueue("late", changes(i, "pending")[0]["id"]) if changes(i, "pending") else None
+T.drain()
 
 i, path, b = film(en=EN)
 engine.enqueue("check_now", "radarr", i)

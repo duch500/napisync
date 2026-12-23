@@ -91,10 +91,14 @@ class Bazarr:
             raise
         return {j["job_id"]: j for j in data.get("data") or [] if isinstance(j, dict) and isinstance(j.get("job_id"), int)}
 
-    def newest(self):
-        """The number of the last job so far: ours will have a higher one."""
+    def about_to_order(self, names):
+        """An order for wait(), written down before Bazarr is asked. Ours will have a higher number than any job so far. But the
+        same job twice is dropped without a word: then one of `twins`, already there, is the one that brings the file."""
         jobs = self.jobs()
-        return None if jobs is None else max(jobs, default=0)
+        if jobs is None:
+            return None
+        return {"since": max(jobs, default=0), "names": list(names), "ids": [], "at": time.time(),
+                "twins": [i for i, j in jobs.items() if _active(j) and str(j.get("job_name") or "").startswith(tuple(names))]}
 
     @staticmethod
     def _ours(jobs, order):
@@ -102,6 +106,10 @@ class Bazarr:
         if order.get("ids"):
             return {i: jobs[i] for i in order["ids"] if i in jobs}
         return {i: j for i, j in jobs.items() if i > order["since"] and str(j.get("job_name") or "").startswith(tuple(order["names"]))}
+
+    @staticmethod
+    def _twins(jobs, order):
+        return {} if order.get("ids") else {i: jobs[i] for i in order.get("twins") or [] if i in jobs}
 
     def wait(self, order, limit, step=lambda: None, found=lambda ids: None):
         """Until Bazarr has done it: (True, "" or why it failed). (False, ""): still at it after `limit` seconds."""
@@ -119,7 +127,8 @@ class Bazarr:
                 if mine and not order.get("ids"):
                     order["ids"] = sorted(mine)
                     found(order["ids"])
-                if any(map(_active, mine.values())):
+                twins = self._twins(jobs, order)
+                if any(map(_active, [*mine.values(), *twins.values()])):
                     quiet = 0
                 elif mine and len(mine) == len(order["ids"]):
                     failed = [j for j in mine.values() if j["status"] != "completed"]
@@ -127,7 +136,7 @@ class Bazarr:
                 else:
                     quiet += 1
                     if quiet >= QUIET:
-                        return True, ""
+                        return True, next((str(j.get("progress_message") or "")[:200] for j in twins.values() if j["status"] == "failed"), "")
             if time.monotonic() > min(end, heard + AWAY):
                 return False, ""
             time.sleep(POLL)
@@ -136,7 +145,8 @@ class Bazarr:
         """Might this order still bring a file? Yes too when Bazarr doesn't answer."""
         try:
             for look in range(QUIET):
-                if any(map(_active, self._ours(self.jobs() or {}, order).values())):
+                jobs = self.jobs() or {}
+                if any(map(_active, [*self._ours(jobs, order).values(), *self._twins(jobs, order).values()])):
                     return True
                 time.sleep(POLL if look < QUIET - 1 else 0)
         except BazarrError:

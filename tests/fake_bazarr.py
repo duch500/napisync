@@ -37,7 +37,9 @@ class FakeBazarr:
 
     def add(self, name, what):
         with self.lock:
-            job = {"job_id": len(self.jobs) + 1, "job_name": name, "status": "pending", "progress_message": ""}
+            if any(j["what"] == what and j["status"] in ("pending", "running") for j in self.jobs):
+                return          # like Bazarr: the same job twice is dropped, without a word
+            job = {"job_id": len(self.jobs) + 1, "job_name": name, "status": "pending", "progress_message": "", "what": what}
             self.jobs.append(job)
         threading.Thread(target=self._run, args=(job, what), daemon=True).start()
 

@@ -2039,8 +2039,7 @@ class Engine:
 
     def order(self, b, swap, names, there, call, limit=None):
         """Have Bazarr do something and wait until it's done: (files it wrote, why there are none)."""
-        before, since = there(), b.newest()
-        order = None if since is None else {"since": since, "names": list(names), "ids": [], "at": now()}
+        before, order = there(), b.about_to_order(names)
         if order:
             swap.ordered(order)
         failed = None
