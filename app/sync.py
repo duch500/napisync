@@ -326,10 +326,38 @@ class Checker:
         self.windows += out
         return out
 
+    def seek_dialogue(self, most=8):
+        """A film with little talking: the even spots found too few places. Go where the most lines are, anywhere in the
+        film but away from the spots that worked, until there are enough of them."""
+        edge = min(self.cfg.skip_edges, self.duration * 0.1)
+        lo, hi = edge, self.duration - edge - self.span
+        dens = density(self.cues, self.duration, length=self.span)
+        apart = self.duration / 12
+        for _ in range(most):
+            good = [w["t"] for w in self.windows if w["status"] == "ok"]
+            if len(good) >= self.cfg.clips:
+                return
+            best = None
+            for k in np.argsort(-dens, kind="stable"):
+                t = float(k) * 5
+                if dens[k] <= 0:
+                    break
+                if lo <= t <= hi and all(abs(t + self.span / 2 - g) >= apart for g in good) and \
+                        all(abs(t - w["at"]) >= self.span / 2 for w in self.windows):
+                    best = t
+                    break
+            if best is None:
+                return
+            win = self.measure(best)
+            win["sought"] = True
+            self.windows.append(win)
+
     def run(self):
         if len(self.cues) < 10:
             return verdict("review", "This subtitle has too few dialogue lines to check.", self)
         self.sample(self.cfg.clips)
+        if all(sum(w["status"] == s for w in self.windows) < self.cfg.min_clips for s in ("ok", "nomatch")):
+            self.seek_dialogue()
         good = [w for w in self.windows if w["status"] == "ok"]
         nomatch = [w for w in self.windows if w["status"] == "nomatch"]
         tol = self.tol
@@ -343,6 +371,10 @@ class Checker:
             n_ns = sum(1 for w in self.windows if w["status"] == "nospeech")
             return verdict("review", f"Only {len(good)} usable spot(s) out of {len(self.windows)} tried "
                            f"({n_ns} had no clear dialogue). Not enough to judge, so nothing was changed.", self)
+        at = [w["t"] for w in good]
+        if any(w.get("sought") for w in good) and max(at) - min(at) < 0.4 * self.duration:
+            return verdict("review", f"The {len(good)} usable spots are all in one part of the film. They say nothing about "
+                           "the rest, so nothing was changed.", self)
         return self.classify(good, tol)
 
     # -------------------------------------------------------------- reading the pattern

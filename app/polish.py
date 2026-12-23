@@ -87,6 +87,8 @@ RULES = [(re.compile(a), b) for a, b in (
      r"W \1 miejscach słychać mowę, ale nic nie zgadza się z napisami. To pewnie napisy do innego odcinka, innej wersji albo w innym języku."),
     (r"Only (\d+) usable spot\(s\) out of (\d+) tried \((\d+) had no clear dialogue\)\. Not enough to judge, so nothing was changed\.",
      r"Za mało wyraźnych dialogów: udało się zmierzyć \1 z \2 miejsc, a w \3 nie było wyraźnej mowy. Nic nie zmieniono."),
+    (r"The (\d+) usable spots are all in one part of the film\. They say nothing about the rest, so nothing was changed\.",
+     r"Wszystkie zmierzone miejsca (\1) są w jednej części filmu. O reszcie nic nie wiadomo, więc nic nie zmieniono."),
     (r"This subtitle has too few dialogue lines to check\.", "Za mało kwestii, żeby sprawdzić te napisy."),
     (r"Too few dialogue lines to compare the two subtitles\.", "Za mało kwestii, żeby porównać oba pliki."),
     (r"The two subtitles line up at only (\d+) of (\d+) spots: one of them may be for another film or cut\.",
