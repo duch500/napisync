@@ -1,5 +1,18 @@
 # Changelog
 
+## Napisync 0.3.1
+
+Poprawki bezpieczeństwa napisów. Baza i ustawienia bez zmian.
+
+- Naprawa nie gubi już tekstu po pustej linii w środku kwestii, a kwestie sklejone bez pustej linii przesuwają się osobno
+- Przed zapisem i przed dodaniem do listy „Do zastosowania” porównywany jest cały tekst i liczba kwestii. Różnica to odmowa zapisu i wynik „do oceny”
+- Kwestia przesunięta przed początek filmu zostaje w pliku
+- Plik w języku spoza listy (np. bułgarski, serbski) nie jest już brany za plik bez języka
+- Przy dwóch plikach w tym samym języku wybór jest zawsze taki sam
+- Uszkodzone znaki w nazwie sąsiedniego pliku nie blokują sprawdzania filmu
+- Limit 20 MB na plik napisów. Złośliwie przygotowany tekst nie zawiesza programu
+- Czasy, których nie da się odczytać, dają wynik „do oceny” z wyjaśnieniem
+
 ## Napisync 0.3.0
 
 **Zmienia strukturę bazy** (wersja 3). Kopia powstaje sama: `backups/przed-migracja-v2-*.db`.

@@ -57,6 +57,18 @@ for _code, (_name, _aliases, _w, _rx) in LANGS.items():
 for a, c in (("enus", "eng"), ("engb", "eng"), ("pob", "por"), ("ptbr", "por"), ("esla", "spa"), ("zht", "chi"),
              ("zhs", "chi"), ("chs", "chi"), ("cht", "chi"), ("fra", "fre"), ("deu", "ger"), ("nld", "dut")):
     _ALIAS.setdefault(a, c)
+# Codes and names of languages that aren't checked. A file marked with one is in that language, not in "no language".
+_OTHER = set("""
+aa ab ae af ak am an as av ay az ba be bg bh bi bm bn bo br bs ca ce ch co cr cu cv cy dv dz ee eo et eu fa ff fj fo fy ga
+gd gl gn gu gv ha ho ht hy hz ia ie ig ii ik is iu jv ka kg ki kj kk kl km kn kr ks ku kv kw ky la lb lg li ln lo lt lu lv mg
+mh mi mk ml mn mr ms mt my na nd ne ng nr nv ny oc oj om or os pa pi ps qu rm rn rw sa sc sd se sg si sm sn so sq sr ss st su
+sw ta tg ti tk tn to tt tw ty ug ur uz ve vo wa wo xh yi yo za zu
+afr alb sqi amh arm hye aze baq eus bel ben bos bul bur mya cat est fao geo kat gle glg guj hat ice isl jav kan kaz khm kur kir
+lao lat lav lit ltz mac mkd mal mar may msa mon mne nep pan per fas pus sin som srp scc sun swa tat urd uzb wel cym yid zul
+afrikaans albanian armenian azerbaijani basque belarusian bengali bosnian bulgarian burmese catalan estonian georgian icelandic
+irish kazakh khmer lao latvian lithuanian macedonian malay malayalam mongolian montenegrin nepali persian farsi serbian sinhala
+swahili urdu uzbek welsh
+""".split()) - set(_ALIAS)
 UNKNOWN = {"", "und", "unknown", "undetermined", "zxx", "mis", "?", "mul"}
 
 
@@ -70,6 +82,11 @@ def canonical(code):
 
 def known(code):
     return canonical(code) in LANGS
+
+
+def other(code):
+    """Is it the code or name of a language that isn't on the list?"""
+    return code in _OTHER
 
 
 def name(code):

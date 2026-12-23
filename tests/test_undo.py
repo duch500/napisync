@@ -84,8 +84,8 @@ with TestClient(app, base_url="http://localhost") as c:
     # -------------------------------------------------------------- a newer change on top
     p = film(5)
     was = read(p)
-    x = writer.save("radarr", 5, 5, "retime", p, "one\n")
-    y = writer.save("radarr", 5, 5, "retime", p, "two\n")
+    x = writer.save("radarr", 5, 5, "generate", p, "one\n")
+    y = writer.save("radarr", 5, 5, "generate", p, "two\n")
     post(f"/api/changes/{x}/restore", force=True)
     check(read(p) == b"two\n" and status(x) == "active", "the newer change has to be undone first")
     post(f"/api/changes/{y}/restore")
@@ -93,7 +93,7 @@ with TestClient(app, base_url="http://localhost") as c:
     check(read(p) == was, "in that order both can be undone")
 
     # -------------------------------------------------------------- a damaged or missing copy
-    z = writer.save("radarr", 5, 5, "retime", p, "three\n")
+    z = writer.save("radarr", 5, 5, "generate", p, "three\n")
     copy = db.jload(db.q1("SELECT extra FROM changes WHERE id=?", (z,))["extra"])["files"][0][1]
     with open(copy, "ab") as f:
         f.write(b"!")
@@ -115,12 +115,12 @@ with TestClient(app, base_url="http://localhost") as c:
     check(again != batch and all(read(paths[n]) != first[n] for n in (3, 4)), "and that can be undone together too")
 
     # -------------------------------------------------------------- text from a subtitle is never markup
-    writer.save("radarr", 5, 5, "retime", p, "1\n00:00:01,000 --> 00:00:02,000\n<script>alert(1)</script> \"x\" & y\n")
+    writer.save("radarr", 5, 5, "generate", p, "1\n00:00:01,000 --> 00:00:02,000\n<script>alert(1)</script> \"x\" & y\n")
     check("<script>alert(1)" not in c.get("/history").text, "subtitle text is escaped")
 
     # -------------------------------------------------------------- the video's folder is gone
     g = film(6)
-    gone = writer.save("radarr", 6, 6, "retime", g, "x\n")
+    gone = writer.save("radarr", 6, 6, "generate", g, "x\n")
     os.rename(f"{MEDIA}/6", f"{T.CFG}/6")
     post(f"/api/changes/{gone}/restore")
     check(status(gone) == "active" and not os.path.exists(f"{MEDIA}/6"), "no folder, no file: nothing is created")

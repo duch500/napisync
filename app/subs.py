@@ -2,12 +2,16 @@
 
 Re-timing keeps everything else in the file as it was: ASS styling and typesetting, VTT cue settings, line breaks.
 """
+import collections
+import os
 import re
 from dataclasses import dataclass, field
 
 MUSIC = re.compile(r"[♪♫#¶]")
-TAG = re.compile(r"<[^>]+>|\{[^}]*\}")
-BRACKETED = re.compile(r"\[[^\]]*\]|\([^)]*\)")
+# an opening sign ends the search for the closing one, or a line full of them would take minutes
+TAG = re.compile(r"<[^<>]+>|\{[^{}]*\}")
+BRACKETED = re.compile(r"\[[^\[\]]*\]|\([^()]*\)")
+MAX_BYTES = 20 * 1024 * 1024      # a long film has some 200 KB; anime with drawings a few MB
 SPEAKER = re.compile(r"^\s*(?:-\s*)?[A-Z][A-Z0-9 .'’-]{1,24}:\s*")
 NONWORD = re.compile(r"[^\w\s']+", re.UNICODE)
 SIGN_STYLE = re.compile(r"(?i)sign|song|karaoke|kara|lyric|\bop\b|\bed\b|opening|ending|title|insert|note|screen|caption")
@@ -38,6 +42,7 @@ class Subtitle:
     ass_format: list = field(default_factory=list)
     ass_lines: list = field(default_factory=list)  # full ASS file lines; Dialogue lines replaced on write
     ass_cue_lines: set = field(default_factory=set)  # line numbers that were parsed into cues
+    unread: int = 0           # lines whose time makes no sense: they'd be lost if the file were written again
     sha: str = None           # checksum of the file it was read from; None: not from a file
 
     # -------------------------------------------------------------- analysis
@@ -56,6 +61,8 @@ class Subtitle:
             if strict and TOP.search(c.text):
                 continue
             plain = c.plain
+            if len(plain) > 2000:      # nobody says that in one line
+                continue
             if TLNOTE.search(plain):
                 continue
             if strict and _sign_like(plain):
@@ -71,20 +78,16 @@ class Subtitle:
 
     # -------------------------------------------------------------- changes
     def retime(self, fn):
-        """fn(start, end) -> (start, end). Negative times are clamped; cues pushed entirely before 0 are dropped."""
-        kept = []
+        """fn(start, end) -> (start, end). Negative times are clamped. A cue pushed entirely before 0 stays in the file,
+        too short to be seen: re-timing never loses text."""
         for c in self.cues:
             s, e = fn(c.start, c.end)
-            if e <= 0:
-                continue
             c.start, c.end = max(0.0, s), max(0.01, e)
-            kept.append(c)
-        self.cues = kept
         return self
 
     def copy(self):
         return Subtitle(self.fmt, [Cue(c.start, c.end, c.text, dict(c.extra)) for c in self.cues],
-                        list(self.header), list(self.ass_format), list(self.ass_lines), set(self.ass_cue_lines))
+                        list(self.header), list(self.ass_format), list(self.ass_lines), set(self.ass_cue_lines), self.unread)
 
     # -------------------------------------------------------------- output
     def dumps(self):
@@ -114,7 +117,11 @@ def normalize(text):
     return " ".join(w.strip("'") for w in t.split() if w.strip("'"))
 
 
-class UnsureEncoding(ValueError):
+class Unsure(ValueError):
+    """The file can't be read with certainty; the message says why. It's left alone."""
+
+
+class UnsureEncoding(Unsure):
     """The file's encoding can't be told for certain: reading on would risk breaking its letters."""
 
 
@@ -201,55 +208,101 @@ def fmt_of(path):
     return "srt"
 
 
-def load(path, lang=None):
+def check_size(size):
+    if size > MAX_BYTES:
+        raise Unsure(f"plik ma {size / 1024 / 1024:.0f} MB, to za dużo jak na napisy (najwyżej {MAX_BYTES // 1024 // 1024} MB)")
+
+
+def read(path):
+    """A subtitle file's bytes, unless it's far too big to be one."""
     with open(path, "rb") as f:
-        return parse(decode(f.read(), lang), fmt_of(path))
+        check_size(os.fstat(f.fileno()).st_size)
+        return f.read()
+
+
+def load(path, lang=None):
+    return parse(decode(read(path), lang), fmt_of(path))
 
 
 def parse(text, fmt="srt"):
+    sub = _parse(text, fmt)
+    if sub.unread and not sub.cues:
+        raise Unsure("nie da się odczytać żadnego czasu w pliku")
+    return sub
+
+
+def _parse(text, fmt):
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     if fmt == "ass" or "[Events]" in text[:20000]:
         return _parse_ass(text)
     if fmt == "vtt" or text.lstrip().startswith("WEBVTT"):
         return _parse_vtt(text)
-    return Subtitle("srt", _parse_srt(text))
+    cues, unread = _parse_srt(text)
+    return Subtitle("srt", cues, unread=unread)
 
 
 # ------------------------------------------------------------------ SRT
 
-_SRT_TIME = re.compile(r"(\d+):(\d{1,2}):(\d{1,2})[,.](\d{1,3})")
-_ARROW = re.compile(r"^\s*(\S+)\s*-->\s*(\S+)(.*)$")
+_TIME = re.compile(r"(?:(\d{1,3}):)?(\d{1,2}):(\d{1,2})[,.](\d{1,3})")      # WebVTT may leave the hours out
+_ARROW = re.compile(r"\s*(\S{1,40})\s*-->\s*(\S{1,40})(.*)$")
 
 
 def _t_srt(s):
-    m = _SRT_TIME.search(s)
+    m = _TIME.search(s)
     if not m:
-        m2 = re.search(r"(\d{1,2}):(\d{1,2})[,.](\d{1,3})", s)  # mm:ss.mmm (VTT short form)
-        if not m2:
-            raise ValueError(s)
-        mi, se, ms = m2.groups()
-        return int(mi) * 60 + int(se) + int(ms.ljust(3, "0")) / 1000
+        raise ValueError(s)
     h, mi, se, ms = m.groups()
-    return int(h) * 3600 + int(mi) * 60 + int(se) + int(ms.ljust(3, "0")) / 1000
+    return int(h or 0) * 3600 + int(mi) * 60 + int(se) + int(ms.ljust(3, "0")) / 1000
+
+
+def _time_line(line):
+    """(start, end, what follows) of a "00:00:01,000 --> 00:00:02,000" line; False if it's meant to be one but makes
+    no sense; None if it's an ordinary line."""
+    if "-->" not in line:
+        return None
+    m = _ARROW.match(line)
+    if m:
+        try:
+            return _t_srt(m.group(1)), _t_srt(m.group(2)), m.group(3).strip()
+        except ValueError:
+            pass
+    return False if line[:200].lstrip()[:1].isdigit() else None
 
 
 def _parse_srt(text):
-    cues = []
-    for block in re.split(r"\n\s*\n", text.strip()):
-        lines = block.split("\n")
-        for i, line in enumerate(lines[:3]):
-            m = _ARROW.match(line)
-            if m:
-                try:
-                    s, e = _t_srt(m.group(1)), _t_srt(m.group(2))
-                except ValueError:
-                    break
-                body = "\n".join(lines[i + 1:]).strip()
-                if body:
-                    cues.append(Cue(s, e, body))
-                break
+    """(cues, number of lines with an unreadable time). A cue lasts until the next time line, whatever blank lines are
+    missing between two cues or left inside one: no text is ever skipped."""
+    cues, unread, body, number, at = [], 0, None, None, None
+
+    def close():
+        text = "\n".join(body or []).strip()
+        if at and text:
+            cues.append(Cue(at[0], at[1], text))
+
+    for line in text.split("\n"):
+        t = _time_line(line)
+        if t is None:
+            if body is None:
+                body = []
+            body.append(line)
+            continue
+        # what stands right above a time line is the cue's number, not the previous cue's text
+        n, body = None, body or []
+        gap = bool(body) and not body[-1].strip()
+        while body and not body[-1].strip():
+            body.pop()
+        last = body[-1].strip() if body else ""
+        if last.isdecimal() and len(last) < 10:
+            alone = len(body) == 1 or not body[-2].strip()
+            if int(last) == (number or 0) + 1 or (not gap and (alone or number is not None)):
+                n = int(last)
+                body.pop()
+        close()
+        unread += t is False
+        at, number, body = t, n, []
+    close()
     cues.sort(key=lambda c: c.start)
-    return cues
+    return cues, unread
 
 
 def ts_srt(t, sep=","):
@@ -260,7 +313,7 @@ def ts_srt(t, sep=","):
     return f"{h:02d}:{m:02d}:{s:02d}{sep}{ms:03d}"
 
 
-_ASS_BLOCK = re.compile(r"\{\\(?!an[1-9]\})[^}]*\}")
+_ASS_BLOCK = re.compile(r"\{\\(?!an[1-9]\})[^{}]*\}")
 
 
 def clean_text(text):
@@ -287,25 +340,35 @@ def dump_srt(cues):
 def _parse_vtt(text):
     blocks = re.split(r"\n\s*\n", text.strip())
     header = [blocks[0]] if blocks and blocks[0].lstrip().startswith("WEBVTT") else []
-    cues = []
+    cues, unread = [], 0
     for block in blocks[len(header):]:
         lines = block.split("\n")
         if lines[0].startswith(("NOTE", "STYLE", "REGION")):
             header.append(block)
             continue
-        for i, line in enumerate(lines[:2]):
-            m = _ARROW.match(line)
-            if m:
-                try:
-                    s, e = _t_srt(m.group(1)), _t_srt(m.group(2))
-                except ValueError:
-                    break
-                body = "\n".join(lines[i + 1:]).strip()
-                if body:
-                    cues.append(Cue(s, e, body, {"id": "\n".join(lines[:i]), "settings": m.group(3).strip()}))
-                break
+        cue, before = None, []
+        for line in lines:
+            t = _time_line(line)
+            if t is None:
+                before.append(line)
+                continue
+            _vtt_text(cues, cue, before if cue else [])
+            unread += t is False
+            cue = Cue(t[0], t[1], "", {"id": "" if cue else "\n".join(before), "settings": t[2]}) if t else Cue(0, 0, "")
+            before = []
+        if cue is None and cues:      # a blank line inside a cue: the rest of its text
+            cues[-1].text += "\n" + block.strip()
+        else:
+            _vtt_text(cues, cue, before)
+    cues = [c for c in cues if c.extra]      # those with an unreadable time are only counted
     cues.sort(key=lambda c: c.start)
-    return Subtitle("vtt", cues, header=header or ["WEBVTT"])
+    return Subtitle("vtt", cues, header=header or ["WEBVTT"], unread=unread)
+
+
+def _vtt_text(cues, cue, lines):
+    if cue and "\n".join(lines).strip():
+        cue.text = "\n".join(lines).strip()
+        cues.append(cue)
 
 
 def _dump_vtt(sub):
@@ -320,9 +383,14 @@ def _dump_vtt(sub):
 
 # ------------------------------------------------------------------ ASS / SSA
 
+_ASS_TIME = re.compile(r"\s*(\d{1,3}):(\d{1,2}):(\d{1,2}(?:[.:,]\d{1,3})?)\s*")
+
+
 def _t_ass(s):
-    h, m, rest = s.strip().split(":")
-    return int(h) * 3600 + int(m) * 60 + float(rest)
+    m = _ASS_TIME.fullmatch(s[:40])
+    if not m:
+        raise ValueError(s[:40])
+    return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(re.sub("[:,]", ".", m.group(3)))
 
 
 def ts_ass(t):
@@ -337,7 +405,7 @@ def _parse_ass(text):
     lines = text.split("\n")
     fmt = ["Layer", "Start", "End", "Style", "Name", "MarginL", "MarginR", "MarginV", "Effect", "Text"]
     in_events = False
-    cues = []
+    cues, unread = [], 0
     for i, line in enumerate(lines):
         st = line.strip()
         if st.startswith("["):
@@ -351,14 +419,17 @@ def _parse_ass(text):
         if st.startswith("Dialogue:"):
             parts = st.split(":", 1)[1].lstrip().split(",", len(fmt) - 1)
             if len(parts) < len(fmt):
+                unread += 1
                 continue
             rec = dict(zip(fmt, parts))
             try:
                 s, e = _t_ass(rec["Start"]), _t_ass(rec["End"])
             except (ValueError, KeyError):
+                unread += 1
                 continue
             cues.append(Cue(s, e, rec.get("Text", ""), {"line": i, "style": rec.get("Style", ""), "fields": parts}))
-    return Subtitle("ass", cues, ass_format=fmt, ass_lines=lines, ass_cue_lines={c.extra["line"] for c in cues})
+    return Subtitle("ass", cues, ass_format=fmt, ass_lines=lines, ass_cue_lines={c.extra["line"] for c in cues},
+                    unread=unread)
 
 
 def _dump_ass(sub):
@@ -376,3 +447,29 @@ def _dump_ass(sub):
             line = "Dialogue: " + ",".join(parts)
         keep.append(line)
     return "\n".join(keep)
+
+
+# ------------------------------------------------------------------ did a rewrite keep everything?
+
+def words(text, fmt="srt"):
+    """How often each word is in a file. Reads the lines on its own, without the parsers, so it can judge them."""
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    if fmt == "ass" or "[Events]" in text[:20000]:
+        lines = [re.sub(r"\d{1,3}:\d\d?:\d\d?[.:,]\d{1,3}", " ", line).replace("Dialogue:", " ") for line in lines]
+    else:
+        first = next((i for i, line in enumerate(lines) if "-->" in line), 0)
+        if not (fmt == "vtt" or text.lstrip("\ufeff \n").startswith("WEBVTT")):
+            lines = lines[first:]      # players skip what stands above the first cue
+        kept, timed = [], False
+        for line in reversed(lines):      # a number above a time line belongs to the format
+            if "-->" in line and _time_line(line):
+                timed = True
+            elif line.strip():
+                if not (timed and line.strip().isdecimal()):
+                    kept.append(line)
+                timed = False
+        lines = kept
+    out = collections.Counter()
+    for line in lines:
+        out.update(TAG.sub(" ", re.sub(r"\\[hNn]", " ", line)).split())
+    return out

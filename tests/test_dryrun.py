@@ -77,7 +77,7 @@ movie(4, v[3])
 
 # originals kept by earlier (live) work, past their keeping time
 settings.set("dry_run", False)
-old = writer.save("radarr", 5, 5, "retime", T.write(f"{MEDIA}/f5/F.pl.srt", cues), "new text\n")
+old = writer.save("radarr", 5, 5, "generate", T.write(f"{MEDIA}/f5/F.pl.srt", cues), "new text\n")
 db.x("UPDATE changes SET ts=? WHERE id=?", (time.time() - 90 * 86400, old))
 settings.set("dry_run", True)
 before = T.sums()
@@ -103,7 +103,7 @@ for name, call in {
     "Swap.drop": lambda: swap.drop(f"{MEDIA}/f2/F.mkv"),
     "Swap.finish": lambda: swap.finish(f"{MEDIA}/f2/F.pl.srt", "x"),
     "rename": lambda: writer.rename(f"{MEDIA}/f2/F.pl.srt", f"{MEDIA}/f2/X.srt"),
-    "save": lambda: writer.save("radarr", 2, 2, "retime", f"{MEDIA}/f2/F.pl.srt", "x"),
+    "save": lambda: writer.save("radarr", 2, 2, "generate", f"{MEDIA}/f2/F.pl.srt", "x"),
     "remove_sidecar": lambda: writer.remove_sidecar("radarr", 2, 2, f"{MEDIA}/f2/F.pl.srt"),
     "remove_embedded": lambda: writer.remove_embedded("radarr", 2, 2, v[1], 0),
     "clear_backups": lambda: writer.clear_backups(),
