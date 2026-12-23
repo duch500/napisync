@@ -1,5 +1,13 @@
 # Changelog
 
+## Napisync 0.5.1
+
+Baza i ustawienia bez zmian.
+
+- Mała różnica między częściami filmu (do 0,6 s) nie oznacza już „innej wersji filmu”: taki wynik trafia do oceny, bez propozycji naprawy
+- Propozycja naprawy z samego dźwięku jest porównywana ze zgodnym drugim językiem. Gdy ten mówi, że napisy pasują, wynik trafia do oceny
+- „Szczegóły pomiaru” pokazują też, co wyszło z samego dźwięku, gdy zdecydowało porównanie z innym językiem
+
 ## Napisync 0.5.0
 
 Baza i ustawienia bez zmian. Zmienia się wybór miejsc pomiaru, więc ponowne sprawdzenie może dać inny wynik niż dotąd.
