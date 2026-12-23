@@ -507,7 +507,7 @@ with TestClient(app, base_url="http://localhost") as c:
         check(r.status_code == 200 and "Subarr" in r.text, f"page {p} renders")
     r = c.get("/item/sonarr/1")
     check("Sprawdź wszystko" in r.text and "sacts" in r.text and "Sprawdź cały sezon" in r.text, "show and season headers have Check all")
-    check("Szczegóły pomiaru" in r.text and "Przywróć oryginał" in r.text, "item page shows checked spots and restore")
+    check("Szczegóły pomiaru" in r.text and "Wróć do poprzedniej wersji" in r.text, "item page shows checked spots and restore")
     r = c.post("/api/webhook/sonarr", json={"eventType": "Test"})
     check(r.status_code == 401, "webhook needs its token")
     hook = c.post("/api/settings/webhook-token", headers=H, json={}).json()["token"]

@@ -33,7 +33,7 @@
 
   // ---------------------------------------------------------- "are you sure?" in our own window: resolves to true or false
   const BANG = "M12 8v5M12 16.5h.01M12 3a9 9 0 100 18 9 9 0 000-18", BIN = "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5";
-  function ask(text, label, danger) {
+  function ask(text, label, danger, more) {
     return new Promise((done) => {
       const cut = text.search(/\?(\s|$)/) + 1, d = el("dialog", "dlg" + (danger ? " danger" : ""));
       const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), path = document.createElementNS(svg.namespaceURI, "path");
@@ -45,6 +45,7 @@
       d.setAttribute("role", "alertdialog"); d.setAttribute("aria-labelledby", "dlg-h");
       acts.append(no, yes); d.append(mark, h);
       if (rest) { const p = el("p", "", rest); p.id = "dlg-p"; d.setAttribute("aria-describedby", "dlg-p"); d.append(p); }
+      if (more) { d.classList.add("wide"); d.append(more); }
       d.append(acts);
       let sure = false;
       no.addEventListener("click", () => d.close());
@@ -58,6 +59,25 @@
       d.showModal();
       (danger ? no : yes).focus();
     });
+  }
+  // undoing: from which version to which
+  async function askBack(id) {
+    const r = await fetch("/api/changes/" + id + "/back", { credentials: "same-origin" }), b = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(b.error || "Nie udało się (błąd " + r.status + ")");
+    const time = (t) => Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0") + "," + String(Math.floor(t * 100 % 100)).padStart(2, "0");
+    const side = (head, v, i) => {
+      const box = el("div", "ver" + (i ? " then" : "")), all = b.lines.map((x) => x[i]).filter(Boolean);
+      box.append(el("small", "", head), el("b", "", v.title));
+      if (v.note) box.append(el("span", "", v.note));
+      if (v.when) box.append(el("small", "", v.when));
+      if (all.length) { const q = el("div", "quote"); all.forEach((x) => { const p = el("p"); p.append(el("span", "mono", time(x[0])), " " + x[2]); q.append(p); }); box.append(q); }
+      return box;
+    };
+    const vs = el("div", "versus"), arrow = el("span", "arrow", "→");
+    arrow.setAttribute("aria-hidden", "true");
+    vs.append(side("Teraz", b.now, 0), arrow, side("Wróci", b.then, 1));
+    return ask((b.again ? "Przywrócić cofniętą wersję napisów?" : "Wrócić do poprzedniej wersji napisów?") + (b.conflict ? " Ktoś zmienił ten plik poza Napisync." : "") +
+      " Obecna wersja zostaje w kopii, więc możesz to odwrócić.", b.again ? "Przywróć" : "Wróć do niej", false, vs);
   }
   const labelOf = (b) => b.dataset.ok || Array.from(b.childNodes).filter((n) => n.nodeType === 3).map((n) => n.data).join(" ").trim();
 
@@ -130,6 +150,9 @@
     if (!b) return;
     e.preventDefault();
     if (b.dataset.confirm && !(await ask(b.dataset.confirm, labelOf(b), "danger" in b.dataset))) return;
+    if (b.dataset.back) {
+      try { if (!(await askBack(b.dataset.back))) return; } catch (err) { toast(err.message, true); return; }
+    }
     let path = b.dataset.post, data = {};
     if (b.dataset.bulk) {
       path = b.dataset.bulk;

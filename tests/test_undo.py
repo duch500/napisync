@@ -52,12 +52,22 @@ with TestClient(app, base_url="http://localhost") as c:
     post("/api/files/fix", app="radarr", ids=[1])
     a, fixed = last()["id"], read(paths[1])
     check(state(1)["status"] == "fixed" and fixed != first[1], f"re-timed -> {state(1)['status']}: {state(1)['detail']}")
+    back = lambda n: c.get(f"/api/changes/{n}/back")      # noqa: E731
+    b = back(a).json()
+    check((b["now"]["title"], b["then"]["title"], b["again"]) == ("Napisy z poprawionymi czasami", "Napisy sprzed zmian w Napisync", False),
+          f"before undoing it says from what to what -> {b['now']['title']} -> {b['then']['title']}")
+    check(b["lines"] and b["lines"][0][0][2] == b["lines"][0][1][2] and b["lines"][0][0][0] != b["lines"][0][1][0], f"...with lines of both -> {b['lines'][:1]}")
     settings.set("dry_run", True)
     post(f"/api/changes/{a}/restore")
     check(read(paths[1]) == first[1] and status(a) == "restored" and state(1)["status"] == "ignored",
           "undone byte for byte (Windows-1250 too), in dry run as well")
     undo = last()["id"]
-    check(undo != a and last()["kind"] == "undo" and "Przywróć poprawkę" in c.get("/item/radarr/1").text, "that's a change of its own")
+    check(undo != a and last()["kind"] == "undo" and "Przywróć cofniętą wersję" in c.get("/item/radarr/1").text, "that's a change of its own")
+    b = back(undo).json()
+    check((b["now"]["title"], b["then"]["title"], b["again"]) == ("Napisy sprzed zmian w Napisync", "Napisy z poprawionymi czasami", True),
+          "...and the other way round after it")
+    check(back(a).status_code == 404 and TestClient(app, base_url="http://localhost").get(f"/api/changes/{undo}/back").status_code == 401,
+          "nothing for one that's undone already, nor without logging in")
     post(f"/api/changes/{undo}/restore")
     check(read(paths[1]) == fixed and status(undo) == "restored" and status(a) == "active", "undoing the undo brings the correction back")
     check(state(1)["status"] == "in_sync", f"...and it's checked again -> {state(1)['status']}")
@@ -75,9 +85,13 @@ with TestClient(app, base_url="http://localhost") as c:
         f.write(b"od Bazarra\n")
     post(f"/api/changes/{b}/restore")
     check(read(paths[2]) == b"od Bazarra\n" and status(b) == "active", "changed by somebody else: nothing happens without asking")
+    x = back(b).json()
+    check(x["conflict"] and x["now"]["title"] == "Plik zmieniony poza Napisync" and not any(now for now, _ in x["lines"]), "the window says that somebody else changed it")
     check("mimo zmian" in c.get("/item/radarr/2").text and "Cofnij mimo zmian" in c.get("/history").text, "both pages ask")
     post(f"/api/changes/{b}/restore", force=True)
     check(read(paths[2]) == first[2], "you said yes: the original is back")
+    x = back(last()["id"]).json()
+    check((x["now"]["title"], x["then"]["title"]) == ("Napisy sprzed zmian w Napisync", "Napisy zapisane poza Napisync"), f"the other one isn't called the original -> {x['then']}")
     post(f"/api/changes/{last()['id']}/restore")
     check(read(paths[2]) == b"od Bazarra\n", "and the version that was there can be brought back too")
 

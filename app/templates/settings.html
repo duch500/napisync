@@ -7,7 +7,7 @@
 {% macro area(key, name, help='', ph='') %}<div class="f">{{ lab(key, name, help) }}<textarea id="s-{{ key }}" name="{{ key }}" placeholder="{{ ph }}" {{ 'disabled' if s[key ~ '_from_env'] }}>{{ s[key] }}</textarea></div>{% endmacro %}
 {% macro act(name, help='') %}<div class="f"><div><b>{{ name }}</b>{% if help %}<small>{{ help }}</small>{% endif %}</div><div class="row">{{ caller() }}</div></div>{% endmacro %}
 {% macro copyfield(name, value) %}{% call act(name) %}<div class="row" style="flex-wrap:nowrap;width:100%"><input readonly value="{{ value }}" aria-label="{{ name }}"><button type="button" class="btn" data-copy>Kopiuj</button></div>{% endcall %}{% endmacro %}
-{% set SECS = [('look','Wygląd i animacje'),('pol','Naprawianie'),('lang','Języki i napisy'),('con','Połączenia'),('time','Harmonogram'),('meas','Pomiar i klipy'),('back','Kopie'),('not','Powiadomienia'),('sec','Bezpieczeństwo'),('diag','Diagnostyka')] %}
+{% set SECS = [('look','Wygląd i animacje'),('pol','Naprawianie'),('lang','Języki i napisy'),('con','Połączenia'),('time','Harmonogram'),('meas','Pomiar i klipy'),('back','Kopie'),('not','Powiadomienia'),('sec','Bezpieczeństwo'),('diag','Diagnostyka'),('about','O programie')] %}
 {% block content %}
 <div class="row"><h1>Ustawienia</h1><button class="btn pri push" type="button" id="save-settings">Zapisz</button></div>
 {% if welcome %}<div class="flash info">Połącz Sonarra lub Radarra i kliknij „Zapisz”. Dry run jest włączony: Napisync sprawdza bibliotekę i pokazuje, co by zmienił, ale nic nie zapisuje.</div>{% endif %}
@@ -134,6 +134,11 @@
 
 <div class="card" data-sec="diag"><h2>Diagnostyka</h2><p class="mut">Sprawdza ffmpeg, Whispera, kartę graficzną i dostęp do biblioteki. Może obudzić dyski NAS-a.</p>
   <button type="button" class="btn" id="run-diag">Sprawdź działanie</button><div id="diag"></div></div>
+<div class="card" data-sec="about"><h2>Napisync {{ version }}</h2>
+  <p>Sprawdza, czy napisy zgadzają się z filmem, i pomaga je naprawić.</p>
+  <div class="f"><div><b>Autor</b></div><div><a href="https://github.com/duch500" rel="noopener">duch500</a></div></div>
+  <div class="f"><div><b>Na podstawie</b><small>Napisync jest zmienioną wersją tego programu, rozwijaną od grudnia 2026.</small></div><div><a href="https://github.com/Jetring1992/Subarr" rel="noopener">{{ upstream }}</a>, autor: <a href="https://github.com/Jetring1992" rel="noopener">Jetring1992</a></div></div>
+  <div class="f"><div><b>Licencja</b><small>Możesz używać programu, zmieniać go i przekazywać dalej na tych samych zasadach. Bez żadnej gwarancji.</small></div><div><a href="https://www.gnu.org/licenses/gpl-3.0.html" rel="noopener">GNU GPL-3.0</a></div></div></div>
 <p class="card" id="nothing" hidden>Nie ma takiego ustawienia.</p>
 </div></form>
 {% endblock %}

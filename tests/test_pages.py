@@ -122,6 +122,10 @@ with TestClient(main.app, base_url="http://localhost") as c:
         check(r.status_code == 200, f"{url} opens")
         return r.text
 
+    page = get("/settings")
+    check('data-sec="about"' in page and "Jetring1992" in page and "GPL-3.0" in page and "duch500" in page, "who made it, from what, and the licence")
+    check("Jetring1992" not in get("/movies") and "duch500" in get("/movies"), "...and in the corner only the author")
+
     # -------------------------------------------------------------- only what this film needs
     check('data-key="anime"' not in get("/item/radarr/1"), "no Anime section for an ordinary film")
     for meta, why in (({"genres": ["Animation"]}, "a cartoon"), ({"original_language": "Japanese"}, "a Japanese film")):

@@ -444,6 +444,11 @@ mine = raw(path)
 b.write = lambda what: T.write(path, [(x, y, f"Maszynowo {z}") for x, y, z in PL])
 post("translate", i)
 html = c.get(f"/item/radarr/{i}").text
+tr = c.get(f"/api/changes/{changes(i)[-1]['id']}/back").json()
+check(tr["now"]["title"].startswith("Tłumaczenie automatyczne") and tr["then"]["title"] == "Napisy z Bazarra" and "Moje.Wydanie" in tr["then"]["note"]
+      and tr["lines"][0][0][2].startswith("Maszynowo") and tr["then"]["when"], f"undoing it: from the translation to that release -> {tr['then']}")
+early = c.get(f"/api/changes/{changes(i)[0]['id']}/back")
+check(early.status_code == 409 and "nowszą zmianę" in early.json()["error"], "the earlier one can't go first, and it says so before asking")
 check("Moje.Wydanie" not in html and raw(path) != mine, "a translation isn't from that release any more")
 undo(i)
 html = c.get(f"/item/radarr/{i}").text

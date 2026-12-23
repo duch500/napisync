@@ -18,7 +18,7 @@ from fastapi.templating import Jinja2Templates
 from . import arr, asr, auth, bazarr, clips, db, features, history, languages, logs, notify, peer, plex, polish, redact, report, results, settings, vocab, writer
 from .engine import JOB_NAMES, engine, job_text
 
-__version__ = "0.7.2"
+__version__ = "0.7.3"
 UPSTREAM = "Subarr 0.18.1"
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
@@ -1087,6 +1087,19 @@ async def api_files(request: Request, action: str):
 def new_batch(items):
     """What's done with one click can be undone with one click."""
     return secrets.token_hex(6) if len(items) > 1 else None
+
+
+@app.get("/api/changes/{cid}/back")
+def api_change_back(cid: int):
+    """For the window that asks: what's there now, and what would come back. From the database only."""
+    b = history.back(cid)
+    if not b:
+        return JSONResponse({"error": "Tej zmiany nie da się cofnąć: jest już cofnięta albo jej kopie usunięto."}, 404)
+    if b["blocked"]:
+        return JSONResponse({"error": "Ten plik ma nowszą zmianę: najpierw cofnij ją."}, 409)
+    for v in (b["now"], b["then"]):
+        v["note"], v["when"] = polish.tr(v["note"]), polish.when(v.pop("ts")) if v.get("ts") else ""
+    return b
 
 
 @app.post("/api/changes/{cid}/restore")
