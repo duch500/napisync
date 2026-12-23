@@ -11,7 +11,7 @@ import os
 import numpy as np
 
 from tests import helpers as T
-from tests.helpers import check, known
+from tests.helpers import check
 
 from app import asr, subs, sync
 
@@ -68,11 +68,9 @@ for name, ratio in sync.FPS:
     bad = subtitle(FILM["pol"], 0.0, ratio)
     v = by_lines(bad)
     found = v["kind"] == "drift" and v["fps"] == name and by_lines(sync.apply_fix(bad, v))["kind"] == "in_sync"
-    if name == "25 → 23.976 fps":     # translated lines start up to 0.6 s apart by nature, a pattern may be off by 0.35 s
-        known(found, "B27", f"{name}: found and fixed")
-        check(v["kind"] == "review", f"...until then it waits for a person -> {v['kind']}")
-    else:
-        check(found, f"{name}: found and fixed -> {v['kind']}: {v['detail']}")
+    check(found, f"{name}: found and fixed (B27: translated lines start up to 0.6 s apart by nature) -> {v['kind']}: {v['detail']}")
+odd = by_lines(subtitle(FILM["pol"], 0.0, 1.02))
+check(odd["kind"] != "drift" or not odd["fps"], f"a ratio that is no framerate mix-up isn't called one -> {odd['kind']}: {odd['detail']}")
 
 alien = [subs.Cue(a, b, t) for a, b, t in T.talk(FILM["duration"], 5)]
 check(by_lines(subs.Subtitle("srt", alien))["kind"] in ("review", "mismatch"), "subtitles of another film are never in sync")

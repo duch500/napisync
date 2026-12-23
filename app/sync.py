@@ -349,6 +349,16 @@ class Checker:
             return verdict("in_sync", f"In sync: within {np.abs(os_).max():.2f}s at all {len(good)} spots.", self,
                            offset=float(np.median(os_)))
         a, b = theil_sen(ts, os_)
+        fps = known_fps(b)
+        if fps and len(good) >= AUTO_MIN_SPOTS:
+            # With the exact ratio taken out, what's left has to be as even as a subtitle that is in sync: a translation's
+            # lines start a little earlier here and there by nature, so the limits are those, not `tol`.
+            left = os_ - (fps[1] - 1) * ts
+            off = float(np.median(left))
+            if all(self.accepted(o - off) for o in left):
+                a, b = off, fps[1] - 1
+                return verdict("drift", f"Subtitles drift from {a + b * ts.min():+.2f}s to {a + b * ts.max():+.2f}s "
+                               f"({fps_hint(b, fps)}).", self, offset=a, slope=b, fps=fps[0])
         resid = os_ - (a + b * ts)
         if np.all(np.abs(resid) <= tol):
             span = ts.max() - ts.min()
