@@ -109,6 +109,27 @@ pl, en, f = run(T.shifted(PL, 2.0), EN)
 sync.check = real
 check(pl["status"] == "review" and "sprzeczne" in pl["detail"], f"the audio and the English subtitle disagree -> {kinds(pl)}")
 
+# ------------------------------------------------------------------ B40: English is measured first, so when only Polish was clear, nobody
+# compared the two (The Beekeeper)
+
+
+def lost(clip_fn, sub, lang, audio, *a, **kw):
+    v = real(clip_fn, sub, lang, audio, *a, **kw)
+    return {**v, "kind": "review", "detail": "In sync at most spots (-0.01s), but +0.55s at one of them."} if lang == "eng" else v
+
+
+sync.check = lost
+db.x("DELETE FROM activity")
+pl, en, f = run(PL, EN)
+check(pl["status"] == en["status"] == "in_sync" and json.loads(en["verdict"])["ref"] == "pol", f"Polish is certain, English fits it -> {kinds(pl, en)}")
+check(not db.q("SELECT * FROM activity WHERE kind='review'"), "...so nobody is asked to judge it")
+pl, en, f = run(PL, T.shifted(EN, 2.0))
+check(en["status"] == "out_of_sync" and pl["status"] == "in_sync", f"English 2 s late: found through Polish -> {kinds(pl, en)}")
+pl, en, f = run(PL, translated(OTHER))
+check(en["status"] == "review" and pl["status"] == "in_sync", f"English of another film still waits for you -> {kinds(en)}")
+check(len(db.q("SELECT * FROM activity WHERE kind='review'")) == 1, "...and that is said once")
+sync.check = real
+
 # ------------------------------------------------------------------ Polish audio
 pl, en, f = run(PL, EN, tracks=[LEKTOR], speech=[EN])
 check((pl["status"], en["status"], f["status"]) == ("na", "na", "na") and not run.speech.used, f"dubbing only: neither matters -> {kinds(pl)}")
