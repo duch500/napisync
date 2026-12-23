@@ -346,8 +346,9 @@
   const onTasks = location.pathname.startsWith("/tasks");
   let last = null, step = null;
 
+  const awaiting = () => !!$("[data-awaits]", main);      // a page with nothing on it yet: it wants its answer
   // in the middle of something (choosing, typing, copying text): the next tick catches up
-  const occupied = () => body.classList.contains("selecting") || String(window.getSelection() || "") ||
+  const occupied = () => body.classList.contains("selecting") || (!awaiting() && String(window.getSelection() || "")) ||
     $("input:checked.sel, details.tbmenu[open]") || (document.activeElement && document.activeElement.matches("input,select,textarea"));
 
   async function refresh() {
@@ -391,12 +392,11 @@
       const r = await fetch("/api/status", { credentials: "same-origin" });
       if (r.ok) {
         const st = await r.json();
-        const queued = st.queued ? " (" + st.queued + " w kolejce)" : "";
-        $("#now").textContent = st.busy ? st.current + queued : st.paused ? "Wstrzymane" : st.scheduled ? "Czeka na godziny pracy" + queued : "";
+        $("#now").textContent = st.now;
         progress(st.progress);
         if (st.busy) wait = 1500;
         const key = [st.activity, st.results, st.current, st.queued, st.paused, st.dry_run].join("|");
-        const small = [st.activity, st.results].concat(onTasks ? [st.current, st.queued, st.paused] : []).join("|");
+        const small = [st.activity, st.results].concat(onTasks || awaiting() ? [st.current, st.queued, st.paused] : []).join("|");
         if (last && last.key !== key && !occupied()) {
           if (last.small !== small || !refreshable) await refresh();
           else $$("[data-live=menu],[data-live=tabs]").forEach((m) => {      // only the number of tasks changed

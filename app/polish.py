@@ -33,7 +33,8 @@ DOING = {"full_scan": "Synchronizuję bibliotekę", "list_library": "Pobieram li
          "restore": "Przywracam", "tidy": "Porządkuję napisy", "tidy_now": "Usuwam inne napisy", "cleanup": "Usuwam stare kopie",
          "confirm_removal": "Usuwam brakujące tytuły", "clips": "Przygotowuję klipy", "clips_later": "Przygotowuję klipy",
          "offers": "Pytam Bazarra o listę napisów", "pick": "Pobieram wybrane napisy", "translate": "Tłumaczę w Bazarrze",
-         "late": "Sprawdzam spóźnione napisy z Bazarra", "adjust": "Przesuwam", "set_aside": "Odkładam plik", "cc_item": "Szukam CC", "cc_item_now": "Szukam CC",
+         "late": "Sprawdzam spóźnione napisy z Bazarra", "late_now": "Sprawdzam spóźnione napisy z Bazarra",
+         "adjust": "Przesuwam", "set_aside": "Odkładam plik", "cc_item": "Szukam CC", "cc_item_now": "Szukam CC",
          "cut_cc": "Wycinam CC", "drop_original": "Usuwam oryginał filmu"}
 
 SETTINGS = {
@@ -93,6 +94,10 @@ RULES = [(re.compile(a), b) for a, b in (
      r"Za mało wyraźnych dialogów: udało się zmierzyć \1 z \2 miejsc, a w \3 nie było wyraźnej mowy. Nic nie zmieniono."),
     (r"The (\d+) usable spots are all in one part of the film\. They say nothing about the rest, so nothing was changed\.",
      r"Wszystkie zmierzone miejsca (\1) są w jednej części filmu. O reszcie nic nie wiadomo, więc nic nie zmieniono."),
+    (r"Only (\d+) usable spot\(s\) out of (\d+) tried \((\d+) had no clear dialogue\)\. Not enough to judge\.",
+     r"Za mało wyraźnych dialogów: udało się zmierzyć \1 z \2 miejsc, a w \3 nie było wyraźnej mowy."),
+    (r"The (\d+) usable spots are all in one part of the film\. They say nothing about the rest\.",
+     r"Wszystkie zmierzone miejsca (\1) są w jednej części filmu. O reszcie nic nie wiadomo."),
     (r"This subtitle has too few dialogue lines to check\.", "Za mało kwestii, żeby sprawdzić te napisy."),
     (r"Too few dialogue lines to compare the two subtitles\.", "Za mało kwestii, żeby porównać oba pliki."),
     (r"The two subtitles line up at only (\d+) of (\d+) spots: one of them may be for another film or cut\.",

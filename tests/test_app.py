@@ -370,7 +370,7 @@ with TestClient(app, base_url="http://localhost") as c:
     check(fstat(1)["status"] != "unchecked", "Check button runs outside the schedule")
     engine.enqueue("check", "sonarr", 102)                                       # automatic: waits
     check(engine.waiting_for_schedule(), "automatic check waits for the schedule")
-    check("Czeka na godziny pracy" in c.get("/series").text, "top bar says it's waiting for the schedule")
+    check(f"1 czeka na {(h + 2) % 24}:00" in c.get("/series").text, "top bar says it's waiting for the schedule, and until when")
     c.post("/api/settings", headers=H, json={"check_hours": "", "check_days": [0, 1, 2, 3, 4, 5, 6]})
     check(not engine.waiting_for_schedule(), "clearing the schedule lets it run")
     c.post("/api/items/enable", headers=H, json={"app": "sonarr", "ids": [1]})

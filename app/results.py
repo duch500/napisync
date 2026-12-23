@@ -3,7 +3,9 @@
 Table `results` holds one row per file and language. The same columns in `files` repeat the worst of them, for the library
 view and the counts. With a single language the file's own row is the result, just as in Subarr.
 """
-from . import db, languages
+import time
+
+from . import db, languages, settings
 
 COLS = ("sig", "status", "detail", "verdict", "source", "last_check", "updated_at")
 JUDGED = "Ocenione przez Ciebie: napisy pasują."      # as the detail of a result: you listened and said so
@@ -48,6 +50,25 @@ def put(app, file_id, lang=None, **kw):
              (*kw.values(), app, file_id))
     else:
         repeat(app, file_id)
+
+
+FAILED_DAYS = 3        # how long the reason stays next to the file
+
+
+def order_failed(app, file_id, lang, why=None):
+    """Remember why your last order for this subtitle (a pick, a translation) came to nothing. why None: forget it."""
+    known = {k: v for k, v in (settings.get("_failed_orders") or {}).items() if time.time() - v[0] < FAILED_DAYS * 86400}
+    before = known.pop(f"{app}/{file_id}/{lang}", None)
+    if why:
+        known[f"{app}/{file_id}/{lang}"] = [time.time(), why]
+    if why or before:
+        settings.set("_failed_orders", known)
+
+
+def why_failed(app, file_id, lang):
+    """{"at", "why"} or None"""
+    at, why = (settings.get("_failed_orders") or {}).get(f"{app}/{file_id}/{lang}") or (0, "")
+    return {"at": at, "why": why} if time.time() - at < FAILED_DAYS * 86400 else None
 
 
 def change(app, file_id, lang=None, when=None, **kw):

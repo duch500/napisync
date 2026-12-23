@@ -2,7 +2,7 @@
 import json
 import os
 import secrets
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from . import db
@@ -280,6 +280,16 @@ def checks_allowed(dt):
 def generation_allowed(dt):
     """Automatic full generation may run now (its own hours, on the same days)."""
     return allowed_days(dt) and _in_hours("quiet_hours", dt.hour)
+
+
+def next_open(allowed, dt):
+    """When `allowed` (checks_allowed, generation_allowed) starts to hold, in words: "10:00", "pon. 10:00". "" if never."""
+    at = dt.replace(minute=0, second=0, microsecond=0)
+    for n in range(1, 8 * 24):
+        t = at + timedelta(hours=n)
+        if allowed(t):
+            return (f"{('pon.', 'wt.', 'śr.', 'czw.', 'pt.', 'sob.', 'niedz.')[t.weekday()]} " if n > 24 else "") + f"{t.hour}:00"
+    return ""
 
 
 def in_quiet_hours(hour):

@@ -406,9 +406,27 @@ class Swap:
                 log.warning("change %s stays unfinished: %s", self.cid, e)
 
 
-def settle_late(ch, there):
+def _undo_order(ch, rows):
+    """Nothing came: what Bazarr removed or emptied on the way returns. Returns the rows that are still different."""
+    left = []
+    with undoing():
+        for row in rows:
+            p, bak, was, after = row
+            if (_read(p) or b"").strip():
+                left.append(row)          # somebody's file: it stays, and the change can be undone
+                continue
+            try:
+                _switch(ch["id"], p, _kept(bak, was) if bak else None, after)
+            except CantRestore as e:
+                log.warning("%s can't be put back: %s", p, e)
+                left.append(row)
+    return left
+
+
+def settle_late(ch, there, wanted=None):
     """What an order to Bazarr came to that nobody waited for any longer. there: the files there now that it could have
-    written. A file that came makes a change like any other, which can be undone. Returns the files that came."""
+    written; wanted: those of them it was asked for. A file that came makes a change like any other, which can be undone;
+    without one everything is put back as it was. Returns the files that came."""
     extra = db.jload(ch["extra"], {}) or {}
     extra.pop("order", None)
     rows = [[p, bak, was, sha(_read(p))] for p, bak, was, _ in extra.get("files") or []]
@@ -418,12 +436,21 @@ def settle_late(ch, there):
     if not rows:
         _forget(ch["id"])
         return []
+    empty = wanted is not None and not any(p in wanted and (_read(p) or b"").strip() for p, *_ in rows)
+    if empty:
+        rows = _undo_order(ch, rows)
+        if not rows:
+            _forget(ch["id"])
+            return []
     path = next((p for p, _, _, after in rows if after), rows[0][0])
     row = next(r for r in rows if r[0] == path)
-    old = _kept(row[1], row[2]) if row[1] else None
+    try:
+        old = _kept(row[1], row[2]) if row[1] else None
+    except CantRestore:
+        old = None
     _describe(ch["id"], rows, {**extra, "preview": history.preview(old, _read(path), path, ch["lang"])})
     db.x("UPDATE changes SET status='active', path=? WHERE id=?", (path, ch["id"]))
-    return [p for p, _, _, after in rows if after]
+    return [] if empty else [p for p, _, _, after in rows if after]
 
 
 def waiting_orders():

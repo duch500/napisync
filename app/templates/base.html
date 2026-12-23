@@ -13,7 +13,7 @@
 <header class="top">
   <button type="button" class="ham" id="menu-btn" aria-label="Menu" aria-controls="side" aria-expanded="false">{{ ic('men') }}</button>
   <a class="brand" href="/">{{ ic('logo') }}<b>Napisync</b></a>
-  <a class="now" href="/tasks" id="now" title="Co jest robione i co czeka">{% if busy %}{{ current }}{% if queued %} ({{ queued }} w kolejce){% endif %}{% elif paused %}Wstrzymane{% elif scheduled %}Czeka na godziny pracy ({{ queued }} w kolejce){% endif %}</a>
+  <a class="now" href="/tasks" id="now" title="Co jest robione i co czeka">{{ now }}</a>
   <a class="live st {{ 'bad' if dry_run else 'ok' }}" id="mode" href="/settings#pol" title="{{ 'Nic nie jest zapisywane' if dry_run else 'Napisync może zapisywać poprawki' }}">{{ ic('bad' if dry_run else 'ok') }}{{ 'Dry run' if dry_run else 'Live' }}</a>
 </header>
 <div class="scrim" id="scrim"></div>

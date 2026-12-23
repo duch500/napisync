@@ -34,7 +34,8 @@
 {% macro line(f) %}
 {% set ids = '{"app":"' ~ app_name ~ '","ids":[' ~ f.file_id ~ '],"lang":"' ~ f.lang ~ '"}' %}
 <div class="ln" data-lang="{{ f.lang }}"><span class="lang" title="{{ f.lang|langname }}">{{ f.lang|langshort }}</span>{{ badge(f.status) }}{{ prog(None, file=app_name ~ '-' ~ f.file_id, lang=f.lang, hide=True) }}
-<p>{{ (f.detail or '')|pl }}</p>
+<p>{{ (f.detail or '')|pl }}{% if f.origin %}<br><small>Z Bazarra: {{ f.origin.provider }}{% if f.origin.release %}, {{ f.origin.release }}{% endif %}</small>{% endif %}</p>
+{% if f.failed %}<p class="failed"><b>Ostatnia próba, {{ f.failed.at|ago }}:</b> {{ f.failed.why|pl }}</p>{% endif %}
 {% if f.watch %}{{ watch('/change/' ~ f.change.id, app_name, f.file_id, 'Przed i po', not f.change.seen, f.change.id) }}{% endif %}
 {% if f.status == 'out_of_sync' %}<button class="btn pri" type="button" data-post="/api/files/fix" data-body='{{ ids }}'>Napraw</button>{% endif %}
 {% if f.status == 'review' %}{{ watch('/rate/' ~ app_name ~ '/' ~ f.file_id ~ '/' ~ f.lang, app_name, f.file_id, 'Oceń', True) }}{% endif %}

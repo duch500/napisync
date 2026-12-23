@@ -4,21 +4,23 @@
 {% macro body(n=None) %}{"app":"{{ f.app }}","file_id":{{ f.file_id }},"lang":"{{ lang }}"{% if n is not none %},"at":{{ offers.at|tojson }},"n":{{ n }}{% endif %}}{% endmacro %}
 {% block content %}
 <p><a href="/item/{{ f.app }}/{{ f.item_id }}">{{ f.title }}</a></p>
-<h1>Inne napisy</h1>
-<p class="mut">{{ name }}, napisy {{ lang|langshort }}.</p>
-<div class="card ln"><div class="row">{{ badge(r.status) }}{{ prog(None, file=f.app ~ '-' ~ f.file_id, hide=True) }}<span>{{ (r.detail or '')|pl }}</span></div></div>
+<h1>Inne napisy: {{ lang|langadj }}</h1>
+<p class="mut">{{ name }}</p>
+{% if langs|length > 1 %}<div class="row" role="navigation" aria-label="Język">{% for l in langs %}<a class="chip{{ ' on' if l == lang }}" href="/offers/{{ f.app }}/{{ f.file_id }}/{{ l }}"{% if l == lang %} aria-current="page"{% endif %}>{{ l|langadj|capitalize }}</a>{% endfor %}</div>{% endif %}
+<div class="card"><div class="ln"><span class="lang" title="{{ lang|langname }}">{{ lang|langshort }}</span>{{ badge(r.status) }}{{ prog(None, file=f.app ~ '-' ~ f.file_id, hide=True) }}<p>{{ (r.detail or '')|pl }}</p>
+{% if failed %}<p class="failed"><b>Ostatnia próba, {{ failed.at|ago }}:</b> {{ failed.why|pl }}</p>{% endif %}</div></div>
 {% if not bazarr_on %}<div class="flash">Najpierw połącz Bazarra w <a href="/settings#con">Ustawieniach</a>.</div>
 {% else %}
 {% if dry_run %}<div class="flash info">Dry run jest włączony. Listę możesz obejrzeć, ale żeby wybrać napisy, najpierw go wyłącz.</div>{% endif %}
-<div class="card"><h2>Lista z Bazarra</h2>
-  {% if asking %}<p role="status">Bazarr pyta serwisy z napisami. To może potrwać kilka minut, lista pojawi się tu sama.</p>
+<div class="card"><h2>Lista z Bazarra: napisy {{ lang|langadj }}</h2>
+  {% if asking %}<p role="status" data-awaits>Bazarr pyta serwisy z napisami. To może potrwać kilka minut, lista pojawi się tu sama.</p>
   {% elif not offers %}<p>Bazarr zapyta wszystkie swoje serwisy z napisami. Nic się przy tym nie zmienia, ale może to obudzić dyski NAS-a.</p>
   <button class="btn pri" type="button" data-post="/api/bazarr/offers" data-body='{{ body() }}'>Pobierz listę</button>
   {% else %}
   {% if offers.error %}<p>{{ offers.error|pl }}</p>
   {% elif not offers.rows %}<p>Bazarr nie znalazł napisów w tym języku.</p>
   {% else %}<p class="mut">Po wybraniu Napisync zmierzy nowe napisy. Obecne trafią do kopii i można je przywrócić. Jeśli pomiar nie da odpowiedzi, plik trafi do oceny.</p>
-  {% for o in offers.rows %}<article class="ep"><div><b>{{ (o.release_info or [])|first or 'Bez nazwy wydania' }}</b>
+  {% for o in offers.rows %}<article class="ep"><div><span class="lang" title="{{ lang|langname }}">{{ lang|langshort }}</span> <b>{{ (o.release_info or [])|first or 'Bez nazwy wydania' }}</b>
     <p class="mut">{{ o.provider }}, ocena {{ o.score }}%{% if o.hearing_impaired == 'True' %}, dla niesłyszących{% endif %}{% if o.uploader %}, dodał(a): {{ o.uploader }}{% endif %}</p></div>
     <div class="acts"><button class="btn" type="button" data-post="/api/bazarr/pick" data-body='{{ body(loop.index0) }}' data-confirm="Pobrać te napisy i użyć ich zamiast obecnych? Poprzednie trafią do kopii." {{ 'disabled' if dry_run }} aria-label="Wybierz napisy {{ loop.index }}: {{ (o.release_info or [])|first or o.provider }}">Wybierz</button></div></article>{% endfor %}{% endif %}
   <p><button class="btn" type="button" data-post="/api/bazarr/offers" data-body='{{ body() }}'>Pobierz listę jeszcze raz</button> <small>Stan: {{ offers.at|ago }}</small></p>

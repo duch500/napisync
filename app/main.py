@@ -18,7 +18,7 @@ from fastapi.templating import Jinja2Templates
 from . import arr, asr, auth, bazarr, clips, db, features, history, languages, logs, notify, peer, plex, polish, redact, report, results, settings, vocab, writer
 from .engine import JOB_NAMES, engine, job_text
 
-__version__ = "0.7.0"
+__version__ = "0.7.1"
 UPSTREAM = "Subarr 0.18.1"
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
@@ -34,6 +34,7 @@ async def lifespan(_app):
     redact.install()   # again: the server may have set up its log outputs after this module was loaded
     db.conn()
     settings.ensure_bootstrap()
+    redact.clean_database()
     if os.environ.get("SUBARR_NO_WORKER") != "1":
         engine.start()
     yield
@@ -68,6 +69,7 @@ templates.env.filters["clocktime"] = lambda t: datetime.fromtimestamp(t).strftim
 templates.env.filters["langpl"] = polish.lang
 templates.env.filters["zipself"] = lambda xs: [(x, x) for x in xs]
 templates.env.filters["langname"] = languages.polish
+templates.env.filters["langadj"] = lambda c: re.sub(r"(ski|cki)$", r"\1e", languages.polish(c))      # napisy polskie
 templates.env.filters["basename"] = lambda p: os.path.basename(p or "")
 templates.env.filters["mmss"] = lambda t: f"{int(t // 60)}:{int(t % 60):02d}" if t is not None else ""
 templates.env.globals["STATUS"] = STATUS
@@ -187,6 +189,22 @@ def job_label(job):
     return polish.DOING.get(job[0], first) + text[len(first):] if first and text.startswith(first) else text
 
 
+def now_text():
+    """The line at the top of every page: what's being done, what comes next, and what waits for the working hours."""
+    ready, checks, heavy = engine.queue_split()
+    t, rest = settings.local_now(), [f"{ready} w kolejce"] if ready else []
+    if not engine.paused:
+        for n, allowed in ((checks, settings.checks_allowed), (heavy, settings.generation_allowed)):
+            if n:
+                when = settings.next_open(allowed, t)
+                rest.append(polish.plural(n, "czeka", "czekają", "czeka") + (f" na {when}" if when else " na godziny pracy"))
+    if engine.current:
+        return job_label(engine.current) + (f" ({', '.join(rest)})" if rest else "")
+    if engine.paused:
+        return "Wstrzymane" + (f" ({checks + heavy} w kolejce)" if checks + heavy else "")
+    return "" if ready else ", ".join(rest)
+
+
 def look(request):
     """How this browser wants the pages to look: the theme, the animations and the folded menu are its own choice."""
     theme = request.cookies.get("napisync_theme")
@@ -210,7 +228,7 @@ def render(request, name, **ctx):
         "current": job_label(engine.current),
         "queued": engine.queue_size(),
         "paused": engine.paused,
-        "scheduled": engine.waiting_for_schedule(),
+        "now": now_text(),
         "planned": (db.q1("SELECT COUNT(*) n FROM planned") or {}).get("n", 0),
         "unseen": len(history.unseen()),
         "missing": {a: m for a in ("sonarr", "radarr") if (m := settings.get(f"_missing_{a}"))},
@@ -464,6 +482,7 @@ def item_page(request: Request, app_name: str, item_id: int):
                                               "ORDER BY id", (app_name, item_id))}
     by_lang = {(c["file_id"], c["lang"] or (db.jload(c["extra"], {}) or {}).get("lang")): c for c in db.q(
         "SELECT * FROM changes WHERE app=? AND item_id=? AND status='active' AND kind!='strip_cc' ORDER BY id", (app_name, item_id))}
+    origins = {k: o for k, c in by_lang.items() if (o := (db.jload(c["extra"], {}) or {}).get("origin"))}
     cuts = {c["file_id"]: {**c, **(db.jload(c["extra"], {}) or {})} for c in db.q(
         "SELECT * FROM changes WHERE app=? AND item_id=? AND status='active' AND kind='strip_cc' ORDER BY id", (app_name, item_id))}
     dubs = peer.files(app_name, item_id) if peer.configured() else {}
@@ -500,6 +519,8 @@ def item_page(request: Request, app_name: str, item_id: int):
             r["lang"] = r.get("lang") or languages.wanted()[0]
         for r in f["results"]:
             r["others"] = others.get(r["lang"], [])
+            r["failed"] = results.why_failed(app_name, f["file_id"], r["lang"])
+            r["origin"] = origins.get((f["file_id"], r["lang"]))
             r["good"] = r["status"] in (*GOODS, "na", "ignored") and not r["others"] and not (r["v"].get("content"))
             r["translate"] = r["lang"] != "eng" and any(x["lang"] == "eng" and x["status"] in ("in_sync", "fixed", "replaced") for x in f["results"])
             r["watch"] = bool(r["change"] and r["change"]["kind"] in history.TIMES)
@@ -607,7 +628,7 @@ def offers_page(request: Request, app_name: str, file_id: int, lang: str):
     if not f:
         return RedirectResponse("/", 303)
     return render(request, "offers.html", f=f, r=results.rows(app_name, file_id)[lang], lang=lang, offers=engine.offers.get(at),
-                  asking=engine.offers_wanted(*at))
+                  asking=at not in engine.offers and engine.offers_wanted(*at), failed=results.why_failed(*at))
 
 
 @app.get("/change/{cid}", response_class=HTMLResponse)
@@ -734,10 +755,17 @@ def progress():
     p = engine.progress
     if not p:
         return None
+    s = int(time.time() - p["since"])
+    spent = f", {s // 60} min {s % 60} s" if s >= 60 else f", {s} s"
+    share = f", {min(100, round(100 * p['n'] / p['of']))}%" if p["of"] else ""
     if p["what"] == "clips":
         text = f"Przygotowuję klipy, {p['n']} z {p['of']}" if p["of"] else "Przygotowuję klipy"
     elif p["what"] == "bazarr":
-        text = "Czekam na Bazarra"
+        text = "Czekam na Bazarra" + share + spent
+    elif p["what"] == "translate":
+        text = "Bazarr tłumaczy" + share + spent
+    elif p["what"] == "offers":
+        text = "Bazarr pyta serwisy z napisami" + spent
     elif p["what"] == "cc":
         text = "Szukam CC w obrazie"
     elif p["what"] == "cut":
@@ -753,7 +781,7 @@ def api_status():
     seen = db.q1("SELECT MAX((SELECT COALESCE(MAX(updated_at),0) FROM files), "
                  "(SELECT COALESCE(MAX(updated_at),0) FROM results)) m")
     return {"version": __version__, "busy": engine.current is not None, "current": job_label(engine.current),
-            "queued": engine.queue_size(), "paused": engine.paused, "scheduled": engine.waiting_for_schedule(),
+            "queued": engine.queue_size(), "paused": engine.paused, "now": now_text(),
             "progress": progress(), "activity": (last or {}).get("m") or 0, "results": seen["m"], "counts": counts(), "dry_run": settings.get("dry_run")}
 
 
@@ -965,6 +993,8 @@ async def api_bazarr(request: Request, action: str):
     if not bazarr.Bazarr().configured:
         return JSONResponse({"error": "Najpierw połącz Bazarra w Ustawieniach."}, 400)
     if action == "offers":
+        if engine.offers_wanted(*at) and at not in engine.offers:
+            return {"ok": True}       # it's being asked already
         engine.offers.pop(at, None)
         engine.enqueue("offers", *at)
         return {"ok": True}

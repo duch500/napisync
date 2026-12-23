@@ -220,6 +220,7 @@ check("Pobierz listę" in page(i), "the page offers to ask Bazarr")
 settings.set("dry_run", True)
 check(post("offers", i).status_code == 200 and not b.changes(), "the list can be had in dry run: Bazarr is only read")
 html = page(i)
+check(page(i, "pol").count('title="polski"') > 1, "every row says its language")
 check("Dobre.Wydanie" in html and "Niemieckie" not in html, "only this language is on it")
 check("<script>alert" not in html, "names from the internet are escaped")
 at = engine.offers["radarr", i, "pol"]["at"]
@@ -228,6 +229,7 @@ settings.set("dry_run", False)
 check(post("pick", i, at=at - 1, n=1).status_code == 400 and post("pick", i, at=at, n=7).status_code == 400
       and post("pick", i, at=at, n="1").status_code == 400, "an old list or a made-up number is refused")
 check(post("pick", i, at=at, n=1).status_code == 200 and pol(i)["status"] == "replaced", f"the chosen one is used -> {say(i)}")
+check("Z Bazarra: napisy24, Dobre.Wydanie" in c.get(f"/item/radarr/{i}").text, "the film's page says where they are from")
 check([x for m, p, x in b.calls if (m, p) == ("POST", "providers/movies")][0]["subtitle"] == "good", "it's the one that was clicked")
 undo(i)
 check(raw(path) == was, "undone")
@@ -236,6 +238,7 @@ b.write = lambda what: T.write(path, [(x, y, f"Wybrane {z}") for x, y, z in BAD]
 post("offers", i)
 post("pick", i, at=engine.offers["radarr", i, "pol"]["at"], n=0)
 check(pol(i)["status"] == "review" and "Wybrane" in raw(path).decode(), f"your choice stays when it isn't in sync, for you to judge -> {say(i)}")
+check("nic nie zmieniono" not in c.get(f"/item/radarr/{i}").text.lower(), "...and nothing claims that nothing was changed")
 undo(i)
 check(raw(path) == was, "...and can be undone")
 settings.set("bazarr_daily_limit", 1)
@@ -324,6 +327,132 @@ b.write = broken
 post("translate", i)
 check(raw(path) == was and not changes(i, "pending") and db.q1("SELECT 1 FROM activity WHERE file_id=? AND message LIKE '%Unable to save%'", (i,)),
       "a translation that failed leaves everything as it was, with the reason in Activity")
+
+# ------------------------------------------------------------------ B46: a translator that puts its API key in the message
+KEYS = ("AIzaSyMadeUp-0123456789abcdefghijklmnop", "AQ.Ab8MadeUp_0123456789-abcdefghijklmnopqrstuvwxyz")
+
+
+def everything():
+    """All the text in the database."""
+    return " ".join(str(v) for t in ("activity", "results", "files", "changes") for r in db.q(f"SELECT * FROM {t}") for v in r.values())
+
+
+def translatable(**kw):
+    i, path, b = film(en=EN, **kw)
+    engine.enqueue("check_now", "radarr", i)
+    T.drain()
+    b.subtitles = [{"code2": "en", "path": path.replace(".pl.", ".en."), "id": 5, "embedded_track_id": None, "forced": False, "hi": False}]
+    return i, path, b
+
+
+for key in KEYS:
+    i, path, b = translatable()
+    was, b.write = raw(path), b.gemini_fails(path, key)
+    post("translate", i)
+    check(raw(path) == was, "Gemini failed and removed the file: it's back, byte for byte")
+    seen = everything() + c.get("/activity").text + c.get(f"/item/radarr/{i}").text + page(i)
+    check(key[:14] not in seen and "googleapis" not in seen, f"no trace of the key {key[:4]}..., nor of the address")
+    check("przeciążony (503)" in c.get(f"/item/radarr/{i}").text and "przeciążony (503)" in page(i), "the reason is next to the file, on both pages")
+engine.enqueue("check_now", "radarr", i)
+T.drain()
+check("przeciążony" in page(i), "a measurement leaves it there")
+b.write = lambda what: T.write(path, PL)
+post("translate", i)
+check(pol(i)["status"] == "replaced" and 'class="failed"' not in c.get(f"/item/radarr/{i}").text + page(i), f"a translation that works puts it away -> {say(i)}")
+i, path, b = translatable()
+b.write = b.gemini_fails(path, KEYS[0], 429, "Too Many Requests")
+post("translate", i)
+check("Limit zapytań" in page(i), "the limit has its own words")
+i, path, b = translatable()
+b.write = lambda what: "Gemini API key is missing"
+post("translate", i)
+check("Gemini API key is missing" in page(i), "Bazarr calls it done but brings nothing: what it said last is shown")
+
+# ------------------------------------------------------------------ B48: the same failure, when nobody waits any longer
+i, path, b = translatable()
+was, b.delay, engine.WAIT_TRANSLATION = raw(path), 1.0, .7
+b.write = b.gemini_fails(path, KEYS[0])
+post("translate", i)
+left = changes(i, "pending")
+b.idle()
+check(len(left) == 1 and not os.path.exists(path), "late: Bazarr has removed the file meanwhile")
+engine.enqueue("late", left[0]["id"])
+T.drain()
+check(os.path.exists(path) and raw(path) == was and not changes(i) and not changes(i, "pending"), f"the old subtitle is back on its own -> {say(i)}")
+check("przeciążony (503)" in page(i), "...and the page says why")
+
+# ------------------------------------------------------------------ B47: the scheduler looks for late files
+i, path, b = translatable()
+b.delay, engine.WAIT_TRANSLATION = 2, 30
+seen, real = [], bazarr.Bazarr.wait
+
+
+def watched(self, order, *a, **k):
+    engine.see_to_orders()          # the scheduler's minute comes round while the order is waited for
+    seen.append(engine.queue_size())
+    return real(self, order, *a, **k)
+
+
+bazarr.Bazarr.wait = watched
+post("translate", i)
+bazarr.Bazarr.wait = real
+check(seen == [0], f"an order that's being waited for isn't a late one -> {seen} in the queue")
+T.drain()
+i, path, b = translatable()
+b.delay, engine.WAIT_TRANSLATION = 3, 1.8
+post("translate", i)
+check(len(changes(i, "pending")) == 1 and any(j["status"] == "running" for j in b.jobs), "Bazarr is still at it")
+engine.see_to_orders()
+check(engine.queue_size() == 0, f"nothing to do before Bazarr is done -> {engine.queue_size()} in the queue")
+b.idle()
+settings.set("check_hours", f"{(settings.local_now().hour + 2) % 24}-{(settings.local_now().hour + 3) % 24}")
+engine.see_to_orders()
+job = engine.take()
+check(job is not None and job[1] == changes(i, "pending")[0]["id"], f"you asked for it, so it doesn't wait for the working hours -> {job}")
+if job:
+    engine.run_job(job)
+T.drain()
+settings.set("check_hours", "")
+check(len(changes(i)) == 1, "...and the file is accounted for")
+engine.WAIT_TRANSLATION = 30
+
+# ------------------------------------------------------------------ what the line at the top says
+now = settings.local_now()
+settings.set("check_hours", f"{(now.hour + 2) % 24}-{(now.hour + 3) % 24}")
+for k in range(4):
+    engine.enqueue("check", "radarr", k + 1)
+top = c.get("/api/status").json()["now"]
+check(top == f"4 czekają na {(now.hour + 2) % 24}:00", f"what waits for the hours, and for which -> {top}")
+engine.current, engine.current_since = ("translate", "radarr", i, "pol"), time.time()
+engine.at("radarr", {"file_id": i, "item_id": i}, "translate", 40, 80, "pol")
+engine.progress["since"] -= 75
+engine.enqueue("check_now", "radarr", i)
+st = c.get("/api/status").json()
+check("(1 w kolejce, 4 czekają na" in st["now"], f"what comes next, apart from that -> {st['now']}")
+check(st["progress"]["text"] == "Bazarr tłumaczy, 50%, 1 min 15 s", f"how far, and for how long -> {st['progress']['text']}")
+engine.current = engine.progress = None
+settings.set("check_hours", "")
+T.drain()
+
+# ------------------------------------------------------------------ B49: the list shows as soon as it's there
+i, path, b = film(en=EN)
+b.offers = [offer("good", release="Od.Razu")]
+seen, put = [], db.x
+
+
+def looks(sql, *a):
+    out = put(sql, *a)
+    if sql.startswith("UPDATE files SET updated_at") and not seen:       # this is what makes the browser look again
+        seen.append(page(i))
+    return out
+
+
+T.engine_mod.db.x = looks
+post("offers", i)
+T.engine_mod.db.x = put
+check(bool(seen) and "Od.Razu" in seen[0], "the page that looks at that very moment gets the list")
+check("Inne napisy: polskie" in page(i) and "Inne napisy: angielskie" in page(i, "eng"), "it says which language it's about")
+
 check(post("translate", i, lang="eng").status_code == 400, "English isn't translated into English")
 check(not db.q("SELECT 1 FROM changes WHERE status='pending'"), "nothing is left half done")
 check("translate" in history.TIMES, "translations are among the changes worth watching")

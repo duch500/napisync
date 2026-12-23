@@ -51,10 +51,22 @@ class FakeBazarr:
             job["status"] = "running"
         time.sleep(self.delay / 2)
         try:
-            self.write(what)
-            job["status"] = "completed"
+            message = self.write(what)
+            job.update(status="completed", **({"progress_message": message} if isinstance(message, str) else {}))
         except Exception as e:  # noqa: BLE001
             job.update(status="failed", progress_message=str(e))
+
+    @staticmethod
+    def gemini_fails(path, key, code=503, says="Service Unavailable"):
+        """A write() like Bazarr's Gemini translator on a bad day: it empties the file first, removes it when nothing came,
+        and its message has the whole address in it, key and all."""
+        def write(_what):
+            open(path, "w").close()
+            time.sleep(.05)
+            os.remove(path)
+            raise RuntimeError(f"Gemini translation failed: {code} Server Error: {says} for url: https://generativelanguage.googleapis.com"
+                               f"/v1beta/models/gemini-flash:generateContent?key={key}")
+        return write
 
     def idle(self):
         while any(j["status"] in ("pending", "running") for j in self.jobs):
