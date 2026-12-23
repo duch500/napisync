@@ -18,11 +18,11 @@ TOL = 0.35
 def run():
     tmp = tempfile.mkdtemp()
     t = time.time()
-    script, music = fixtures.build(tmp, minutes=25)
+    (script, music), (other_script, _) = fixtures.build_all(dict(dest_dir=tmp, minutes=25),
+                                                            dict(dest_dir=tempfile.mkdtemp(), minutes=25, seed=99))
     video = os.path.join(tmp, "episode.mkv")
     print(f"built test episode: {len(script)} lines, {time.time() - t:.0f}s")
     duration = media.probe(video)["duration"]
-    other_script, _ = fixtures.build(tempfile.mkdtemp(), minutes=25, seed=99)
 
     truth = [(s, e + 0.3, txt) for s, e, txt in script] + music
 
