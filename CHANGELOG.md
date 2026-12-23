@@ -1,5 +1,11 @@
 # Changelog
 
+## Napisync 0.5.2
+
+Baza i ustawienia bez zmian.
+
+- Mały rozjazd (do 0,6 s w całym filmie), którego nie tłumaczy zła liczba klatek, trafia do oceny, bez propozycji naprawy
+
 ## Napisync 0.5.1
 
 Baza i ustawienia bez zmian.
