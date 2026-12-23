@@ -177,3 +177,5 @@ html:has(.dlg[open]){overflow:hidden}
 .steps{display:flex;flex-wrap:wrap;gap:8px;list-style:none;padding:0;margin:14px 0 0;counter-reset:s}.steps a{display:flex;align-items:center;gap:8px;padding:9px 14px;min-height:44px;border-radius:9px;color:var(--mut);text-decoration:none}.steps a:before{counter-increment:s;content:counter(s);font-weight:650}.steps [aria-current] a{background:var(--soft);color:var(--acc);font-weight:600}
 #welcome{max-width:760px}#welcome .result{margin:0 0 10px;min-height:0}#welcome .result:empty{display:none}#welcome .msg{background:var(--errb);color:var(--err);border-radius:9px;padding:10px 12px}#folders p{overflow-wrap:anywhere}
 @media(max-width:760px){.steps li:not([aria-current]) a{font-size:0;gap:0}.steps li:not([aria-current]) a:before{font-size:15px}}
+@media(min-width:761px) and (max-height:900px){.menu a{min-height:33px}.menu{gap:1px}}
+@media(max-width:760px){.ln:has(>.btn)>.btn,.ln:has(>.btn)>.more{order:3}.ln:has(>.btn)>.btn{flex:1}.tabs{gap:2px}.tabs a,.tabs button{font-size:11.5px;text-align:center}}
