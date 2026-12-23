@@ -79,7 +79,7 @@ class FakeBazarr:
             raise bazarr.httpx.ConnectError("down")
         what = (method, path)
         if what == ("GET", "system/jobs"):
-            return Answer({"data": [] if self.forgets else [dict(j) for j in self.jobs if j["status"] != "deleted"]})
+            return Answer({"data": [dict(j) for j in self.jobs if j["status"] != "deleted" and not (self.forgets and j["status"] == "completed")]})
         if what == ("DELETE", "system/jobs"):
             job = next(j for j in self.jobs if j["job_id"] == int((params or data)["id"]))
             with self.lock:
