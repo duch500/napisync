@@ -1,0 +1,78 @@
+name: Subtitle language report
+description: How a subtitle language other than Polish or English works, good or bad
+title: "Language: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Languages other than Polish and English have only been tested on made-up texts. A report that everything works is as useful as one about a problem. You can write in English or Polish.
+
+        **This page is public.** Remove private data and don't upload copyrighted video or whole subtitle files. A few lines are enough.
+  - type: input
+    id: version
+    attributes:
+      label: Napisync version
+      description: At the bottom of the side menu.
+      placeholder: 0.9.0
+    validations:
+      required: true
+  - type: input
+    id: language
+    attributes:
+      label: Subtitle language
+      placeholder: Czech
+    validations:
+      required: true
+  - type: input
+    id: audio
+    attributes:
+      label: Audio language
+      description: The same language and a different one are measured in different ways.
+      placeholder: English
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: How it went
+      options:
+        - The results are right
+        - Subtitles that fit are shown as out of sync
+        - Subtitles that are off are shown as in sync
+        - Most files go to “Needs review”
+        - The encoding isn't recognised, or letters are wrong
+        - The language of the file isn't recognised
+        - Notes about the text are wrong
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: count
+    attributes:
+      label: How many files you checked
+      placeholder: "12 files, 10 of them right"
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: What Napisync says and what is true. You can copy “Measurement details” from the page of the movie or series.
+    validations:
+      required: true
+  - type: textarea
+    id: file
+    attributes:
+      label: About the subtitle file
+      description: Its format (SRT, ASS, VTT, or inside the video), the ending of its name (for example .cs.srt), and its encoding if you know it.
+  - type: textarea
+    id: sample
+    attributes:
+      label: A few lines, if they show the problem
+      description: Pasted text loses its original encoding. For an encoding problem, attach a file cut down to a few lines, packed in a ZIP.
+      render: text
+  - type: checkboxes
+    id: checked
+    attributes:
+      label: Before you send
+      options:
+        - label: I removed private data and I'm not attaching video or a whole subtitle file.
+          required: true

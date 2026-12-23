@@ -1,0 +1,75 @@
+name: Bug report
+description: Something doesn't work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        You can write in English or Polish.
+
+        **This page is public.** Before you paste logs, screenshots or subtitle samples, remove API keys, tokens, passwords, addresses, names and file paths you don't want to show. Don't upload copyrighted video. A few subtitle lines are usually enough.
+
+        For a security problem, use the Security tab → Report a vulnerability.
+  - type: input
+    id: version
+    attributes:
+      label: Napisync version
+      description: At the bottom of the side menu.
+      placeholder: 0.9.0
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: What is it about
+      options:
+        - Installing or updating
+        - Folders and paths
+        - Wrong result of a check
+        - Fixing or undoing
+        - Cutting CC
+        - Bazarr
+        - Jellyfin or Plex
+        - Web pages
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: And what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to reproduce it
+      placeholder: |
+        1. Open ...
+        2. Press ...
+    validations:
+      required: true
+  - type: textarea
+    id: measurement
+    attributes:
+      label: Measurement details
+      description: For a wrong result, copy “Measurement details” from the page of the movie or series. Say what the audio and subtitle languages are and how far off the subtitles really are.
+  - type: textarea
+    id: setup
+    attributes:
+      label: Your setup
+      description: The system, how you installed Napisync, and the versions of Sonarr, Radarr, Bazarr or Jellyfin if they matter here.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: From the Logs page, or from "docker compose logs --tail 100 napisync". Napisync hides the keys it knows, but not titles, paths or addresses. Read the text before you paste it.
+      render: text
+  - type: checkboxes
+    id: checked
+    attributes:
+      label: Before you send
+      options:
+        - label: I removed private data from the text, logs and screenshots.
+          required: true

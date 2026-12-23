@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security problem
+    url: https://github.com/duch500/napisync/security/advisories/new
+    about: Report it privately, not as a public issue.
+  - name: Common problems
+    url: https://github.com/duch500/napisync/blob/main/docs/INSTALL.md#common-problems
+    about: Folder not found, no permission, nothing happens, wrong API key.

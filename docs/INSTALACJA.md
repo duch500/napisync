@@ -1,78 +1,253 @@
-# Instalacja
+# Instalacja Napisync
 
-Potrzebne są: Linux z Dockerem i Docker Compose, Sonarr v4 lub Radarr, około 4 GB miejsca na obraz. Pierwsze budowanie pobiera z internetu biblioteki i model Whisper `small`.
+[English](INSTALL.md) | **Polski**
 
-## 1. Pobranie i konfiguracja
+[Wróć do README](../README.pl.md)
+
+- [1. Pliki i ustawienia](#1-pliki-i-ustawienia)
+- [2. Start](#2-start)
+- [3. Pierwsze kroki i pierwszy plik](#3-pierwsze-kroki-i-pierwszy-plik)
+- [4. Godziny pracy](#4-godziny-pracy)
+- [5. Zapis w bibliotece](#5-zapis-w-bibliotece)
+- [6. Webhooki](#6-webhooki)
+- [7. Reverse proxy](#7-reverse-proxy)
+- [8. Bazarr, Jellyfin, Plex i raport tygodniowy](#8-bazarr-jellyfin-plex-i-raport-tygodniowy)
+- [9. Aktualizacja i powrót](#9-aktualizacja-i-powrót)
+- [10. Kopie bazy](#10-kopie-bazy)
+- [11. Własne budowanie obrazu](#11-własne-budowanie-obrazu)
+- [Typowe problemy](#typowe-problemy)
+
+Potrzebne są: Linux na 64-bitowym procesorze Intel lub AMD, Docker z Compose v2, Sonarr 4 lub Radarr i około 6 GB miejsca na dysku (szacunkowo: 4 GB na obraz, 2 GB na dane). Kontener używa domyślnie najwyżej 2 rdzeni procesora i 3 GB pamięci.
+
+Polecenia uruchamiaj jako root albo dodaj przed nimi `sudo`. Adres `192.168.1.10` oznacza Twój serwer.
+
+## 1. Pliki i ustawienia
+
+Napisync potrzebuje tylko `docker-compose.yml` i `.env`:
 
 ```bash
-git clone https://github.com/duch500/napisync.git
-cd napisync
 mkdir -p /opt/napisync/data
-chown 1000:1000 /opt/napisync/data
-install -m 600 .env.example .env
+cd /opt/napisync
+curl -fLO https://raw.githubusercontent.com/duch500/napisync/main/docker-compose.yml
+curl -fL -o .env https://raw.githubusercontent.com/duch500/napisync/main/.env.example
+chown 1000:1000 data
+chmod 600 .env
 nano .env
 ```
 
-- `mkdir -p`: tworzy też brakujące foldery nadrzędne
-- `chown 1000:1000`: oddaje folder użytkownikowi, na którym działa kontener
-- `install -m 600`: kopiuje plik i daje dostęp tylko właścicielowi
+- `mkdir -p` tworzy też brakujące foldery nadrzędne
+- `curl -f` przy błędzie kończy pracę, zamiast zapisać stronę z błędem, `-L` podąża za przekierowaniami, `-O` zostawia nazwę pliku, a `-o` nadaje inną
+- `chown 1000:1000` oddaje folder użytkownikowi, na którym działa kontener
+- `chmod 600` pozwala czytać plik tylko właścicielowi, bo mogą w nim być klucze API
 
-W `.env` ustaw co najmniej `NAPISYNC_DATA` i `NAPISYNC_MEDIA`. Biblioteka jest w kontenerze widoczna jako `/data`. Jeśli Sonarr widzi ją pod inną ścieżką, Napisync spróbuje sam dobrać mapowanie, a w razie potrzeby dodasz je w ustawieniach.
+| Zmienna | Znaczenie |
+|---|---|
+| `NAPISYNC_DATA` | Wymagana. Folder na bazę, kopie napisów i klipy. Tutaj `/opt/napisync/data` |
+| `NAPISYNC_MEDIA` | Wymagana. Folder z biblioteką na tym komputerze. W kontenerze to `/data` |
+| `NAPISYNC_MEDIA_MODE` | `ro`: tylko odczyt, tak jest na początku. `rw`: Napisync może zapisywać |
+| `NAPISYNC_UID`, `NAPISYNC_GID` | Użytkownik i grupa, na których działa kontener, domyślnie 1000. Muszą mieć prawo czytać bibliotekę |
+| `TZ` | Strefa czasowa, na przykład `Europe/Warsaw`. Możesz ją też wybrać w pierwszych krokach |
+| `NAPISYNC_BIND`, `NAPISYNC_PORT` | Adres i port na serwerze. Domyślnie wszystkie adresy i 6465 |
+| `NAPISYNC_CPUS`, `NAPISYNC_MEMORY`, `NAPISYNC_THREADS` | Limity: rdzenie, pamięć i wątki. Wątków nie może być więcej niż rdzeni |
+
+Do kogo należy biblioteka, sprawdzisz poleceniem `ls -ln /ścieżka/do/biblioteki` (`-n` pokazuje numery zamiast nazw). Trzecia i czwarta kolumna to użytkownik i grupa. Jeśli zmienisz `NAPISYNC_UID` lub `NAPISYNC_GID`, podaj te same numery w `chown`.
+
+Adresy i klucze API Sonarra, Radarra, Bazarra i Jellyfina możesz wpisać w przeglądarce. Wartość z `.env` ma pierwszeństwo i wtedy nie zmienisz jej w przeglądarce.
+
+### Ścieżki
+
+Ścieżki plików Napisync dostaje od Sonarra i Radarra. Najłatwiej jest wtedy, gdy wszystkie programy widzą bibliotekę pod tą samą ścieżką.
+
+| Biblioteka na serwerze | W Sonarrze i Radarrze | `NAPISYNC_MEDIA` | Co zrobić |
+|---|---|---|---|
+| `/mnt/media`, w środku `movies` i `tv` | `/data/movies`, `/data/tv` | `/mnt/media` | Nic, ścieżki się zgadzają |
+| `/mnt/media`, w środku `movies` i `tv` | `/movies`, `/tv` | `/mnt/media` | Wpisz `/movies=/data/movies` i `/tv=/data/tv` |
+
+Takie pary wpisujesz w pierwszych krokach, w kroku „Foldery”, albo później w Ustawienia → Połączenia → Ścieżki. Każda jest w osobnej linii: ścieżka w Sonarrze lub Radarrze, `=`, ścieżka w Napisync. Jeśli gdzie indziej jest folder o tej samej nazwie, pierwsze kroki podpowiedzą, co wpisać. Podczas skanu biblioteki Napisync próbuje też sam znaleźć brakujące foldery.
+
+Jeśli filmy i seriale leżą w folderach bez wspólnego folderu nadrzędnego, dopisz drugą linię pod `volumes:` w `docker-compose.yml`, na przykład `- "/mnt/disk2/tv:/tv:ro"`.
 
 ## 2. Start
 
 ```bash
 docker compose config -q
-docker compose up -d --build
+docker compose up -d
 docker compose ps
 ```
 
-- `config -q`: sprawdza konfigurację, bez wypisywania sekretów
-- `up -d --build`: buduje obraz i uruchamia go w tle
+- `config -q` sprawdza ustawienia i wypisuje tylko błędy. Bez `-q` wypisze całą konfigurację razem z kluczami
+- `up -d` pobiera obraz i uruchamia kontener w tle
+- `ps` pokazuje stan. Po około minucie powinno tam być `healthy`
 
-Otwórz `http://adres-serwera:6465`, wybierz język stron pod formularzem i załóż konto. Kreator poprowadzi Cię przez połączenie z Sonarrem lub Radarrem, dostęp do folderów, języki napisów i godziny pracy. Potem wybierz jeden tytuł i naciśnij „Sprawdź”.
+## 3. Pierwsze kroki i pierwszy plik
 
-## 3. Godziny pracy
+1. Otwórz `http://192.168.1.10:6465`. Nowa instalacja zaczyna po angielsku, a język wybierasz pod formularzem. Załóż konto z hasłem, które ma co najmniej 8 znaków.
+2. Otworzą się „Pierwsze kroki”:
+   - **Sonarr i Radarr:** adres i klucz API. Wystarczy jeden z tych programów. Klucz jest w Sonarrze lub Radarrze, w Settings → General. Podaj adres serwera, a nie `localhost`, bo wewnątrz kontenera oznacza on samego Napisync.
+   - **Foldery:** Napisync sprawdza, czy widzi główne foldery. Na początku powinno być „Znaleziony, tylko do odczytu”.
+   - **Języki:** napisy, które chcesz sprawdzać, i dźwięk, który napisów nie wymaga.
+   - **Godziny pracy:** kiedy Napisync może pracować w tle, oraz strefa czasowa.
+3. Wybierz film lub serial, otwórz go i kliknij „Sprawdź”. Potrwa to kilka minut. To, co dzieje się teraz, widać na górze strony i w „Zadaniach”.
 
-Skany i sprawdzanie w tle działają domyślnie od 10 do 19, żeby nie budzić dysków w nocy. Poza tymi godzinami działają przyciski przy pojedynczym filmie, serialu lub pliku. „Synchronizuj” od razu odświeża listę tytułów, a pliki przegląda w godzinach pracy.
+Wynik to na przykład „Zgodne”, „Rozjechane” albo „Do oceny”. „Szczegóły pomiaru” pokazują zmierzone miejsca. Przy „Do oceny” kliknij „Oceń”: Napisync przygotuje krótkie klipy, a Ty zdecydujesz.
 
-Gdy folder biblioteki zniknie, będzie pusty albo nie odpowie w 10 sekund, zadania czekają, a wyniki zostają. Jeśli po powrocie NAS-a ostrzeżenie nie znika, uruchom kontener ponownie: Docker mógł zapamiętać stare zamontowanie.
+Nowa instalacja niczego nie monitoruje. Kliknij „Monitoruj” przy tytułach, których Napisync ma pilnować: ich obecne i nowe pliki sprawdzi w godzinach pracy. Pierwsze kroki możesz otworzyć ponownie pod adresem `/welcome`.
 
-## 4. Webhook
+## 4. Godziny pracy
 
-1. Napisync → Ustawienia → Połączenia → Webhooki → **Utwórz token**. Skopiuj go od razu, później go nie zobaczysz.
-2. Sonarr lub Radarr → Settings → Connect → **+** → Webhook. Włącz **Show Advanced**.
-3. URL: `http://adres-serwera:6465/api/webhook/sonarr` (Radarr: `/radarr`), metoda POST.
-4. Headers: `X-Webhook-Token` i skopiowany token.
-5. Zaznacz **On File Import** i **On File Upgrade**, potem **Test**.
+Skany i sprawdzanie w tle działają domyślnie od 10:00 do 19:00, żeby nie budzić dysków w nocy. Zmienisz to w Ustawienia → Harmonogram. Puste pole oznacza całą dobę.
 
-## 5. Reverse proxy (nginx)
+Poza tymi godzinami nadal działają przyciski na stronie filmu, serialu i pliku. „Synchronizuj” od razu odświeża listę tytułów, ale pliki przegląda w godzinach pracy.
 
-W `.env` ustaw `FORWARDED_ALLOW_IPS` na adres proxy, nie na `*`. Fragment konfiguracji:
+Gdy folder biblioteki zniknie, będzie pusty albo nie odpowie w 10 sekund, zadania czekają, a wyniki zostają.
+
+## 5. Zapis w bibliotece
+
+Na początku biblioteka jest tylko do odczytu, a dry run jest włączony. Zanim to zmienisz, obejrzyj wyniki. Do zapisu potrzebne są obie zmiany:
+
+1. W `.env` ustaw `NAPISYNC_MEDIA_MODE=rw` i uruchom `docker compose up -d`. Użytkownik z `NAPISYNC_UID` musi mieć prawo zapisu w bibliotece.
+2. W Ustawienia → Naprawianie wyłącz „Dry run” i zapisz.
+
+Samo wyłączenie dry run nie zmienia żadnego pliku. Jeśli wcześniej kliknięto „Napraw”, poprawki czekają w Historii na liście „Do zastosowania” i tam je zatwierdzasz.
+
+Co zapisuje Napisync:
+
+- Plik z napisami obok filmu jest poprawiany w miejscu, pod tą samą nazwą.
+- Napisy wbudowane w film zostają bez zmian. Poprawione trafiają do nowego pliku, na przykład `Film.Poprawione Napisync.pl.srt`.
+- Oryginał trafia do folderu `originals` w `NAPISYNC_DATA` i zostaje tam, dopóki go nie usuniesz w Ustawienia → Kopie. W Historii możesz kliknąć „Cofnij”. Cofanie działa też w dry run, ale wymaga prawa zapisu w bibliotece.
+
+„Naprawiaj czasy bez pytania” to osobny przełącznik, domyślnie wyłączony. Włącz go dopiero wtedy, gdy zobaczysz, że wyniki dla Twoich plików są trafne. Poprawia tylko stałe przesunięcie do 30 sekund i znane pomyłki w liczbie klatek, zmierzone w co najmniej 4 miejscach.
+
+**„Wytnij CC”** zmienia film, dlatego działa tylko po kliknięciu i przy wyłączonym dry run. Potrzebuje tyle wolnego miejsca, ile zajmuje film, i jeszcze 2 GB. Oryginał zostaje w ukrytym folderze `.subarr-backup` obok filmu, dopóki nie klikniesz „Wygląda dobrze, usuń oryginał”. Tej funkcji nie wypróbowano jeszcze na prawdziwym filmie, więc zacznij od pliku, który możesz pobrać ponownie.
+
+## 6. Webhooki
+
+Dzięki webhookowi nowe pliki trafiają do kolejki bez czekania na skan. Są sprawdzane nadal w godzinach pracy i tylko dla monitorowanych tytułów.
+
+1. W Napisync otwórz Ustawienia → Połączenia → Webhooki i kliknij „Utwórz token”. Skopiuj go od razu, bo później go nie zobaczysz.
+2. W Sonarrze lub Radarrze otwórz Settings → Connect → **+** → Webhook i włącz **Show Advanced**.
+3. URL: `http://192.168.1.10:6465/api/webhook/sonarr`, a dla Radarra `/api/webhook/radarr`. Metoda: POST.
+4. W Headers dodaj `X-Webhook-Token` ze skopiowanym tokenem.
+5. Zaznacz **On File Import** i **On File Upgrade**, kliknij **Test** i zapisz.
+
+Udany test widać w Napisync na stronie „Aktywność”.
+
+## 7. Reverse proxy
+
+Napisync potrzebuje własnego adresu, na przykład `napisync.example.com`. Nie działa w podfolderze takim jak `example.com/napisync`. Przykład dla nginx:
 
 ```nginx
 location / {
-    proxy_pass http://adres-serwera:6465;
+    proxy_pass http://192.168.1.10:6465;
     proxy_set_header Host $host;
     proxy_set_header X-Forwarded-For $remote_addr;
     proxy_set_header X-Forwarded-Proto $scheme;
 }
 ```
 
-`X-Forwarded-For $remote_addr` zastępuje to, co przysłał klient, więc nikt nie podszyje się pod inny adres. Ruch przez proxy zawsze wymaga logowania, także przy ustawieniu „Poza siecią lokalną”.
+`X-Forwarded-For $remote_addr` zastępuje to, co przysłał klient, więc nikt nie podszyje się pod inny adres. Dzięki `X-Forwarded-Proto` Napisync wie, że połączenie używa HTTPS.
 
-## 6. Zapis w bibliotece
+W `.env` ustaw `FORWARDED_ALLOW_IPS` na adres proxy, nigdy na `*`, i uruchom `docker compose up -d`. Jeśli proxy działa na tym samym serwerze albo w Dockerze, Napisync może widzieć adres z sieci Dockera. Żeby go poznać, otwórz stronę przez proxy i sprawdź adresy na początku linii w `docker compose logs --tail 20 napisync` (`--tail 20` pokazuje ostatnie 20 linii).
 
-Na początku biblioteka jest tylko do odczytu, a dry run włączony. Do zapisu potrzebne są obie zmiany: `NAPISYNC_MEDIA_MODE=rw` w `.env` i wyłączenie dry run w ustawieniach. Najpierw sprawdź wyniki.
+Ruch przez proxy zawsze wymaga logowania, także przy ustawieniu „Poza siecią lokalną”. Wyjątkiem jest sposób logowania „Zewnętrzne (reverse proxy)”, który wyłącza logowanie w samym Napisync. Nie wystawiaj Napisync do internetu, nawet za proxy. Więcej jest w [SECURITY.md](../SECURITY.md) (po angielsku).
 
-## 7. Bazarr, Jellyfin i raport
+## 8. Bazarr, Jellyfin, Plex i raport tygodniowy
 
-- **Bazarr:** adres i klucz API w ustawieniach. „Inne napisy” i „Przetłumacz z angielskiego” działają tylko po kliknięciu i po wyłączeniu dry run. Tłumacza wybierasz w Bazarrze. Darmowy Tłumacz Google blokuje zbyt częste zapytania, więc przy całym filmie może odmówić. Gemini liczy zapytania na klucz: jeśli ten sam klucz ma inny program albo skrypt, limit jest wspólny.
-- **Jellyfin:** nowe napisy widać po około minucie. „Test” sprawdza też, czy Jellyfin zna pliki pod tymi samymi ścieżkami.
-- **Raport:** podaj adres Apprise w Powiadomieniach (Discord: `discord://id/token` z adresu webhooka). Raport przychodzi w sobotę o 19:00.
+Wszystko to jest opcjonalne i ustawisz to w Ustawieniach.
 
-## 8. Aktualizacja i powrót
+- **Bazarr:** adres i klucz API (w Bazarrze: Settings → General → Security). „Inne napisy” pokazują listę z Bazarra, z której wybierasz. „Przetłumacz z angielskiego” działa, gdy angielskie napisy są zgodne. Tłumacza wybierasz w Bazarrze. Napisync pobiera i tłumaczy napisy tylko przy wyłączonym dry run. Gdy klikniesz „Poszukaj w Bazarrze”, złe napisy pobrane przez Bazarra trafią na jego czarną listę.
+- **Jellyfin:** nowe napisy widać po około minucie. „Test” sprawdza też, czy Jellyfin zna pliki pod tymi samymi ścieżkami. Jeśli nie, wpisz ścieżki w Ustawienia → Połączenia → Ścieżki.
+- **Plex:** adres i token. Autor tego nie sprawdzał.
+- **Raport tygodniowy:** w Ustawienia → Powiadomienia podaj adres [Apprise](https://github.com/caronc/apprise), na przykład `discord://id/token` z dwiema częściami adresu webhooka z Discorda. Raport przychodzi w sobotę o 19:00.
 
-Przed aktualizacją zatrzymaj kontener i skopiuj folder `NAPISYNC_DATA`. Powrót to poprzednia wersja plików i ta kopia, jeśli lista zmian mówi o zmianie w bazie.
+## 9. Aktualizacja i powrót
 
-Napisync codziennie zapisuje też sprawdzoną kopię bazy w `NAPISYNC_DATA/backups` (`subarr-RRRRMMDD.db`, ostatnie 7). Żeby do niej wrócić, zatrzymaj kontener, usuń `subarr.db-wal` i `subarr.db-shm`, a kopię zapisz jako `subarr.db`.
+Najpierw przeczytaj [listę zmian](../CHANGELOG.md). Zatrzymaj kontener i skopiuj dane:
+
+```bash
+cd /opt/napisync
+docker compose stop
+cp -a data data-before-update
+cp -a docker-compose.yml docker-compose.yml.old
+```
+
+`cp -a` kopiuje całe foldery i zachowuje właścicieli oraz prawa. W danych są też oryginały zmienionych napisów. Jeśli została tam kopia z poprzedniej aktualizacji, najpierw ją usuń albo wybierz inną nazwę.
+
+Pobierz nowy `docker-compose.yml` poleceniem `curl -fLO` z [kroku 1](#1-pliki-i-ustawienia) albo zmień wersję w jego linii `image:`. Własne zmiany w tym pliku, na przykład dodany folder, wprowadź ponownie. Plik `.env` zostaje, a o nowych zmiennych mówi lista zmian. Potem:
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+`pull` pobiera obraz. Baza jest aktualizowana przy pierwszym starcie, a przed zmianą jej budowy Napisync robi jeszcze jedną kopię.
+
+**Powrót:** zatrzymaj kontener, przywróć stary `docker-compose.yml` i kopię danych, a potem uruchom Napisync:
+
+```bash
+docker compose down
+mv docker-compose.yml.old docker-compose.yml
+mv data data-newer
+mv data-before-update data
+docker compose up -d
+```
+
+`down` zatrzymuje i usuwa kontener, ale nie dane. Starsza wersja nie uruchomi się z bazą o nowszej budowie, dlatego przywróć też kopię danych. Jeśli po aktualizacji zmieniano napisy, zachowaj `data-newer`: tam są oryginały z tego czasu.
+
+## 10. Kopie bazy
+
+Raz dziennie Napisync zapisuje sprawdzoną kopię bazy w folderze `backups` w `NAPISYNC_DATA`, pod nazwą `subarr-RRRRMMDD.db`. Trzyma ostatnie 7. Leżą na tym samym dysku co dane i nie zawierają oryginałów napisów, więc we własnych kopiach uwzględnij cały folder `NAPISYNC_DATA`.
+
+Żeby wrócić do jednej z nich, wpisz jej datę zamiast `RRRRMMDD`:
+
+```bash
+cd /opt/napisync
+docker compose stop
+mv data/subarr.db data/subarr.db.bad
+rm -f data/subarr.db-wal data/subarr.db-shm
+cp -p data/backups/subarr-RRRRMMDD.db data/subarr.db
+docker compose start
+```
+
+- `rm -f` usuwa pliki tymczasowe starej bazy i nie zgłasza błędu, gdy ich nie ma
+- `cp -p` zachowuje właściciela pliku
+
+## 11. Własne budowanie obrazu
+
+```bash
+git clone https://github.com/duch500/napisync.git
+cd napisync
+install -m 600 .env.example .env
+nano .env
+docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+```
+
+`install -m 600` kopiuje plik i pozwala go czytać tylko właścicielowi. Dwie opcje `-f` łączą dwa pliki: drugi mówi Dockerowi, żeby zbudował obraz z kodu. Budowanie pobiera biblioteki i model Whisper. Folder na dane utwórz tak jak w [kroku 1](#1-pliki-i-ustawienia).
+
+`Dockerfile.cuda` jest przeznaczony dla kart NVIDIA i wymaga NVIDIA Container Toolkit. Nie był sprawdzony i nie ma dla niego gotowego obrazu ani pliku Compose.
+
+## Typowe problemy
+
+Zacznij od „Aktywności” i „Logów” w Napisync albo od `docker compose logs --tail 100 napisync`. Ustawienia → Diagnostyka sprawdza ffmpeg, Whispera i dostęp do biblioteki.
+
+**Strona się nie otwiera albo kontener ciągle uruchamia się od nowa.** Zajrzyj do logów. „Permission denied” albo „unable to open database file” oznacza, że folder z danymi nie należy do użytkownika z `.env`. Napraw to poleceniem `chown -R 1000:1000 /opt/napisync/data` (`-R` obejmuje też zawartość), ze swoim UID i GID, a potem uruchom `docker compose up -d`.
+
+**Napisync nie znajduje folderu.** Sonarr lub Radarr widzi bibliotekę pod inną ścieżką. Porównaj ścieżkę z pierwszych kroków z opisem w części [Ścieżki](#ścieżki). Co widzi kontener, pokaże `docker compose exec napisync ls /data`.
+
+**Folder jest pusty albo „Library unavailable” / „Biblioteka niedostępna” nie znika po powrocie udziału sieciowego.** Sprawdź, czy udział jest podłączony na serwerze, i uruchom `docker compose restart`. Docker mógł zapamiętać stare zamontowanie.
+
+**Brak prawa do odczytu lub zapisu.** Porównaj właściciela z `ls -ln` z `NAPISYNC_UID` i `NAPISYNC_GID`. Ten użytkownik musi móc czytać pliki i wchodzić do każdego folderu. Do zapisu potrzebne jest też `NAPISYNC_MEDIA_MODE=rw`. Po zmianie w `.env` nie wystarczy `docker compose restart`, uruchom `docker compose up -d`.
+
+**Nic się nie dzieje.** Otwórz „Zadania”. Poza godzinami pracy zadania w tle czekają. Kliknij „Sprawdź” przy jednym pliku albo zmień godziny w Ustawienia → Harmonogram i sprawdź strefę czasową. Tytuły, które nie są monitorowane, w ogóle nie są sprawdzane w tle. Zobacz też, czy praca w tle nie jest wstrzymana.
+
+**„Sonarr nie przyjął klucza API”.** Skopiuj klucz jeszcze raz z Settings → General w Sonarrze lub Radarrze, bez spacji. Jeśli pola w Napisync nie da się edytować, klucz pochodzi z `.env`.
+
+**„Sonarr nie odpowiada”.** Podaj adres serwera i port, na przykład `http://192.168.1.10:8989`, a nie `localhost`. Jeśli w Sonarrze jest ustawione URL Base, dopisz je na końcu adresu.
+
+**„Brak napisów”, chociaż plik jest.** Jego nazwa musi zaczynać się od nazwy filmu, na przykład `Film.mkv` i `Film.pl.srt`. Napisy forced są domyślnie pomijane.
+
+**Przyciski zmieniające pliki są wyszarzone albo „Napraw” niczego nie zapisuje.** Dry run jest włączony. Zobacz [Zapis w bibliotece](#5-zapis-w-bibliotece).
+
+**Test webhooka kończy się błędem 401.** Brakuje nagłówka `X-Webhook-Token` albo jest w nim stary token. Utwórz nowy i wpisz go w obu programach, Sonarrze i Radarrze, bo stary przestaje działać.
+
+Jeśli to nie pomoże, [załóż zgłoszenie](https://github.com/duch500/napisync/issues/new/choose). Zanim wkleisz logi, usuń z nich prywatne dane.
