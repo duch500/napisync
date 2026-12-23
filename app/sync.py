@@ -420,6 +420,9 @@ class Checker:
                 if np.any(np.abs(os_ - (a + b * ts)) > tol):
                     fps = None
                     a, b = theil_sen(ts, os_)
+            if not fps and os_.max() - os_.min() <= max(tol, CONTRADICTION):   # may be nothing but rough measuring
+                return verdict("review", f"The gap changes slowly, from {os_[0]:+.2f}s to {os_[-1]:+.2f}s, but no "
+                               "framerate mix-up does that.", self)
             return verdict("drift", f"Subtitles drift from {a + b * ts.min():+.2f}s to {a + b * ts.max():+.2f}s "
                            f"({fps_hint(b, fps)}).", self, offset=float(a), slope=float(b), fps=fps[0] if fps else None)
         segs = self.find_cuts(good, tol)

@@ -89,6 +89,15 @@ v = jumps([0.0, 0.0, 45.0, 45.4, 45.0])
 check(v["kind"] == "cut" and len(v["segments"]) == 2, f"B41: a real jump isn't lost because one spot after it is 0.4s off -> {v['kind']}: {v['detail']}")
 v = jumps([0.0, 0.55, 0.0, -0.5, 0.0])
 check(v["kind"] == "unclear", f"spread too widely to be noise: still no pattern -> {v['kind']}: {v['detail']}")
+# B42: a small drift that no framerate mix-up explains is no more certain than a small step
+for text in (True, False):
+    for os_ in ([0.0, 0.0, 0.5, 0.5], [-0.1, 0.1, 0.25, 0.45], [2.0, 2.0, 2.55, 2.55]):
+        v = judge(os_, timing=not text)
+        check(v["kind"] == "review", f"B42: {'words' if text else 'rhythm'}, {os_}: nothing to stretch -> {v['kind']}: {v['detail']}")
+v = judge([0.0, 0.7, 1.4, 2.1, 2.8])
+check(v["kind"] == "drift" and not v["fps"] and not sync.auto_ok(v), f"a large one can still be fixed, by your click -> {v['kind']}: {v['detail']}")
+v = judge([500 * i * (24 / 23.976 - 1) + 0.3 for i in range(5)])
+check(v["kind"] == "drift" and v["fps"], f"a known framerate mix-up is one -> {v['detail']}")
 v = judge([0.05, 0.0, 0.42, 0.02, 0.04])
 check(v["kind"] == "review", f"one spot off: nobody knows, and nothing is moved -> {v['kind']}: {v['detail']}")
 check(judge([0.6, 0.65, 0.6, 0.62])["kind"] == "offset" and judge([0.6, 0.65, 0.6, 0.62], tolerance=0.75)["kind"] == "in_sync",
