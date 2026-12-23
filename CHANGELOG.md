@@ -1,5 +1,16 @@
 # Changelog
 
+## Napisync 0.8.0
+
+Struktura bazy bez zmian. Nowych zmiennych w `.env` nie ma. Po aktualizacji strony zostają po polsku, a języki napisów bez zmian.
+
+- Interfejs po angielsku i po polsku: strony, powiadomienia, raport i komunikaty błędów. Wybór w Ustawieniach → „Wygląd i język” oraz na stronie logowania. Nowa instalacja zaczyna po angielsku
+- Kreator po założeniu konta: Sonarr i Radarr z testem, dostęp do folderów, języki napisów, godziny pracy i strefa czasowa. Można go otworzyć ponownie pod adresem `/welcome`
+- Język, w którym napisy nie są potrzebne, i strefa czasowa są teraz ustawieniami
+- Stare kodowania także dla cyrylicy, greckiego, tureckiego, języków bałtyckich, rumuńskiego, hebrajskiego, arabskiego, perskiego, tajskiego, japońskiego, koreańskiego i chińskiego. Gdy nie ma pewności, plik zostaje bez zmian
+- Nieprzetłumaczone linie są wskazywane także w napisach w innych językach niż polski
+- Języki inne niż polski i angielski sprawdzono tylko na zmyślonych tekstach, nie na prawdziwych bibliotekach
+
 ## Napisync 0.7.3
 
 Struktura bazy bez zmian. Nowych zmiennych w `.env` nie ma.

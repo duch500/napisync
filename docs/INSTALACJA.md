@@ -30,17 +30,17 @@ docker compose ps
 - `config -q`: sprawdza konfigurację, bez wypisywania sekretów
 - `up -d --build`: buduje obraz i uruchamia go w tle
 
-Otwórz `http://adres-serwera:6465`, załóż konto i podłącz Sonarra lub Radarra.
+Otwórz `http://adres-serwera:6465`, wybierz język stron pod formularzem i załóż konto. Kreator poprowadzi Cię przez połączenie z Sonarrem lub Radarrem, dostęp do folderów, języki napisów i godziny pracy. Potem wybierz jeden tytuł i naciśnij „Sprawdź”.
 
 ## 3. Godziny pracy
 
-Skany i sprawdzanie w tle działają domyślnie od 10 do 19, żeby nie budzić dysków w nocy. Poza tymi godzinami działają przyciski przy pojedynczym filmie, serialu lub pliku. „Sync Library" od razu odświeża listę tytułów, a pliki przegląda w godzinach pracy.
+Skany i sprawdzanie w tle działają domyślnie od 10 do 19, żeby nie budzić dysków w nocy. Poza tymi godzinami działają przyciski przy pojedynczym filmie, serialu lub pliku. „Synchronizuj” od razu odświeża listę tytułów, a pliki przegląda w godzinach pracy.
 
 Gdy folder biblioteki zniknie, będzie pusty albo nie odpowie w 10 sekund, zadania czekają, a wyniki zostają. Jeśli po powrocie NAS-a ostrzeżenie nie znika, uruchom kontener ponownie: Docker mógł zapamiętać stare zamontowanie.
 
 ## 4. Webhook
 
-1. Napisync → Settings → Connect Sonarr/Radarr webhooks → **Utwórz token**. Skopiuj go od razu, później go nie zobaczysz.
+1. Napisync → Ustawienia → Połączenia → Webhooki → **Utwórz token**. Skopiuj go od razu, później go nie zobaczysz.
 2. Sonarr lub Radarr → Settings → Connect → **+** → Webhook. Włącz **Show Advanced**.
 3. URL: `http://adres-serwera:6465/api/webhook/sonarr` (Radarr: `/radarr`), metoda POST.
 4. Headers: `X-Webhook-Token` i skopiowany token.
@@ -59,7 +59,7 @@ location / {
 }
 ```
 
-`X-Forwarded-For $remote_addr` zastępuje to, co przysłał klient, więc nikt nie podszyje się pod inny adres. Ruch przez proxy zawsze wymaga logowania, także przy ustawieniu „Disabled for local addresses".
+`X-Forwarded-For $remote_addr` zastępuje to, co przysłał klient, więc nikt nie podszyje się pod inny adres. Ruch przez proxy zawsze wymaga logowania, także przy ustawieniu „Poza siecią lokalną”.
 
 ## 6. Zapis w bibliotece
 
