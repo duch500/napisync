@@ -1,0 +1,5 @@
+# Builds the image from the source code next to this file instead of downloading it:
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+services:
+  napisync:
+    build: .

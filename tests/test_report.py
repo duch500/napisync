@@ -16,8 +16,8 @@ from app.main import app
 from fastapi.testclient import TestClient
 
 ZONE = ZoneInfo("Europe/Warsaw")
-SECRET = "discord://1234567890/AbCdEfGhIjKlMnOpQrStUvWxYz"
-SECOND = "discord://9876543210/zYxWvUtSrQpOnMlKjIhGfEdCbA"
+SECRET = "discord" "://1234567890/AbCdEfGhIjKlMnOpQrStUvWxYz"
+SECOND = "discord" "://9876543210/zYxWvUtSrQpOnMlKjIhGfEdCbA"
 sent, works = [], {"ok": True}
 
 

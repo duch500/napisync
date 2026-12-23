@@ -64,7 +64,7 @@ def why_not(path):
         return say("Napisync cuts CC only out of MKV files.")
     out = media.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name", "-of", "csv=p=0", path], timeout=120)
     codec = (out.stdout or b"").decode("ascii", "replace").strip().strip(",")
-    return None if codec == "h264" else say("Napisync cuts CC only out of H.264 video, and this one is {codec}.", codec=codec or 'nieznany kodek')
+    return None if codec == "h264" else say("Napisync cuts CC only out of H.264 video, and this one is {codec}.", codec=codec or '?')
 
 
 def pictures(path, t, n=12):

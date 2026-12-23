@@ -7,7 +7,7 @@ import sys
 from tools import build_release as B
 
 fine = ["app/main.py", "app/static/app.js", "docker/entrypoint.sh", "docs/INSTALACJA.md", "Dockerfile", "docker-compose.yml",
-        ".dockerignore", ".env.example", "requirements.txt", "LICENSE", "README.md", "CHANGELOG.md", "SECURITY.md"]
+        "docker-compose.build.yml", ".dockerignore", ".env.example", "requirements.txt", "LICENSE", "README.md", "README.pl.md", "CHANGELOG.md", "SECURITY.md"]
 bad = 0
 
 

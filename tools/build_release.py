@@ -15,8 +15,8 @@ import sys
 import tarfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ALLOWED = ("app/", "docker/", "docs/", "Dockerfile", "docker-compose.yml", ".dockerignore", ".env.example",
-           "requirements.txt", "LICENSE", "README.md", "CHANGELOG.md", "SECURITY.md")
+ALLOWED = ("app/", "docker/", "docs/", "Dockerfile", "docker-compose.yml", "docker-compose.build.yml", ".dockerignore", ".env.example",
+           "requirements.txt", "LICENSE", "README.md", "README.pl.md", "CHANGELOG.md", "SECURITY.md")
 FORBIDDEN = re.compile(r"(^|/)(\.env(?!\.example$).*|\.git|testdata|__pycache__|\.?cache|node_modules|data|config|"
                        r"(CLAUDE|SPEC|ETAPY|WDROZENIE)\.md|[^/]*\.(db|db-wal|db-shm|sqlite3?|pyc|pem|key|mkv|mp4|srt))(/|$)",
                        re.I)
@@ -31,10 +31,10 @@ def pick(paths):
     out = [p for p in paths if any(p == a or (a.endswith("/") and p.startswith(a)) for a in ALLOWED)]
     bad = [p for p in out if FORBIDDEN.search(p)]
     if bad:
-        raise SystemExit(f"Przerwano: zakazane pliki w paczce: {', '.join(bad)}")
+        raise SystemExit(f"Stopped: forbidden files in the package: {', '.join(bad)}")
     missing = [a for a in ALLOWED if not any(p == a or p.startswith(a) for p in out)]
     if missing:
-        raise SystemExit(f"Przerwano: brakuje plików: {', '.join(missing)}")
+        raise SystemExit(f"Stopped: files are missing: {', '.join(missing)}")
     return sorted(out)
 
 
@@ -48,10 +48,10 @@ def build(version):
     with tarfile.open(fileobj=raw, mode="w", format=tarfile.PAX_FORMAT) as tar:
         for path in pick(modes):
             if modes[path] not in ("100644", "100755"):
-                raise SystemExit(f"Przerwano: {path} nie jest zwykłym plikiem")
+                raise SystemExit(f"Stopped: {path} isn't an ordinary file")
             data = git("show", f"HEAD:{path}")
             if b"\r\n" in data and b"\0" not in data:
-                raise SystemExit(f"Przerwano: {path} ma końce linii z Windows")
+                raise SystemExit(f"Stopped: {path} has Windows line endings")
             info = tarfile.TarInfo(f"{version}/{path}")
             info.size, info.mtime, info.mode = len(data), when, int(modes[path][-3:], 8)
             tar.addfile(info, io.BytesIO(data))
@@ -63,12 +63,12 @@ def build(version):
 
 def main():
     if git("status", "--porcelain"):
-        raise SystemExit("Przerwano: są niezapisane zmiany. Paczka powstaje tylko z commita.")
+        raise SystemExit("Stopped: there are uncommitted changes. The package is made only from a commit.")
     version = re.search(r'__version__ = "([\w.]+)"', git("show", "HEAD:app/main.py").decode()).group(1)
     if f"napisync:{version}" not in git("show", "HEAD:docker-compose.yml").decode():
-        raise SystemExit(f"Przerwano: docker-compose.yml nie ma wersji {version}")
+        raise SystemExit(f"Stopped: docker-compose.yml doesn't have version {version}")
     if subprocess.run(["sh", os.path.join(ROOT, "tools", "run_tests.sh")], check=False).returncode:
-        raise SystemExit("Przerwano: testy nie przeszły.")
+        raise SystemExit("Stopped: the tests failed.")
     data = build(version)
     os.makedirs(os.path.join(ROOT, "dist"), exist_ok=True)
     path = os.path.join(ROOT, "dist", f"napisync-{version}.tar.gz")

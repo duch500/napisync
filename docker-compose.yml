@@ -1,15 +1,14 @@
-# Napisync. Wartości z ${...} pochodzą z pliku .env (wzór: .env.example).
+# Napisync. The values in ${...} come from the .env file next to this one (made from .env.example).
 services:
   napisync:
-    build: .
-    image: napisync:0.8.0
+    image: ghcr.io/duch500/napisync:0.9.0
     container_name: napisync
     restart: unless-stopped
     user: "${NAPISYNC_UID:-1000}:${NAPISYNC_GID:-1000}"
     ports:
       - "${NAPISYNC_BIND:-0.0.0.0}:${NAPISYNC_PORT:-6465}:6464"
     environment:
-      TZ: "${TZ:-Europe/Warsaw}"
+      TZ: "${TZ:-Etc/UTC}"
       FORWARDED_ALLOW_IPS: "${FORWARDED_ALLOW_IPS:-127.0.0.1}"
       OMP_NUM_THREADS: "${NAPISYNC_THREADS:-2}"
       SONARR_URL: "${SONARR_URL:-}"
@@ -21,16 +20,16 @@ services:
       JELLYFIN_URL: "${JELLYFIN_URL:-}"
       JELLYFIN_API_KEY: "${JELLYFIN_API_KEY:-}"
     volumes:
-      - "${NAPISYNC_DATA:?Ustaw NAPISYNC_DATA w pliku .env}:/config"
-      # Ta sama ścieżka co w Sonarrze i Radarrze. ro = tylko do odczytu.
-      - "${NAPISYNC_MEDIA:?Ustaw NAPISYNC_MEDIA w pliku .env}:/data:${NAPISYNC_MEDIA_MODE:-ro}"
+      - "${NAPISYNC_DATA:?Set NAPISYNC_DATA in the .env file}:/config"
+      # Best under the same path as in Sonarr and Radarr. ro = read-only.
+      - "${NAPISYNC_MEDIA:?Set NAPISYNC_MEDIA in the .env file}:/data:${NAPISYNC_MEDIA_MODE:-ro}"
     cpus: "${NAPISYNC_CPUS:-2}"
     mem_limit: "${NAPISYNC_MEMORY:-3g}"
-    memswap_limit: "${NAPISYNC_MEMORY:-3g}"   # bez dodatkowego swapu
+    memswap_limit: "${NAPISYNC_MEMORY:-3g}"   # no extra swap
     pids_limit: 256
     read_only: true
     tmpfs:
-      - /tmp:size=512m,mode=1777              # tu powstają wycinki dźwięku
+      - /tmp:size=512m,mode=1777              # sound samples are cut out here
     security_opt:
       - no-new-privileges:true
     cap_drop:

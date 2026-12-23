@@ -1,5 +1,16 @@
 # Changelog
 
+## Napisync 0.9.0
+
+The first public version. From here on this list is in English; older entries are in Polish.
+
+No change of the database, no new variables in `.env`.
+
+- A ready image on GitHub: `ghcr.io/duch500/napisync`. `docker-compose.yml` uses it. To build it yourself, add `-f docker-compose.build.yml`
+- Documentation in English and Polish, screenshots, issue forms
+- Each image is tried out before it's published: from an empty folder to the first film measured by a real Whisper
+- `.env.example` and `docker-compose.yml` are in English. Without `TZ` in `.env` the time zone is now UTC, not Poland's. It can be changed in Settings
+
 ## Napisync 0.8.0
 
 Struktura bazy bez zmian. Nowych zmiennych w `.env` nie ma. Po aktualizacji strony zostają po polsku, a języki napisów bez zmian.

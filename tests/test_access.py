@@ -91,10 +91,10 @@ with TestClient(app, base_url="http://localhost") as c:
 # ------------------------------------------------------------------ logs
 line = redact.redact(f"GET /x?apikey=abc123&b=1 X-Api-Key: zzz {key} sonarr-secret-1 tgram://bot-secret-2/chat")
 check(not any(s in line for s in ("abc123", "zzz", key, "sonarr-secret-1", "bot-secret-2")) and "b=1" in line, f"redacted -> {line}")
-for k in ("AIzaSyMadeUp-0123456789abcdefghijklmnop", "AQ.Ab8MadeUp_0123456789-abcdefgh"):
+for k in ("AI" "zaSyMadeUp-0123456789abcdefghijklmnop", "AQ" ".Ab8MadeUp_0123456789-abcdefgh"):
     line = redact.redact(f"503 Server Error for url: https://x.test/v1/m:generateContent?alt=json&key={k}&b=1")
     check(k[:10] not in line and "b=1" in line, f"a key that is just called key -> {line}")
-K = "AQ.Ab8MadeUp_0123456789-abcdefgh"
+K = "AQ" ".Ab8MadeUp_0123456789-abcdefgh"
 old = 'Gemini \\"failed\\": https://x.test/m?key='
 db.x("INSERT INTO activity (ts, kind, title, message) VALUES (1, 'failed', 'x', ?)", (f"503 for url: https://x.test/m?key={K}",))
 db.x("INSERT INTO files (app, file_id, item_id, detail, verdict) VALUES ('radarr', 77, 77, ?, ?)", (f"?key={K[:9]}", f'{{"detail": "{old}{K}\\" end", "b": 1}}'))

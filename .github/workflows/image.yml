@@ -1,0 +1,54 @@
+# Builds the Docker image and tries it out the way a new user would. Only a version tag (v0.9.0) also publishes it.
+name: Image
+
+on:
+  push:
+    branches: [main, "etap-*"]
+    tags: ["v*"]
+    paths-ignore: ["**.md", "docs/**", "tests/**", ".github/ISSUE_TEMPLATE/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write      # used only by the last step, for a version tag
+    env:
+      IMAGE: ghcr.io/duch500/napisync
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The version is the same everywhere
+        run: |
+          version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' app/main.py)
+          grep -qF "image: $IMAGE:$version" docker-compose.yml
+          grep -qF "## Napisync $version" CHANGELOG.md
+          if [ "$GITHUB_REF_TYPE" = tag ]; then [ "$GITHUB_REF_NAME" = "v$version" ]; fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Build
+        run: docker compose -f docker-compose.yml -f docker-compose.build.yml build
+        env:
+          NAPISYNC_DATA: /unused
+          NAPISYNC_MEDIA: /unused
+      - name: From nothing to the first checked film
+        timeout-minutes: 15
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends ffmpeg espeak-ng python3-numpy
+          python3 tools/try_image.py
+      - name: Publish
+        if: github.ref_type == 'tag'
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag "$IMAGE:$VERSION" "$IMAGE:latest"
+          docker push "$IMAGE:$VERSION"
+          docker push "$IMAGE:latest"
+          docker logout ghcr.io

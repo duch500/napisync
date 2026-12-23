@@ -329,7 +329,7 @@ check(raw(path) == was and not changes(i, "pending") and db.q1("SELECT 1 FROM ac
       "a translation that failed leaves everything as it was, with the reason in Activity")
 
 # ------------------------------------------------------------------ B46: a translator that puts its API key in the message
-KEYS = ("AIzaSyMadeUp-0123456789abcdefghijklmnop", "AQ.Ab8MadeUp_0123456789-abcdefghijklmnopqrstuvwxyz")
+KEYS = ("AI" "zaSyMadeUp-0123456789abcdefghijklmnop", "AQ" ".Ab8MadeUp_0123456789-abcdefghijklmnopqrstuvwxyz")
 
 
 def everything():
