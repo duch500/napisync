@@ -1,5 +1,14 @@
 # Changelog
 
+## Napisync 0.7.3
+
+Struktura bazy bez zmian. Nowych zmiennych w `.env` nie ma.
+
+- Przed cofnięciem widać, która wersja napisów jest teraz i która wróci: skąd jest, z kiedy i kilka jej linii
+- Przyciski mówią „Wróć do poprzedniej wersji” i „Przywróć cofniętą wersję”
+- Gdy trzeba najpierw cofnąć nowszą zmianę, Napisync mówi to od razu po kliknięciu
+- „O programie” w ustawieniach: autorzy, program, na którym oparto Napisync, i licencja
+
 ## Napisync 0.7.2
 
 Struktura bazy bez zmian. Nowych zmiennych w `.env` nie ma.
