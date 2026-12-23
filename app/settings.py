@@ -2,8 +2,10 @@
 import json
 import os
 import secrets
+import time
 from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
+from functools import lru_cache
+from zoneinfo import ZoneInfo, available_timezones
 
 from . import db
 from .words import say
@@ -75,6 +77,7 @@ DEFAULTS = {
     "quiet_hours": "10-19",            # full generation only runs in these hours (empty = any time)
     "check_hours": "10-19",            # work on its own, scans included, only in these hours (empty = any time)
     "check_days": [0, 1, 2, 3, 4, 5, 6],  # weekdays automatic work may run (0 = Monday)
+    "time_zone": "",                   # for the schedule and every time shown; empty: TZ from the environment
     "max_line_chars": 42,
     # clips for judging by ear, made when you ask for them
     "clips_auto": False,               # make them right away for a file that needs review
@@ -224,12 +227,15 @@ def keep_polish():
         for key, was in (("ui_language", "pl"), ("subtitle_language", "pol"), ("second_language", "eng"), ("home_language", "pol")):
             if not db.q1("SELECT 1 FROM settings WHERE key=?", (key,)):
                 set(key, was)
-    elif not db.q1("SELECT 1 FROM settings WHERE key='ui_language'"):
-        set("ui_language", DEFAULTS["ui_language"])
+    else:      # a new one: kept in the database, or the next start would take it for an old one
+        for key in ("ui_language", "subtitle_language", "second_language", "home_language"):
+            if not db.q1("SELECT 1 FROM settings WHERE key=?", (key,)):
+                set(key, DEFAULTS[key])
 
 
 def ensure_bootstrap():
     keep_polish()
+    apply_zone()
     if not get("monitor_optin_done"):
         # v0.3: monitoring is opt-in per show. Libraries synced by earlier versions had everything on:
         # turn it all off, and forget errors from before (mostly path problems).
@@ -273,12 +279,36 @@ def map_path(path, key="path_mappings", text=None):
     return path
 
 
+_TZ = os.environ.get("TZ") or ""
+
+
+def server_zone():
+    """The zone from the environment, or Poland's when it isn't set."""
+    return _TZ or "Europe/Warsaw"
+
+
 def local_now():
-    """The time the schedule goes by: the container's TZ, or Poland's when it isn't set."""
+    """The time the schedule goes by: the zone from Settings, else the server's."""
     try:
-        return datetime.now(ZoneInfo(os.environ.get("TZ") or "Europe/Warsaw"))
+        return datetime.now(ZoneInfo(get("time_zone") or os.environ.get("TZ") or "Europe/Warsaw"))
     except (KeyError, ValueError, OSError):   # an unknown zone name
         return datetime.now()
+
+
+def apply_zone():
+    """The rest of the program (times on the pages, names of copies) goes by the process's own zone: make it the same."""
+    zone = get("time_zone") or _TZ
+    if zone:
+        os.environ["TZ"] = zone
+    else:
+        os.environ.pop("TZ", None)
+    if hasattr(time, "tzset"):        # not on Windows
+        time.tzset()
+
+
+@lru_cache(maxsize=1)
+def zones():
+    return sorted(z for z in available_timezones() if "/" in z and not z.startswith(("Etc/", "posix/", "right/", "SystemV/", "US/"))) + ["UTC"]
 
 
 def allowed_days(dt):

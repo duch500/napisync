@@ -6,7 +6,7 @@
 {% macro url(k) %}?state={{ k }}{% if q %}&q={{ q|urlencode }}{% endif %}{% if show != 'all' %}&show={{ show }}{% endif %}{% endmacro %}
 {% block content %}
 <div class="row count"><h1>{{ page_title }}</h1><span class="mut">{% if items|length != total %}{{ _('{n} of', n=items|length) }} {% endif %}{{ plural(total, 'title') }}</span></div>
-{% if not apps[app_name] %}<div class="flash">{{ _('{src} isn\'t connected yet. Enter its address and key on the', src=src) }} <a href="/settings#con">{{ _('Settings page') }}</a>.</div>{% endif %}
+{% if not apps[app_name] %}<div class="flash">{{ _('{src} isn\'t connected yet. Enter its address and key on the', src=src) }} <a href="/settings#con">{{ _('Settings page') }}</a>.{% if not apps.sonarr and not apps.radarr %} <a href="/welcome">{{ _('Open the first steps') }}</a>{% endif %}</div>{% endif %}
 <div class="tool">
   <button class="btn" type="button" data-post="/api/scan" title="{{ _('Get the list from {src}. The files are looked through during working hours', src=src) }}">{{ _('Sync') }}</button>
   <button class="btn" type="button" data-post="/api/library/check" data-body='{"app":"{{ app_name }}"{% if q or state or show != 'all' %},"ids":{{ items|map(attribute='item_id')|list|tojson }}{% endif %}}' data-confirm="{{ _('Check all files once, {x} ({items})? Titles that aren\'t monitored are only described, not changed. The work follows the schedule.', x=(_('only the titles shown') if q or state or show != 'all' else _('the whole list')), items=(items|length)) }}" {{ 'disabled' if not items }}>{{ _('Check everything') }}</button>

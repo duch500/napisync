@@ -263,7 +263,7 @@ SETTINGS = {
     "bazarr_daily_limit": "Downloads per day", "subtitle_language": "First language", "second_language": "Second language",
     "more_languages": "Further languages", "assume_untagged_sidecar": "File with no language in its name", "trust_disc_subs": "Trust subtitles from discs",
     "check_forced": "Forced subtitles", "clean_codes": "Remove junk codes", "anime_detect": "Treat anime differently",
-    "anime_dub_tolerance": "Difference for an anime dub", "check_days": "Working days", "check_hours": "Working hours",
+    "anime_dub_tolerance": "Difference for an anime dub", "check_days": "Working days", "check_hours": "Working hours", "time_zone": "Time zone",
     "scan_interval_min": "Library scan every (min)", "check_clips": "Spots per file", "min_clips": "Fewest good spots",
     "clip_seconds": "Length of a sample", "skip_edges_sec": "Skipped start and end", "accept_late": "Allowed lateness",
     "accept_early": "Allowed earliness", "sync_tolerance": "Agreement of the spots", "whisper_device": "Whisper's device",

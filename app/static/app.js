@@ -244,7 +244,7 @@
     const known = $$("option", pick).map((o) => o.value);
     function show() {
       const q = find.value.trim().toLowerCase();
-      const sec = known.includes(location.hash.slice(1)) ? location.hash.slice(1) : location.search.includes("welcome") ? "con" : "look";
+      const sec = known.includes(location.hash.slice(1)) ? location.hash.slice(1) : "look";
       let any = false;
       cards.forEach((c) => {
         const whole = q && $("h2", c).textContent.toLowerCase().includes(q);

@@ -25,6 +25,7 @@ TEXTS = {
     "Remove from Napisync the {gone} items {x} no longer lists? Files on the disk stay.":
         "Usunąć z Napisync {gone} pozycji, których {x} już nie podaje? Pliki na dysku zostają.",
     "Remove them from Napisync": "Usuń je z Napisync",
+    "Set in the .env file.": "Ustawione w pliku .env.",
     "Progress": "Postęp",
     "Before": "Przed",
     "After": "Po",
@@ -263,6 +264,7 @@ TEXTS = {
     "{n} of": "{n} z",
     "{src} isn't connected yet. Enter its address and key on the": "{src} nie jest jeszcze połączony. Podaj jego adres i klucz w",
     "Settings page": "Ustawieniach",
+    "Open the first steps": "Otwórz pierwsze kroki",
     "Get the list from {src}. The files are looked through during working hours":
         "Pobierz listę z {src}a. Pliki zostaną przejrzane w godzinach pracy",
     "Sync": "Synchronizuj",
@@ -407,8 +409,7 @@ TEXTS = {
     "Nothing changes. {x}": "Nic się nie zmienia. {x}",
     "You go on to the next file.": "Przechodzisz do następnego pliku.",
     "You go back to the list.": "Wracasz do listy.",
-    "Set in the .env file.": "Ustawione w pliku .env.",
-    "Appearance and language": "Wygląd i animacje",
+    "Appearance and language": "Wygląd i język",
     "Fixing": "Naprawianie",
     "Subtitle languages": "Języki i napisy",
     "Connections": "Połączenia",
@@ -420,12 +421,11 @@ TEXTS = {
     "Diagnostics": "Diagnostyka",
     "About": "O programie",
     "Save": "Zapisz",
-    "Connect Sonarr or Radarr and press “Save”. Dry run is on: Napisync checks the library and shows what it would change, but writes nothing.":
-        "Połącz Sonarra lub Radarra i kliknij „Zapisz”. Dry run jest włączony: Napisync sprawdza bibliotekę i pokazuje, co by zmienił, ale nic nie zapisuje.",
     "Search settings": "Szukaj ustawienia",
     "Settings sections": "Działy ustawień",
     "Settings section": "Dział ustawień",
-    "The theme and animations are remembered in this browser and work right away.": "Zapamiętywane w tej przeglądarce, działa od razu.",
+    "The theme and animations are remembered in this browser and work right away.":
+        "Motyw i animacje są zapamiętywane w tej przeglądarce i działają od razu.",
     "Language of the pages": "Język stron",
     "Also of notifications and the weekly report. Changes after you save.":
         "Także powiadomień i raportu tygodniowego. Zmienia się po zapisaniu.",
@@ -550,6 +550,8 @@ TEXTS = {
     "all day": "cała doba",
     "Hours for generating subtitles": "Godziny generowania napisów",
     "For example 1-7. Empty: all day.": "Na przykład 1-7. Puste: cała doba.",
+    "Time zone": "Strefa czasowa",
+    "The server's time now: {time}.": "Teraz na serwerze jest {time}.",
     "Library scan every (minutes)": "Skan biblioteki co (minuty)",
     "When subtitles are in sync": "Kiedy napisy są zgodne",
     "At most this late (seconds)": "Spóźnione najwyżej o (sekundy)",
@@ -689,6 +691,42 @@ TEXTS = {
     "The queue is empty": "Kolejka jest pusta",
     "The queue doesn't survive a restart of the program, but scheduled scans and checks come back by themselves.":
         "Kolejka nie przetrwa restartu programu, a skany i sprawdzenia z harmonogramu wrócą same.",
+    "First steps": "Pierwsze kroki",
+    "Skip": "Pomiń",
+    "Steps": "Kroki",
+    "Where your library is": "Skąd wziąć bibliotekę",
+    "Napisync takes the list of series and movies from Sonarr and Radarr. One of them is enough. It only reads from them.":
+        "Napisync bierze listę seriali i filmów z Sonarra i Radarra. Wystarczy jeden z nich. Tylko z nich czyta.",
+    "{app}: address": "{app}: adres",
+    "{app}: API key": "{app}: klucz API",
+    "In {app}: Settings → General → API Key.": "W programie {app}: Settings → General → API Key.",
+    "Bazarr, Jellyfin and Plex are optional. You can connect them later in Settings.":
+        "Bazarr, Jellyfin i Plex nie są konieczne. Możesz je połączyć później w Ustawieniach.",
+    "Can Napisync see the files": "Czy Napisync widzi pliki",
+    "Checks the main folders of Sonarr and Radarr. May wake sleeping disks.":
+        "Sprawdza główne foldery Sonarra i Radarra. Może obudzić uśpione dyski.",
+    "Checking…": "Sprawdzam…",
+    "Different paths": "Inne ścieżki",
+    "Only needed when a folder isn't found. One per line: path in Sonarr=path in Napisync":
+        "Potrzebne tylko, gdy folderu nie znaleziono. Jedna w linii: ścieżka w Sonarrze=ścieżka w Napisync",
+    "Which subtitles matter to you": "Które napisy są dla Ciebie ważne",
+    "First language": "Pierwszy język",
+    "Second language": "Drugi język",
+    "None": "Żaden",
+    "Each language has its own result. You can add more in Settings.": "Każdy język ma osobny wynik. Kolejne dodasz w Ustawieniach.",
+    "When it may work": "Kiedy może pracować",
+    "Measuring uses the processor and reads from the disks, so in the background Napisync works only in these hours. What you click is done right away.":
+        "Pomiar obciąża procesor i czyta z dysków, dlatego w tle Napisync pracuje tylko w tych godzinach. To, co klikniesz, robi od razu.",
+    "Ready": "Gotowe",
+    "Dry run is on: Napisync checks subtitles and shows what it would change, but writes nothing. You switch it off in Settings when you trust the results.":
+        "Dry run jest włączony: Napisync sprawdza napisy i pokazuje, co by zmienił, ale nic nie zapisuje. Wyłączysz go w Ustawieniach, gdy zaufasz wynikom.",
+    "Now choose one title, open it and press “Check”. A file takes a few minutes. Titles you mark as monitored are then checked in the background.":
+        "Teraz wybierz jeden tytuł, otwórz go i naciśnij „Sprawdź”. Jeden plik trwa kilka minut. Tytuły, które oznaczysz jako monitorowane, są potem sprawdzane w tle.",
+    "Choose a movie": "Wybierz film",
+    "Choose a series": "Wybierz serial",
+    "Connect Sonarr or Radarr": "Połącz Sonarra lub Radarra",
+    "Back": "Wstecz",
+    "step|Next": "Dalej",
     "Fix these fields: {fields}": "Popraw te pola: {fields}",
     "It didn't work (error {n})": "Nie udało się (błąd {n})",
     "Cancel": "Anuluj",
@@ -740,6 +778,9 @@ TEXTS = {
     "Subtitles marked as good": "Napisy oznaczone jako dobre",
     "The fix goes to the list in History": "Poprawka trafi na listę w Historii",
     "Saving the shift": "Zapisuję przesunięcie",
+    "Correct the connection marked in red, or leave its fields empty.":
+        "Popraw połączenie zaznaczone na czerwono albo zostaw jego pola puste.",
+    "Enter the address and the API key of Sonarr or Radarr.": "Wpisz adres i klucz API Sonarra lub Radarra.",
     "In sync": "Zgodne",
     "Generated": "Wygenerowane",
     "From a disc, counted as good": "Z płyty, uznane za dobre",
@@ -778,8 +819,6 @@ TEXTS = {
     "Add titles to Bazarr": "Dodawaj tytuły do Bazarra",
     "Profile in Bazarr": "Profil w Bazarrze",
     "Subtitles to try": "Ile napisów próbować",
-    "First language": "Pierwszy język",
-    "Second language": "Drugi język",
     "Further languages": "Kolejne języki",
     "File with no language in its name": "Plik bez języka w nazwie",
     "Trust subtitles from discs": "Ufaj napisom z płyt",
@@ -832,6 +871,7 @@ TEXTS = {
     "Problems first": "Najpierw problemy",
     "Newest first": "Od najnowszych",
     "Not monitored": "Niemonitorowane",
+    "Folders": "Foldery",
     "Good": "Dobre",
     "Can't be read": "Nie da się odczytać",
     "Timing corrected": "Poprawione czasy",
@@ -895,6 +935,7 @@ TEXTS = {
     "{x} to review": "{x} do oceny",
     "{n} in progress": "{n} w trakcie",
     "{good} of {left}": "{good} z {left}",
+    "As on the server ({zone})": "Jak na serwerze ({zone})",
     "Unknown action.": "Nieznane działanie.",
     "Making clips, {x} of {of}": "Przygotowuję klipy, {x} z {of}",
     "Graphics card": "Karta graficzna",
@@ -907,6 +948,7 @@ TEXTS = {
     "Too many attempts. Wait 5 minutes.": "Za dużo prób. Odczekaj 5 minut.",
     "Wrong username or password.": "Zła nazwa użytkownika lub hasło.",
     "{lines} of {lines2} languages": "{lines} z {lines2} języków",
+    "Connect Sonarr or Radarr first.": "Najpierw połącz Sonarra lub Radarra.",
     "Dry run is on: the backups stay.": "Dry run jest włączony: kopie zostają.",
     "Nothing was chosen.": "Niczego nie wybrano.",
     "There is nothing to confirm.": "Nie ma czego potwierdzać.",
@@ -928,6 +970,9 @@ TEXTS = {
     "it isn't in the container": "nie ma go w kontenerze",
     "none, the CPU does the work": "brak, działa procesor",
     "missing or wrong X-Webhook-Token header": "brak nagłówka X-Webhook-Token albo zła wartość",
+    "Found, with permission to write.": "Znaleziony, można w nim zapisywać.",
+    "Found, read-only: enough for checking, not for fixing.": "Znaleziony, tylko do odczytu: wystarczy do sprawdzania, nie do poprawiania.",
+    "The folder is empty. Is the disk or the network share mounted?": "Folder jest pusty. Czy dysk lub udział sieciowy jest podłączony?",
     "Unknown model.": "Nieznany model.",
     "This job has already started or doesn't generate anything.": "To zadanie już ruszyło albo nie jest generowaniem.",
     "Waiting for Bazarr's answer": "Czekam na Bazarra",
@@ -941,9 +986,14 @@ TEXTS = {
     "NOT THERE. Mount the library under the same path Sonarr uses, or add a path mapping.":
         "NIE MA. Podłącz bibliotekę pod tą samą ścieżką, której używa Sonarr, albo dodaj mapowanie ścieżek.",
     "read-only: checking works, fixing doesn't": "tylko odczyt: sprawdzanie działa, naprawianie nie",
+    "Napisync has no permission to read this folder. Check the user and group in the .env file.":
+        "Napisync nie ma prawa czytać tego folderu. Sprawdź użytkownika i grupę w pliku .env.",
+    "Not found. Mount the library under the same path as in Sonarr, or enter the paths below.":
+        "Nie znaleziono. Podłącz bibliotekę pod tą samą ścieżką co w Sonarrze albo wpisz ścieżki poniżej.",
     "Bazarr is translating": "Bazarr tłumaczy",
     "Bazarr is asking the subtitle providers": "Bazarr pyta serwisy z napisami",
     "Looking for CC in the picture now": "Szukam CC w obrazie",
+    "{app} refused the API key. Copy it again from its settings.": "{app} nie przyjął klucza API. Skopiuj go jeszcze raz z jego ustawień.",
     "The page is out of date. Reload it and try again.": "Strona jest nieaktualna. Odśwież ją i spróbuj jeszcze raz.",
     " until {when}": " na {when}",
     " for the working hours": " na godziny pracy",
@@ -1173,8 +1223,9 @@ MESSAGES = {
         "plik wygląda na UTF-16 bez oznaczenia kodowania albo nie jest tekstem",
     "the file is {size} MB, too much for subtitles (at most {x} MB)": "plik ma {size} MB, to za dużo jak na napisy (najwyżej {x} MB)",
     "no time in the file can be read": "nie da się odczytać żadnego czasu w pliku",
-    "unsupported old encoding for language {lang}": "nieobsługiwane stare kodowanie dla języka {lang}",
     "damaged file (invalid characters despite its encoding mark)": "uszkodzony plik (niepoprawne znaki mimo oznaczenia kodowania)",
+    "the encoding can't be recognised for certain": "nie da się na pewno rozpoznać kodowania",
+    "unsupported old encoding for language {lang}": "nieobsługiwane stare kodowanie dla języka {lang}",
     "The file has changed in the meantime, so nothing was saved. Try again.":
         "Plik zmienił się w międzyczasie, więc nic nie zapisano. Spróbuj ponownie.",
     "saving subtitles": "zapis napisów",
@@ -1209,45 +1260,45 @@ MESSAGES = {
     "This change can't be undone: it already is, or its backup was deleted.":
         "Tej zmiany nie da się cofnąć: jest już cofnięta albo jej kopie usunięto.",
     "Nothing was saved: {x}.": "Nic nie zapisano: {x}.",
+    "Nothing was saved: the text after the fix differs from the original (lines: {cues} and {cues2}; words: {some}).":
+        "Nic nie zapisano: tekst po poprawce różni się od oryginału (kwestii: {cues} i {cues2}; słowa: {some}).",
+    "Nothing was saved: the text after the fix differs from the original (lines: {cues} and {cues2}).":
+        "Nic nie zapisano: tekst po poprawce różni się od oryginału (kwestii: {cues} i {cues2}).",
     "the saved file differs from what should be in it": "zapisany plik różni się od tego, co miało w nim być",
     "After seeking, the copy looks different from the original.": "Kopia po przewinięciu wygląda inaczej niż oryginał.",
     "The folder of the movie is gone. The backup of the original stays.": "Folderu filmu już nie ma. Kopia oryginału zostaje.",
     "The file has since been changed outside Napisync, so nothing was changed. You can bring back the original anyway: the current version goes to the backup.":
         "Plik zmienił się od tamtej pory poza Napisync, więc nic nie zmieniono. Możesz przywrócić oryginał mimo to: obecna wersja trafi do kopii.",
     "{basename} is too big for subtitles, so it stays as it is": "{basename} jest za duży jak na napisy, więc zostaje bez zmian",
-    "Nothing was saved: the text after the fix differs from the original (lines: {cues} and {cues2}; words: {some}).":
-        "Nic nie zapisano: tekst po poprawce różni się od oryginału (kwestii: {cues} i {cues2}; słowa: {some}).",
-    "Nothing was saved: the text after the fix differs from the original (lines: {cues} and {cues2}).":
-        "Nic nie zapisano: tekst po poprawce różni się od oryginału (kwestii: {cues} i {cues2}).",
     "The file has no CC marker that Napisync can cut out.": "W pliku nie ma znacznika CC, który Napisync umie wyciąć.",
     "This file has a newer change: undo that one first.": "Ten plik ma nowszą zmianę: najpierw cofnij ją.",
     "Frames with CC: {found}. Picture, sound and subtitles unchanged.": "Klatki z CC: {found}. Obraz, dźwięk i napisy bez zmian.",
-    "Bazarr hit an error searching for this {what} ({err}). Bazarr → System → Logs has the details; often it's a subtitle provider failing or Bazarr not being able to read the file":
-        "Bazarr zgłosił błąd przy szukaniu ({err}). Szczegóły są w Bazarr → System → Logs. Zwykle zawodzi serwis z napisami albo Bazarr nie widzi pliku filmu",
-    "this {what} has no languages profile in Bazarr, so Bazarr can't search for it: open it in Bazarr, set a languages profile, then try again":
-        "ten tytuł nie ma w Bazarrze profilu językowego, więc Bazarr go nie szuka. Ustaw mu profil w Bazarrze i spróbuj ponownie",
-    "the subtitle can't be fixed": "napisów nie da się naprawić",
+    "Dubbarr is replacing this file; the new one is checked when it arrives.":
+        "Dubbarr podmienia ten plik. Nowy zostanie sprawdzony, gdy się pojawi.",
     "Bazarr doesn't have this {x} yet, even after asking it to sync from {x2}":
         "Bazarr nadal nie zna tego tytułu, choć został poproszony o synchronizację ({x2}).",
+    "Path mapping added automatically": "Dodano mapowanie ścieżek",
     "Bazarr has no languages profile with your language: create one in Bazarr → Settings → Languages, then try again":
         "Bazarr nie ma profilu z Twoim językiem. Utwórz go w Bazarr → Settings → Languages i spróbuj ponownie",
+    "Bazarr doesn't have this {what} yet: let Bazarr sync with {x} (Bazarr → System → Tasks), then try again":
+        "Bazarr nie zna jeszcze tego tytułu. Uruchom w nim synchronizację z {x} (Bazarr → System → Tasks) i spróbuj ponownie",
+    "This feature is switched off in Napisync.": "Ta funkcja jest wyłączona w Napisync.",
+    "this {what} has no languages profile in Bazarr, so Bazarr can't search for it: open it in Bazarr, set a languages profile, then try again":
+        "ten tytuł nie ma w Bazarrze profilu językowego, więc Bazarr go nie szuka. Ustaw mu profil w Bazarrze i spróbuj ponownie",
     "Agrees with the subtitles": "Zgadza się z napisami",
+    "{title} keeps files under {root}; in Napisync that's {best} ({votes} of {sample} folders checked were found there). Change it in Settings if wrong.":
+        "{title} trzyma pliki w {root}, a w Napisync to {best} (znalezione foldery: {votes} z {sample} sprawdzonych). Jeśli to pomyłka, zmień to w Ustawieniach.",
+    "the file is hardlinked (probably still seeding), so it wasn't rewritten":
+        "plik ma drugie dowiązanie (hardlink), pewnie nadal jest udostępniany, więc zostaje bez zmian",
     "the remuxed file didn't check out (tracks or length changed)": "przepakowany plik nie przeszedł kontroli (inne ścieżki albo długość)",
-    "Path mapping added automatically": "Dodano mapowanie ścieżek",
+    "Bazarr hit an error searching for this {what} ({err}). Bazarr → System → Logs has the details; often it's a subtitle provider failing or Bazarr not being able to read the file":
+        "Bazarr zgłosił błąd przy szukaniu ({err}). Szczegóły są w Bazarr → System → Logs. Zwykle zawodzi serwis z napisami albo Bazarr nie widzi pliku filmu",
+    "Two measurements": "Dwa pomiary",
     "Napisync can't write next to the video (media read-only?).":
         "Napisync nie może zapisać pliku obok filmu. Biblioteka jest chyba tylko do odczytu.",
     "Bazarr can't find the video file: check Bazarr's path mappings and that the folder is mounted in Bazarr's container (Bazarr → System → Status lists folders it can't reach)":
         "Bazarr nie widzi pliku filmu. Sprawdź w Bazarrze mapowanie ścieżek i to, czy folder jest zamontowany w jego kontenerze (Bazarr → System → Status pokazuje foldery, do których nie sięga)",
-    "Bazarr doesn't have this {what} yet: let Bazarr sync with {x} (Bazarr → System → Tasks), then try again":
-        "Bazarr nie zna jeszcze tego tytułu. Uruchom w nim synchronizację z {x} (Bazarr → System → Tasks) i spróbuj ponownie",
-    "the file is hardlinked (probably still seeding), so it wasn't rewritten":
-        "plik ma drugie dowiązanie (hardlink), pewnie nadal jest udostępniany, więc zostaje bez zmian",
-    "{title} keeps files under {root}; in Napisync that's {best} ({votes} of {sample} folders checked were found there). Change it in Settings if wrong.":
-        "{title} trzyma pliki w {root}, a w Napisync to {best} (znalezione foldery: {votes} z {sample} sprawdzonych). Jeśli to pomyłka, zmień to w Ustawieniach.",
-    "Two measurements": "Dwa pomiary",
-    "Dubbarr is replacing this file; the new one is checked when it arrives.":
-        "Dubbarr podmienia ten plik. Nowy zostanie sprawdzony, gdy się pojawi.",
-    "This feature is switched off in Napisync.": "Ta funkcja jest wyłączona w Napisync.",
+    "the subtitle can't be fixed": "napisów nie da się naprawić",
 }
 
 # one, 2-4, 5 and more

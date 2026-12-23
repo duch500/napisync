@@ -1,0 +1,35 @@
+{% extends "base.html" %}{% from "_macros.html" import ic %}{% from "_fields.html" import inp, sel, area with context %}
+{% block title %}{{ _('First steps') }}{% endblock %}
+{% block content %}
+<div class="row"><h1>{{ _('First steps') }}</h1><a class="push mut" href="/movies">{{ _('Skip') }}</a></div>
+<ol class="steps" aria-label="{{ _('Steps') }}">{% for k, name in steps.items() %}<li{% if k == step %} aria-current="step"{% endif %}><a href="?step={{ k }}">{{ name }}</a></li>{% endfor %}</ol>
+<form id="welcome" class="card" data-step="{{ step }}" data-next="?step={{ after }}">
+{% if step == 'connect' %}<h2>{{ _('Where your library is') }}</h2>
+  <p class="mut">{{ _('Napisync takes the list of series and movies from Sonarr and Radarr. One of them is enough. It only reads from them.') }}</p>
+  {% for a, n, port in (('sonarr', 'Sonarr', 8989), ('radarr', 'Radarr', 7878)) %}{{ inp(a ~ '_url', _('{app}: address', app=n), ph='http://192.168.1.10:' ~ port) }}
+  {{ inp(a ~ '_api_key', _('{app}: API key', app=n), 'password', _('In {app}: Settings → General → API Key.', app=n)) }}
+  <p class="result" data-app="{{ a }}" role="status"></p>{% endfor %}
+  <p class="mut">{{ _('Bazarr, Jellyfin and Plex are optional. You can connect them later in Settings.') }}</p>
+{% elif step == 'folders' %}<h2>{{ _('Can Napisync see the files') }}</h2>
+  <p class="mut">{{ _('Checks the main folders of Sonarr and Radarr. May wake sleeping disks.') }}</p>
+  <div id="folders" role="status"><p>{{ _('Checking…') }}</p></div>
+  {{ area('path_mappings', _('Different paths'), _('Only needed when a folder isn\'t found. One per line: path in Sonarr=path in Napisync'), '/tv=/data/media/tv') }}
+  <div class="row"><button class="btn" type="button" id="again">{{ _('Check again') }}</button></div>
+{% elif step == 'languages' %}<h2>{{ _('Which subtitles matter to you') }}</h2>
+  {{ sel('subtitle_language', _('First language'), lang_choices()) }}
+  {{ sel('second_language', _('Second language'), [('', _('None'))] + lang_choices(), _('Each language has its own result. You can add more in Settings.')) }}
+  {{ sel('home_language', _('Audio that needs no subtitles'), [('', _('None: always check'))] + lang_choices(), _('Your own language, for example. When a video has audio only in it, missing subtitles are no problem.')) }}
+{% elif step == 'hours' %}<h2>{{ _('When it may work') }}</h2>
+  <p class="mut">{{ _('Measuring uses the processor and reads from the disks, so in the background Napisync works only in these hours. What you click is done right away.') }}</p>
+  {{ inp('check_hours', _('Hours'), help=_('For example 10-19 or 22-6. Empty: all day.'), ph=_('all day')) }}
+  {{ sel('time_zone', _('Time zone'), zones(), _('The server\'s time now: {time}.', time=clock)) }}
+{% else %}<h2>{{ _('Ready') }}</h2>
+  <p>{{ _('Dry run is on: Napisync checks subtitles and shows what it would change, but writes nothing. You switch it off in Settings when you trust the results.') }}</p>
+  <p>{{ _('Now choose one title, open it and press “Check”. A file takes a few minutes. Titles you mark as monitored are then checked in the background.') }}</p>
+  <div class="row">{% if apps.radarr %}<a class="btn pri" href="/movies">{{ _('Choose a movie') }}</a>{% endif %}{% if apps.sonarr %}<a class="btn{{ '' if apps.radarr else ' pri' }}" href="/series">{{ _('Choose a series') }}</a>{% endif %}{% if not apps.sonarr and not apps.radarr %}<a class="btn pri" href="?step=connect">{{ _('Connect Sonarr or Radarr') }}</a>{% endif %}</div>
+{% endif %}
+{% if step != 'done' %}<p class="msg" id="problem" role="alert" hidden></p>
+  <div class="row">{% if before %}<a class="btn" href="?step={{ before }}">{{ _('Back') }}</a>{% endif %}<button class="btn pri push" id="next">{{ _('step|Next') }}</button></div>{% endif %}
+</form>
+{% endblock %}
+{% block script %}<script src="/static/welcome.js?v={{ version }}"></script>{% endblock %}

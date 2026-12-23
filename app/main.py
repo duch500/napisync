@@ -20,7 +20,7 @@ from . import arr, asr, auth, bazarr, clips, db, features, history, i18n, langua
 from .engine import JOB_NAMES, engine, job_text
 from .i18n import say
 
-__version__ = "0.7.3"
+__version__ = "0.8.0"
 UPSTREAM = "Subarr 0.18.1"
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
@@ -336,7 +336,7 @@ async def setup_post(request: Request):
     settings.set("auth_method", method)
     settings.set("auth_required", required)
     settings.set("ui_language", i18n.ui())
-    resp = RedirectResponse("/settings?welcome=1", 303)
+    resp = RedirectResponse("/welcome", 303)
     _login_cookie(resp, request, user)
     return resp
 
@@ -694,7 +694,63 @@ def settings_page(request: Request):
     return render(request, "settings.html", clip_usage=(n, i18n.size(size)), wanted=languages.wanted(), s=settings.all_public(), base_url=base, media_writable=settings.get("_media_writable"),
                   whisper_ok=asr.available(), cuda=asr.cuda_ok(), models=asr.MODELS, gen_models=asr.GEN_MODELS,
                   username=(db.q1("SELECT username FROM users") or {}).get("username", ""),
-                  events=words(notify.EVENTS), welcome=request.query_params.get("welcome"))
+                  events=words(notify.EVENTS), **schedule_clock())
+
+
+STEPS = {"connect": "Sonarr and Radarr", "folders": "Folders", "languages": "Languages", "hours": "Working hours", "done": "Ready"}
+
+
+def zone_choices():
+    return [("", i18n.t("As on the server ({zone})", zone=settings.server_zone())), *((z, z) for z in settings.zones())]
+
+
+def schedule_clock():
+    return {"clock": settings.local_now().strftime("%H:%M"), "zones": zone_choices}
+
+
+@app.get("/welcome", response_class=HTMLResponse)
+def welcome_page(request: Request):
+    """The first steps after installing. Can be opened again at any time: it only shows and saves ordinary settings."""
+    order = list(STEPS)
+    step = request.query_params.get("step")
+    n = order.index(step) if step in STEPS else 0
+    return render(request, "welcome.html", step=order[n], steps=words(STEPS), before=order[n - 1] if n else "", after=order[min(n + 1, len(order) - 1)],
+                  s=settings.all_public(), **schedule_clock())
+
+
+def look_at_folders(mappings):
+    """[{path, local, ok, text}] of the main folders of Sonarr and Radarr. Reads the library: only after a click."""
+    out = []
+    for name in arr.configured_apps():
+        try:
+            paths = [r["path"].rstrip("/") for r in arr.client(name).get("/rootfolder") or [] if r.get("path")]
+        except arr.ArrError as e:
+            out.append({"path": name.title(), "local": name.title(), "ok": False, "text": i18n.tr(str(e))})
+            continue
+        for p in paths:
+            local = settings.map_path(p, text=mappings)
+            try:
+                with os.scandir(local) as found:
+                    full = any(e.is_dir() for e in found)
+                text = i18n.t("Found, with permission to write.") if os.access(local, os.W_OK) else i18n.t("Found, read-only: enough for checking, not for fixing.")
+                if not full:
+                    text = i18n.t("The folder is empty. Is the disk or the network share mounted?")
+            except PermissionError:
+                full, text = False, i18n.t("Napisync has no permission to read this folder. Check the user and group in the .env file.")
+            except OSError:
+                full, text = False, i18n.t("Not found. Mount the library under the same path as in Sonarr, or enter the paths below.")
+            out.append({"path": p, "local": local, "ok": full, "text": text})
+    return out
+
+
+@app.post("/api/welcome/folders")
+async def api_welcome_folders(request: Request):
+    data = await body(request)
+    mappings = str(data.get("path_mappings") or "")[:4000]
+    folders = await asyncio.to_thread(look_at_folders, mappings)
+    if not folders:
+        return JSONResponse({"error": i18n.t("Connect Sonarr or Radarr first.")}, 400)
+    return {"folders": folders}
 
 
 # ------------------------------------------------------------------ JSON API
@@ -1291,7 +1347,7 @@ SETTING_TYPES = {
     "bazarr_set_profile": bool, "bazarr_profile": str,
     "check_clips": int, "min_clips": int, "clip_seconds": int, "sync_tolerance": float, "skip_edges_sec": int,
     "whisper_device": str, "check_model": str, "generate_model": str, "cpu_threads": int, "quiet_hours": str,
-    "check_hours": str, "check_days": list, "ui_language": str, "home_language": str,
+    "check_hours": str, "check_days": list, "ui_language": str, "home_language": str, "time_zone": str,
     "max_line_chars": int, "whisper_idle_minutes": int, "video_backup_days": int,
     "dubbarr_url": str, "dubbarr_api_key": str, "dubbarr_nodub": bool,
     "anime_detect": bool, "anime_auto_generate": bool, "anime_dub_tolerance": float,
@@ -1349,6 +1405,7 @@ async def api_settings(request: Request):
            (k == "whisper_device" and v not in ("auto", "cpu", "cuda")) or \
            (k == "subtitle_language" and v not in languages.LANGS) or \
            (k in ("second_language", "home_language") and v and v not in languages.LANGS) or (k == "ui_language" and v not in i18n.UI) or \
+           (k == "time_zone" and v and v not in settings.zones()) or \
            (k in ("quiet_hours", "check_hours") and v and not re.match(r"^\d{1,2}-\d{1,2}$", v)):
             errors.append(k)
             continue
@@ -1364,6 +1421,8 @@ async def api_settings(request: Request):
 def settings_changed(before):
     """After any change: note it in the history, and do what it calls for."""
     diff = history.note_settings(before)
+    if "time_zone" in diff:
+        settings.apply_zone()
     if {"subtitle_language", "second_language", "more_languages"} & set(diff):
         results.languages_changed()
         for i in db.q("SELECT app, item_id FROM items"):
@@ -1442,6 +1501,8 @@ async def api_test(request: Request, app_name: str):
         st = arr.client(app_name, url, key).status() or {}
         return {"ok": True, "version": st.get("version", "?")}
     except arr.ArrError as e:
+        if str(e).endswith("HTTP 401"):
+            return JSONResponse({"ok": False, "error": i18n.t("{app} refused the API key. Copy it again from its settings.", app=app_name.title())}, 400)
         return JSONResponse({"ok": False, "error": i18n.tr(str(e))}, 400)
 
 

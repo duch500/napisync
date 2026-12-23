@@ -116,7 +116,7 @@ with TestClient(main.app, base_url="http://localhost") as c:
     r = c.post("/api/settings", headers=H, json={"ui_language": "en"})
     check(r.status_code == 200 and c.post("/api/settings", headers=H, json={"ui_language": "xx"}).status_code == 400, "chosen in Settings, only one that exists")
     PAGES = ["/movies", "/movies?view=table", "/movies?state=review", "/series", *(f"/item/radarr/{n}" for n in range(1, 6)),
-             *(f"/queue?tab={t}" for t in main.TABS), "/tasks", "/history", "/activity", "/settings", "/settings?welcome=1", "/logs",
+             *(f"/queue?tab={t}" for t in main.TABS), "/tasks", "/history", "/activity", "/settings", *(f"/welcome?step={s}" for s in main.STEPS), "/logs",
              "/rate/radarr/5/pol", "/offers/radarr/5/pol", f"/change/{ch['id']}"]
     engine.enqueue("full_scan")
     engine.enqueue("check_now", "radarr", 1)

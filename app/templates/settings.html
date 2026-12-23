@@ -1,16 +1,10 @@
-{% extends "base.html" %}{% from "_macros.html" import ic %}
+{% extends "base.html" %}{% from "_macros.html" import ic %}{% from "_fields.html" import lab, tog, inp, sel, area with context %}
 {% block title %}{{ _('Settings') }}{% endblock %}
-{% macro lab(key, name, help='') %}<div><label for="s-{{ key }}">{{ name }}</label>{% if help %}<small>{{ help }}</small>{% endif %}{% if s[key ~ '_from_env'] %}<small class="y">{{ _('Set in the .env file.') }}</small>{% endif %}</div>{% endmacro %}
-{% macro tog(key, name, help='') %}<div class="f t">{{ lab(key, name, help) }}<span class="sw"><input type="checkbox" id="s-{{ key }}" name="{{ key }}" {{ 'checked' if s[key] }} {{ 'disabled' if s[key ~ '_from_env'] }}><i></i></span></div>{% endmacro %}
-{% macro inp(key, name, type='text', help='', ph='', test='') %}<div class="f">{{ lab(key, name, help) }}<div class="row" style="flex-wrap:nowrap"><input id="s-{{ key }}" type="{{ type }}" name="{{ key }}" value="{{ s[key] if s[key] is not none }}" placeholder="{{ ph }}" autocomplete="{{ 'new-password' if type == 'password' else 'off' }}" {{ 'step=any' if type == 'number' }} {{ 'disabled' if s[key ~ '_from_env'] }}>{% if test %}<button type="button" class="btn" data-test="{{ test }}">Test</button>{% endif %}</div></div>{% endmacro %}
-{% macro sel(key, name, opts, help='') %}<div class="f">{{ lab(key, name, help) }}<select id="s-{{ key }}" name="{{ key }}" {{ 'disabled' if s[key ~ '_from_env'] }}>{% for v, n in opts %}<option value="{{ v }}" {{ 'selected' if s[key] == v }}>{{ n }}</option>{% endfor %}</select></div>{% endmacro %}
-{% macro area(key, name, help='', ph='') %}<div class="f">{{ lab(key, name, help) }}<textarea id="s-{{ key }}" name="{{ key }}" placeholder="{{ ph }}" {{ 'disabled' if s[key ~ '_from_env'] }}>{{ s[key] }}</textarea></div>{% endmacro %}
 {% macro act(name, help='') %}<div class="f"><div><b>{{ name }}</b>{% if help %}<small>{{ help }}</small>{% endif %}</div><div class="row">{{ caller() }}</div></div>{% endmacro %}
 {% macro copyfield(name, value) %}{% call act(name) %}<div class="row" style="flex-wrap:nowrap;width:100%"><input readonly value="{{ value }}" aria-label="{{ name }}"><button type="button" class="btn" data-copy>{{ _('Copy') }}</button></div>{% endcall %}{% endmacro %}
 {% set SECS = [('look',_('Appearance and language')),('pol',_('Fixing')),('lang',_('Subtitle languages')),('con',_('Connections')),('time',_('Schedule')),('meas',_('Measuring and clips')),('back',_('Backups')),('not',_('Notifications')),('sec',_('Security')),('diag',_('Diagnostics')),('about',_('About'))] %}
 {% block content %}
 <div class="row"><h1>{{ _('Settings') }}</h1><button class="btn pri push" type="button" id="save-settings">{{ _('Save') }}</button></div>
-{% if welcome %}<div class="flash info">{{ _('Connect Sonarr or Radarr and press “Save”. Dry run is on: Napisync checks the library and shows what it would change, but writes nothing.') }}</div>{% endif %}
 <input type="search" id="find" placeholder="{{ _('Search settings') }}" aria-label="{{ _('Search settings') }}" style="width:100%;max-width:420px">
 <form id="settings" class="sets">
 <div class="menu" role="navigation" aria-label="{{ _('Settings sections') }}">{% for k, n in SECS %}<a href="#{{ k }}">{{ n }}</a>{% endfor %}</div>
@@ -82,6 +76,7 @@
   <div class="f"><div><b>{{ _('Days') }}</b></div><div class="days">{% for d in (_('Mon'),_('Tue'),_('Wed'),_('Thu'),_('Fri'),_('Sat'),_('Sun')) %}<label><input type="checkbox" name="check_days" value="{{ loop.index0 }}" aria-label="{{ d }}" {{ 'checked' if loop.index0 in (s.check_days or []) }}><span>{{ d }}</span></label>{% endfor %}</div></div>
   {{ inp('check_hours', _('Hours'), help=_('For example 10-19 or 22-6. Empty: all day.'), ph=_('all day')) }}
   {% if features.GENERATE %}{{ inp('quiet_hours', _('Hours for generating subtitles'), help=_('For example 1-7. Empty: all day.'), ph=_('all day')) }}{% endif %}
+  {{ sel('time_zone', _('Time zone'), zones(), _('The server\'s time now: {time}.', time=clock)) }}
   {{ inp('scan_interval_min', _('Library scan every (minutes)'), 'number') }}</div>
 
 <div class="card" data-sec="meas"><h2>{{ _('When subtitles are in sync') }}</h2>

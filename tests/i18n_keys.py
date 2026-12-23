@@ -60,7 +60,7 @@ def constants():
     from app import i18n, main, notify
     return [*(v[0] for v in i18n.STATUS.values()), *i18n.DOING.values(), *i18n.SETTINGS.values(), *i18n.EVENTS.values(), *i18n.DAYS,
             *i18n._SHOWN.values(), *notify.EVENTS.values(), *(v[0] for v in main.TABS.values()), *main.FILTERS.values(), *main.SORTS.values(),
-            *main.SHOWS.values(), *(r[0] for r in main.REPORT), *main.KINDS.values(), *main.CHANGE_STATUS.values(),
+            *main.SHOWS.values(), *main.STEPS.values(), *(r[0] for r in main.REPORT), *main.KINDS.values(), *main.CHANGE_STATUS.values(),
             *(x for v in main.LANE_INFO.values() for x in v), *(m[1] for m in main.REGEN_MODELS), main.PAUSE]
 
 
