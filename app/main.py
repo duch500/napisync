@@ -15,10 +15,10 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import arr, asr, auth, bazarr, clips, db, features, history, languages, logs, notify, peer, plex, polish, redact, results, settings, vocab, writer
+from . import arr, asr, auth, bazarr, clips, db, features, history, languages, logs, notify, peer, plex, polish, redact, report, results, settings, vocab, writer
 from .engine import JOB_NAMES, engine, job_text
 
-__version__ = "0.6.0"
+__version__ = "0.7.3"
 UPSTREAM = "Subarr 0.18.1"
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
@@ -34,6 +34,7 @@ async def lifespan(_app):
     redact.install()   # again: the server may have set up its log outputs after this module was loaded
     db.conn()
     settings.ensure_bootstrap()
+    redact.clean_database()
     if os.environ.get("SUBARR_NO_WORKER") != "1":
         engine.start()
     yield
@@ -68,6 +69,7 @@ templates.env.filters["clocktime"] = lambda t: datetime.fromtimestamp(t).strftim
 templates.env.filters["langpl"] = polish.lang
 templates.env.filters["zipself"] = lambda xs: [(x, x) for x in xs]
 templates.env.filters["langname"] = languages.polish
+templates.env.filters["langadj"] = lambda c: re.sub(r"(ski|cki)$", r"\1e", languages.polish(c))      # napisy polskie
 templates.env.filters["basename"] = lambda p: os.path.basename(p or "")
 templates.env.filters["mmss"] = lambda t: f"{int(t // 60)}:{int(t % 60):02d}" if t is not None else ""
 templates.env.globals["STATUS"] = STATUS
@@ -187,6 +189,22 @@ def job_label(job):
     return polish.DOING.get(job[0], first) + text[len(first):] if first and text.startswith(first) else text
 
 
+def now_text():
+    """The line at the top of every page: what's being done, what comes next, and what waits for the working hours."""
+    ready, checks, heavy = engine.queue_split()
+    t, rest = settings.local_now(), [f"{ready} w kolejce"] if ready else []
+    if not engine.paused:
+        for n, allowed in ((checks, settings.checks_allowed), (heavy, settings.generation_allowed)):
+            if n:
+                when = settings.next_open(allowed, t)
+                rest.append(polish.plural(n, "czeka", "czekają", "czeka") + (f" na {when}" if when else " na godziny pracy"))
+    if engine.current:
+        return job_label(engine.current) + (f" ({', '.join(rest)})" if rest else "")
+    if engine.paused:
+        return "Wstrzymane" + (f" ({checks + heavy} w kolejce)" if checks + heavy else "")
+    return "" if ready else ", ".join(rest)
+
+
 def look(request):
     """How this browser wants the pages to look: the theme, the animations and the folded menu are its own choice."""
     theme = request.cookies.get("napisync_theme")
@@ -210,7 +228,7 @@ def render(request, name, **ctx):
         "current": job_label(engine.current),
         "queued": engine.queue_size(),
         "paused": engine.paused,
-        "scheduled": engine.waiting_for_schedule(),
+        "now": now_text(),
         "planned": (db.q1("SELECT COUNT(*) n FROM planned") or {}).get("n", 0),
         "unseen": len(history.unseen()),
         "missing": {a: m for a in ("sonarr", "radarr") if (m := settings.get(f"_missing_{a}"))},
@@ -336,7 +354,7 @@ def home():
 
 FILTERS = {     # library: which titles to show. The last four came with Subarr's pages and still work in old links
     "": "Wszystkie", "review": "Do oceny", "resync": "Rozjechane", "bad": "Nie do naprawienia", "missing": "Brak napisów",
-    "unseen": "Naprawione, nieobejrzane", "cc": "CC w obrazie", "busy": "W trakcie podmiany", "green": "Zgodne", "na": "Nie dotyczy",
+    "unseen": "Naprawione, nieobejrzane", "cc": "CC w obrazie", "notes": "Uwagi do treści", "busy": "W trakcie podmiany", "green": "Zgodne", "na": "Nie dotyczy",
     "none": "Niesprawdzone", "red": "Rozjechane lub brak", "yellow": "Do sprawdzenia", "gen": "Potrzebują nowych napisów"}
 SORTS = {"title": "Według tytułu", "problems": "Najpierw problemy", "new": "Od najnowszych"}
 SHOWS = {"all": "Wszystkie", "monitored": "Monitorowane", "unmonitored": "Niemonitorowane"}
@@ -404,6 +422,7 @@ def library(request, app_name, page_title):
     total = len(items)
     found = results.by_item(app_name)
     captions = {r["item_id"]: r["n"] for r in db.q("SELECT item_id, COUNT(*) n FROM files WHERE app=? AND cc>0 GROUP BY item_id", (app_name,))}
+    notes = results.with_notes(app_name)
     unseen = {}
     for r in history.unseen(app_name):
         unseen[r["item_id"]] = unseen.get(r["item_id"], 0) + 1
@@ -421,7 +440,7 @@ def library(request, app_name, page_title):
         i["cc"] = captions.get(i["item_id"], 0)
         i["in"] = {"", i["state"] or "none"} | {k for k, on in (
             ("review", sts & {"review", "image_only", "error"}), ("resync", sts & set(RESYNC)), ("bad", "bad" in sts),
-            ("missing", "missing" in sts), ("unseen", i["unseen"]), ("cc", i["cc"]), ("busy", sts & set(BUSY)), ("na", sts == {"na"}),
+            ("missing", "missing" in sts), ("unseen", i["unseen"]), ("cc", i["cc"]), ("notes", notes.get(i["item_id"])), ("busy", sts & set(BUSY)), ("na", sts == {"na"}),
             ("gen", sts & set(NEEDS_NEW))) if on}
     chips = [(k, name, n) for k, name in FILTERS.items() if (n := sum(k in i["in"] for i in items)) or k in ("", state)]
     chips = [c for c in chips if c[0] not in ("red", "yellow", "gen") or c[0] == state]
@@ -463,6 +482,10 @@ def item_page(request: Request, app_name: str, item_id: int):
                                               "ORDER BY id", (app_name, item_id))}
     by_lang = {(c["file_id"], c["lang"] or (db.jload(c["extra"], {}) or {}).get("lang")): c for c in db.q(
         "SELECT * FROM changes WHERE app=? AND item_id=? AND status='active' AND kind!='strip_cc' ORDER BY id", (app_name, item_id))}
+    origins = {}        # where the words of each subtitle came from: a later shift doesn't change that, a translation does
+    for c in db.q("SELECT file_id, lang, extra FROM changes WHERE app=? AND item_id=? AND status='active' AND kind IN ('bazarr', 'translate') "
+                  "ORDER BY id", (app_name, item_id)):
+        origins[c["file_id"], c["lang"]] = (db.jload(c["extra"], {}) or {}).get("origin")
     cuts = {c["file_id"]: {**c, **(db.jload(c["extra"], {}) or {})} for c in db.q(
         "SELECT * FROM changes WHERE app=? AND item_id=? AND status='active' AND kind='strip_cc' ORDER BY id", (app_name, item_id))}
     dubs = peer.files(app_name, item_id) if peer.configured() else {}
@@ -497,8 +520,12 @@ def item_page(request: Request, app_name: str, item_id: int):
         others = results.others(app_name, f["file_id"])
         for r in f["results"]:
             r["lang"] = r.get("lang") or languages.wanted()[0]
+        for r in f["results"]:
             r["others"] = others.get(r["lang"], [])
+            r["failed"] = results.why_failed(app_name, f["file_id"], r["lang"])
+            r["origin"] = origins.get((f["file_id"], r["lang"]))
             r["good"] = r["status"] in (*GOODS, "na", "ignored") and not r["others"] and not (r["v"].get("content"))
+            r["translate"] = r["lang"] != "eng" and any(x["lang"] == "eng" and x["status"] in ("in_sync", "fixed", "replaced") for x in f["results"])
             r["watch"] = bool(r["change"] and r["change"]["kind"] in history.TIMES)
         many = len(f["results"]) > 3
         f["shown"] = [r for n, r in enumerate(f["results"]) if not many or n < 2 or not r["good"] or r["watch"]]
@@ -517,6 +544,9 @@ def item_page(request: Request, app_name: str, item_id: int):
     item["anime_why"] = engine.anime_reason(item)
     auto_item = dict(item, anime=None)
     item["anime_auto"] = engine.anime_reason(auto_item)
+    drawn = {str(g).lower() for g in item["m"].get("genres") or []} & {"animation", "anime"}
+    item["anime_ask"] = bool(item["anime"] is not None or item["anime_auto"] or drawn or
+                             str(item["m"].get("original_language") or "").lower() == "japanese")     # elsewhere it only takes up room
     return render(request, "item.html", keep_sdh=settings.get("keep_sdh_forced"), item=item, app_name=app_name, seasons=seasons, log=log, bulk=bulk,
                   dubbarr_link=peer.link(f"/item/{app_name}/{item_id}") if peer.configured() else "",
                   s=item["s"] if "s" in item else db.jload(item["summary"], {}) or {})
@@ -551,7 +581,7 @@ def logs_page(request: Request):
     return render(request, "logs.html", rows=logs.listed(level), level=level)
 
 
-KINDS = {"retime": "Poprawione czasy", "manual": "Przesunięte ręcznie", "bazarr": "Podmiana przez Bazarra", "undo": "Cofnięcie", "settings": "Ustawienia",
+KINDS = {"retime": "Poprawione czasy", "manual": "Przesunięte ręcznie", "bazarr": "Podmiana przez Bazarra", "translate": "Tłumaczenie z Bazarra", "undo": "Cofnięcie", "settings": "Ustawienia",
          "clean": "Usunięte kody formatowania", "remove_sidecar": "Odłożone napisy", "remove_embedded": "Usunięta ścieżka",
          "generate": "Wygenerowane napisy", "realign": "Poprawione linia po linii", "recase": "Poprawione wielkie litery", "strip_cc": "CC wycięte z filmu"}
 CHANGE_STATUS = {"active": "obowiązuje", "restored": "cofnięte", "done": "obowiązuje", "expired": "kopia usunięta"}
@@ -593,6 +623,19 @@ def rate_page(request: Request, app_name: str, file_id: int, lang: str):
     return render(request, "rate.html", f=f, r=r, lang=lang, place=here + 1, waiting=len(waiting), next=rest[0] if rest else None,
                   clip=clip_state(app_name, file_id, r["sig"]), max_shift=MAX_SHIFT,
                   other=next((c for c in languages.wanted() if c != lang), ""))
+
+
+@app.get("/offers/{app_name}/{file_id}/{lang}", response_class=HTMLResponse)
+def offers_page(request: Request, app_name: str, file_id: int, lang: str):
+    at = one_file({"app": app_name, "file_id": file_id, "lang": lang})
+    if not at:
+        return RedirectResponse("/", 303)
+    f = db.q1("SELECT f.*, i.title FROM files f JOIN items i ON i.app=f.app AND i.item_id=f.item_id WHERE f.app=? AND f.file_id=?", (app_name, file_id))
+    if not f:
+        return RedirectResponse("/", 303)
+    return render(request, "offers.html", f=f, r=results.rows(app_name, file_id)[lang], lang=lang, offers=engine.offers.get(at),
+                  asking=at not in engine.offers and engine.offers_wanted(*at),
+                  running=engine.current == ("offers", *at), failed=results.why_failed(*at))
 
 
 @app.get("/change/{cid}", response_class=HTMLResponse)
@@ -719,8 +762,17 @@ def progress():
     p = engine.progress
     if not p:
         return None
+    s = int(time.time() - p["since"])
+    spent = f", {s // 60} min {s % 60} s" if s >= 60 else f", {s} s"
+    share = f", {min(100, round(100 * p['n'] / p['of']))}%" if p["of"] else ""
     if p["what"] == "clips":
         text = f"Przygotowuję klipy, {p['n']} z {p['of']}" if p["of"] else "Przygotowuję klipy"
+    elif p["what"] == "bazarr":
+        text = "Czekam na Bazarra" + share + spent
+    elif p["what"] == "translate":
+        text = "Bazarr tłumaczy" + share + spent
+    elif p["what"] == "offers":
+        text = "Bazarr pyta serwisy z napisami" + spent
     elif p["what"] == "cc":
         text = "Szukam CC w obrazie"
     elif p["what"] == "cut":
@@ -736,7 +788,7 @@ def api_status():
     seen = db.q1("SELECT MAX((SELECT COALESCE(MAX(updated_at),0) FROM files), "
                  "(SELECT COALESCE(MAX(updated_at),0) FROM results)) m")
     return {"version": __version__, "busy": engine.current is not None, "current": job_label(engine.current),
-            "queued": engine.queue_size(), "paused": engine.paused, "scheduled": engine.waiting_for_schedule(),
+            "queued": engine.queue_size(), "paused": engine.paused, "now": now_text(),
             "progress": progress(), "activity": (last or {}).get("m") or 0, "results": seen["m"], "counts": counts(), "dry_run": settings.get("dry_run")}
 
 
@@ -938,6 +990,37 @@ async def api_set_aside(request: Request):
     return {"ok": True}
 
 
+@app.post("/api/bazarr/{action}")
+async def api_bazarr(request: Request, action: str):
+    """For one subtitle: the list of what Bazarr has, one from that list (by its number: what it is stays here), a translation."""
+    data = await body(request)
+    at = one_file(data)
+    if not at:
+        return JSONResponse({"error": "Niczego nie wybrano."}, 400)
+    if not bazarr.Bazarr().configured:
+        return JSONResponse({"error": "Najpierw połącz Bazarra w Ustawieniach."}, 400)
+    if action == "offers":
+        if engine.offers_wanted(*at) and at not in engine.offers:
+            return {"ok": True}       # it's being asked already
+        engine.offers.pop(at, None)
+        engine.enqueue("offers", *at)
+        return {"ok": True}
+    if action not in ("pick", "translate"):
+        return JSONResponse({"error": "Nieznane działanie."}, 400)
+    if settings.get("dry_run"):
+        return JSONResponse({"error": "Dry run jest włączony, więc pliki zostają bez zmian. Wyłączysz go w Ustawieniach."}, 400)
+    if action == "translate":
+        if at[2] == "eng":
+            return JSONResponse({"error": "Tłumaczyć można tylko z angielskiego na inny język."}, 400)
+        engine.enqueue("translate", *at)
+        return {"ok": True}
+    listed, n = engine.offers.get(at) or {"rows": []}, data.get("n")
+    if type(n) is not int or not 0 <= n < len(listed["rows"]) or data.get("at") != listed["at"]:
+        return JSONResponse({"error": "Lista napisów jest nieaktualna. Pobierz ją jeszcze raz."}, 400)
+    engine.enqueue("pick", *at, listed["at"], n)
+    return {"ok": True}
+
+
 @app.post("/api/files/{action}")
 async def api_files(request: Request, action: str):
     data = await body(request)
@@ -1004,6 +1087,19 @@ async def api_files(request: Request, action: str):
 def new_batch(items):
     """What's done with one click can be undone with one click."""
     return secrets.token_hex(6) if len(items) > 1 else None
+
+
+@app.get("/api/changes/{cid}/back")
+def api_change_back(cid: int):
+    """For the window that asks: what's there now, and what would come back. From the database only."""
+    b = history.back(cid)
+    if not b:
+        return JSONResponse({"error": "Tej zmiany nie da się cofnąć: jest już cofnięta albo jej kopie usunięto."}, 404)
+    if b["blocked"]:
+        return JSONResponse({"error": "Ten plik ma nowszą zmianę: najpierw cofnij ją."}, 409)
+    for v in (b["now"], b["then"]):
+        v["note"], v["when"] = polish.tr(v["note"]), polish.when(v.pop("ts")) if v.get("ts") else ""
+    return b
 
 
 @app.post("/api/changes/{cid}/restore")
@@ -1162,7 +1258,7 @@ SETTING_TYPES = {
     "dubbarr_url": str, "dubbarr_api_key": str, "dubbarr_nodub": bool,
     "anime_detect": bool, "anime_auto_generate": bool, "anime_dub_tolerance": float,
     "bazarr_url": str, "bazarr_api_key": str, "bazarr_replace": bool, "bazarr_candidates": int,
-    "bazarr_daily_limit": int, "notify_urls": str, "notify_events": list,
+    "bazarr_daily_limit": int, "notify_urls": str, "notify_events": list, "weekly_report": bool,
     "plex_url": str, "plex_token": str, "plex_path_mappings": str, "jellyfin_url": str, "jellyfin_api_key": str,
 }
 LIMITS = {"clip_max_mb": (50, 50000), "clip_max_days": (1, 365), "whisper_idle_minutes": (1, 240), "bazarr_candidates": (1, 10), "bazarr_daily_limit": (1, 1000), "scan_interval_min": (15, 10080), "check_clips": (3, 10), "min_clips": (2, 8), "clip_seconds": (15, 60),
@@ -1201,6 +1297,8 @@ async def api_settings(request: Request):
                 v = [e for e in v if e in notify.EVENTS]
             else:
                 v = str(v).strip()[:4000]
+                if k == "notify_urls" and (v := settings.unmask_urls(v)) is None:
+                    raise ValueError
         except (TypeError, ValueError):
             errors.append(k)
             continue
@@ -1292,7 +1390,8 @@ async def api_test(request: Request, app_name: str):
     if app_name == "jellyfin":
         data = await body(request)
         key = data.get("api_key")
-        ok, text = await asyncio.to_thread(plex.test_jellyfin, str(data.get("url") or ""), None if not key or str(key).startswith("•") else str(key))
+        ok, text = await asyncio.to_thread(plex.test_jellyfin, str(data.get("url") or ""), None if not key or str(key).startswith("•") else str(key),
+                                           str(data["mappings"])[:4000] if data.get("mappings") is not None else None)
         return {"ok": True, "version": text} if ok else JSONResponse({"ok": False, "error": text}, 400)
     if app_name not in ("sonarr", "radarr"):
         return JSONResponse({"error": "bad app"}, 400)
@@ -1312,6 +1411,15 @@ async def api_test(request: Request, app_name: str):
 async def api_test_notify(request: Request):
     ok = notify.send("digest", "próbna wiadomość", "Jeśli to widzisz, powiadomienia działają.", force=True)
     return {"ok": ok}
+
+
+@app.post("/api/settings/send-report")
+async def api_send_report(request: Request):
+    if not (settings.get("notify_urls") or "").strip():
+        return JSONResponse({"error": "Najpierw podaj adres, na który wysłać raport, i zapisz ustawienia."}, 400)
+    if not await asyncio.to_thread(report.send):
+        return JSONResponse({"error": "Nie udało się wysłać raportu. Sprawdź adresy."}, 400)
+    return {"ok": True}
 
 
 @app.post("/api/settings/webhook-token")

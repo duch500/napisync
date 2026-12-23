@@ -10,11 +10,12 @@ import os
 import collections
 import itertools
 import re
+import sqlite3
 import subprocess
 import threading
 import time
 
-from . import (arr, asr, bazarr, cc, clips, content, db, features, generate, history, languages, library, media, notify, pathfind, peer, plex, results, settings, subs,
+from . import (arr, asr, bazarr, cc, clips, content, db, features, generate, history, languages, library, media, notify, pathfind, peer, plex, report, results, settings, subs,
                sync, vocab, writer)
 
 log = logging.getLogger("subarr.engine")
@@ -72,8 +73,17 @@ JOB_NAMES = {"full_scan": "Synchronizacja biblioteki", "list_library": "Lista ty
              "check": "Sprawdzenie", "check_once": "Sprawdzenie", "check_now": "Sprawdzenie", "fix_now": "Naprawa",
              "generate": "Generowanie", "generate_now": "Generowanie", "bazarr_now": "Napisy z Bazarra", "bazarr": "Napisy z Bazarra",
              "restore": "Przywrócenie", "clips": "Klipy", "clips_later": "Klipy", "adjust": "Przesunięcie",
+             "offers": "Lista napisów z Bazarra", "pick": "Wybrane napisy z Bazarra", "translate": "Tłumaczenie", "late": "Spóźnione napisy z Bazarra", "late_now": "Spóźnione napisy z Bazarra",
              "set_aside": "Odłożenie pliku", "compare_judged": "Porównanie języków", "cc_item": "Szukanie CC", "cc_item_now": "Szukanie CC",
              "cut_cc": "Wycinanie CC", "drop_original": "Usunięcie oryginału filmu", "tidy": "Porządkowanie napisów", "tidy_now": "Usunięcie innych napisów"}
+
+
+KIND_DONE = {"bazarr": "Replaced via Bazarr: ", "translate": "Przetłumaczono: "}
+
+
+def after_swap(text):
+    """The measurement of a new file says "nothing was changed" of itself, but the files have just been changed."""
+    return text.replace(", so nothing was changed.", ".")
 
 
 def job_text(job):
@@ -87,7 +97,7 @@ def job_text(job):
         it = db.q1("SELECT title FROM items WHERE app=? AND item_id=?", (job[1], job[2]))
         return f"{lab}: {it['title']}" if it else lab
     at = job[1:3]
-    if job[0] in ("restore", "drop_original"):
+    if job[0] in ("restore", "drop_original", "late", "late_now"):
         at = tuple((db.q1("SELECT app, file_id FROM changes WHERE id=?", (job[1],)) or {}).values())
     if len(at) == 2:
         f = db.q1("SELECT f.label, i.title, f.app FROM files f JOIN items i ON i.app=f.app AND i.item_id=f.item_id "
@@ -119,6 +129,7 @@ class Engine:
         self.stopping = False
         self.started = False
         self.next_full_scan = 0
+        self.next_copy = 0
         self.paused = False
         self.unsure = None
         self.will_need = (None, [])     # (film, its embedded subtitles in the languages that are checked)
@@ -127,6 +138,7 @@ class Engine:
         self.parked = []    # (folder, job) waiting for it to come back
         self.in_sync = {}   # of the file being checked: see job_check
         self.progress = None   # what the running job is at, for the pages: see at()
+        self.offers = {}    # (app, file id, language) -> what Bazarr offered last: see job_offers
         self.batch = None   # changes made now belong together: "Fix all"
         self.nodub = {}   # app -> {file_id}: Dubbarr found no audio in your language: subtitles matter most here
 
@@ -141,7 +153,7 @@ class Engine:
 
     URGENT = ("tidy_now", "restore", "fix_now", "check_now", "generate_now", "sync_item", "bazarr_now", "survey_now",
               "list_item", "list_library", "confirm_removal", "clips", "adjust", "set_aside", "compare_judged",
-              "cc_item_now", "cut_cc", "drop_original")
+              "cc_item_now", "cut_cc", "drop_original", "offers", "pick", "translate", "late_now")
     SYNC = ("full_scan", "survey_item", "hook_item", "cc_item")  # these read folders in the library, so they keep to the hours too
     HEAVY = ("generate",)
 
@@ -159,6 +171,13 @@ class Engine:
 
     def queue_size(self):
         return sum(len(d) for d in self.lanes.values())
+
+    def queue_split(self):
+        """(jobs whose turn comes as soon as they get there, checks waiting for the hours, generations waiting for theirs)"""
+        t, n = settings.local_now(), {name: len(jobs) for name, jobs in self.lanes.items()}
+        checks, heavy = n["sync"] + n["light"], n["heavy"]
+        now_ok, gen_ok = not self.paused and settings.checks_allowed(t), not self.paused and settings.generation_allowed(t)
+        return n["urgent"] + checks * now_ok + heavy * gen_ok, checks * (not now_ok), heavy * (not gen_ok)
 
     def waiting_for_schedule(self):
         """Work is queued but the schedule says not now."""
@@ -268,7 +287,7 @@ class Engine:
 
     # ------------------------------------------------------------- how far the running job is
     def at(self, app, f, what, n=0, of=0, lang=None):
-        self.progress = {"app": app, "file_id": f["file_id"], "item_id": f["item_id"], "what": what, "n": n, "of": of, "lang": lang}
+        self.progress = {"app": app, "file_id": f["file_id"], "item_id": f["item_id"], "what": what, "n": n, "of": of, "lang": lang, "since": now()}
 
     def on_spot(self, n, of):
         if self.progress:
@@ -368,23 +387,55 @@ class Engine:
             self.enqueue("generate", r["app"], r["file_id"])
         while True:
             try:
-                waiting = db.q("SELECT app, file_id FROM files WHERE status IN ('bazarr_queued','bazarr_wait')")
-                if waiting and self.bazarr_downloads_today() < int(settings.get("bazarr_daily_limit") or 20):
-                    for r in waiting:
-                        self.enqueue("bazarr", r["app"], r["file_id"], bool(settings.get("auto_generate_bad")))
+                self.see_to_searches()
+                self.see_to_orders()
                 interval = max(15, int(settings.get("scan_interval_min") or 360)) * 60
                 if now() >= self.next_full_scan:
                     self.next_full_scan = now() + interval
                     self.enqueue("full_scan")
-                if now() - float(settings.get("last_backup") or 0) > DAY:
-                    db.backup()
-                    settings.set("last_backup", now())
-                    self.enqueue("cleanup")
+                self.look_after_copy()
+                report.tick()
                 if self.offline and settings.checks_allowed(settings.local_now()):
                     self.retry_offline()
             except Exception:  # noqa: BLE001
                 log.exception("scheduler tick failed")
             time.sleep(60)
+
+    def see_to_searches(self):
+        """Files that wait for Bazarr: again after a restart, or on another day. Not the ones you clicked that are at it already."""
+        waiting = db.q("SELECT app, file_id FROM files WHERE status IN ('bazarr_queued','bazarr_wait')")
+        if waiting and self.bazarr_downloads_today() < int(settings.get("bazarr_daily_limit") or 20):
+            with self.pending_lock:
+                clicked = {job[1:3] for job in (*self.pending, self.current or ()) if job[:1] == ("bazarr_now",)}
+            for r in waiting:
+                if (r["app"], r["file_id"]) not in clicked:
+                    self.enqueue("bazarr", r["app"], r["file_id"], bool(settings.get("auto_generate_bad")))
+
+    def see_to_orders(self):
+        """Orders to Bazarr that nobody waits for any longer: once Bazarr is done, there may be a file to account for.
+        The ones you gave yourself don't wait for the working hours."""
+        for ch in writer.waiting_orders():
+            order = db.jload(ch["extra"], {})["order"]
+            if (self.current or ())[1:3] == (ch["app"], ch["file_id"]):
+                continue          # it's being waited for right now
+            if now() - order["at"] < writer.LATE_LIMIT and bazarr.Bazarr().working(order):
+                continue
+            clicked = order.get("clicked") or ch["kind"] == "translate"
+            self.enqueue("late_now" if clicked and not self.offline else "late", ch["id"])
+
+    def look_after_copy(self):
+        """The daily copy of the database. One that failed is tried again in an hour."""
+        if now() - float(settings.get("last_backup") or 0) <= DAY or now() < self.next_copy:
+            return
+        self.next_copy = now() + 3600
+        try:
+            db.backup()
+        except (OSError, sqlite3.Error, db.BackupError) as e:
+            log.warning("database copy failed: %s", e)
+            db.log("failed", "Nie powstała kopia bazy", f"{e}. Starsze kopie zostają. Następna próba za godzinę.")
+            return
+        settings.set("last_backup", now())
+        self.enqueue("cleanup")
 
     # ------------------------------------------------------------- library
     def job_cleanup(self):
@@ -1547,14 +1598,8 @@ class Engine:
         file_id = f["file_id"]
         lang = languages.primary()
         new = sync.apply_fix(sub, v)
-        make = None
-        if v.get("ref"):    # the audio couldn't decide, so it can't confirm either
-            ref, gap = self.in_sync[v["ref"]]
-
-            def make(s):
-                return sync.LineChecker(ref, gap, s, src["lang"], duration, cfg())
         vv = sync.verify(self.clip_fn(local, src["audio_n"]), new, src["lang"], src.get("audio_lang"), duration, cfg(),
-                         before=sub, make=make, **(src.get("check_kw") or {}))
+                         before=sub, make=self.by_lines(v, src["lang"], duration), **(src.get("check_kw") or {}))
         if vv["kind"] != "in_sync":
             msg = f"{v['detail']} Re-timing didn't check out ({vv['detail']})"
             anime = self.is_anime(item)
@@ -1578,6 +1623,13 @@ class Engine:
         db.log("fixed", f"Re-timed {name}", msg, app, f["item_id"], file_id)
         notify.send("fixed", f"Re-timed {name}", msg)
         self.media_changed(app, f)
+
+    def by_lines(self, v, lang, duration):
+        """How to confirm a fix that comes from comparing languages: the audio couldn't decide, so it can't confirm either."""
+        if not v.get("ref"):
+            return None
+        ref, gap = self.in_sync[v["ref"]]
+        return lambda s: sync.LineChecker(ref, gap, s, lang, duration, cfg())
 
     def write_fixed(self, app, f, item, name, local, src, sub, new, sig, detail, kind, why, args=None):
         """Write a corrected subtitle; in dry run put it on the list instead. (path, change id), or None with the result
@@ -1858,12 +1910,13 @@ class Engine:
             return self.refresh_item(app, f["item_id"])
         self.require_library(item)
         b = bazarr.Bazarr()
-        ep_ids = db.jload(f.get("ep_ids"), []) or []
-        if app == "sonarr" and not ep_ids:
-            ep_ids = self.lookup_ep_ids(app, f)
-        media_id = (ep_ids[0] if ep_ids else None) if app == "sonarr" else f["item_id"]
+        media_id = self.bazarr_id(app, f)
         local = settings.map_path(f["path"])
         target = languages.primary()
+        sig = local_sig(local)
+        if self.still_waiting(app, file_id):
+            self._set(app, file_id, status="review", detail=self.AT_IT)
+            return self.refresh_item(app, f["item_id"])
         code2 = languages.file_code(target)
         max_tries = int(settings.get("bazarr_candidates") or 3)
         cap = int(settings.get("bazarr_daily_limit") or 20)
@@ -1872,15 +1925,7 @@ class Engine:
         swap = None         # copies of this language's files, made before Bazarr is asked for anything
 
         def mine():
-            out = {}
-            for s in media.sidecars(local):
-                if s["lang"] == target and not s["forced"] and os.path.isfile(s["path"]):
-                    st = os.stat(s["path"])
-                    out[s["path"]] = (st.st_mtime_ns, st.st_size, st.st_ino)
-            return out
-
-        def changed(before):
-            return [p for p, m in mine().items() if before.get(p) != m]
+            return self.subtitle_files(local, target)
 
         def log_try(key, what):
             db.x("INSERT INTO bazarr_tried (ts, app, file_id, key, what) VALUES (?,?,?,?,?)",
@@ -1888,8 +1933,9 @@ class Engine:
 
         def give_up(reason):
             # leave things as they were (the original bad subtitle back in place), then generate if allowed
-            if swap:
-                swap.cancel(mine())
+            if swap and not self.let_go(b, swap, mine):
+                self._set(app, file_id, status="review", detail=self.AT_IT)
+                return self.refresh_item(app, f["item_id"])
             msg = f"Bazarr had nothing better ({reason})." + (f" Tried: {'; '.join(notes)}." if notes else "")
             db.log("info", f"Bazarr: nothing in sync for {name}", msg, app, f["item_id"], file_id)
             if gen_after:
@@ -1911,6 +1957,7 @@ class Engine:
         if src and src["kind"] == "sidecar":
             original = current = src["path"]
         duration = ch["info"]["duration"]
+        self.references(app, f, self.original_language(item), sig)
         try:
             swap = writer.Swap(app, f["item_id"], file_id, "bazarr", dict.fromkeys([*mine(), *([original] if original else [])]), target)
             if settings.get("bazarr_set_profile"):
@@ -1929,12 +1976,11 @@ class Engine:
                 if current:
                     hist = b.downloaded_by_bazarr(app, media_id, current)
                     if hist and manual:   # only when you asked: a blacklist entry in Bazarr is hard to undo
-                        before = mine()
                         log_try(f"{hist['provider']}:{hist['subs_id']}", "blacklist")
-                        b.blacklist(app, f["item_id"], media_id, hist)  # Bazarr deletes it and searches again
+                        new, _ = self.order(b, swap, bazarr.SEARCH, mine,      # Bazarr deletes it and searches again
+                                            lambda: b.blacklist(app, f["item_id"], media_id, hist))
                         notes.append(f"blacklisted the {hist['provider']} subtitle")
                         attempts += 1
-                        new = changed(before)
                     else:      # a candidate that's no good goes; the original stays until there's something better
                         swap.drop(current)
                     current = None
@@ -1954,41 +2000,29 @@ class Engine:
                     key = f"{c.get('provider')}:{c.get('url') or c.get('release_info')}"
                     tried.add(key)
                     log_try(key, "download")
-                    before = mine()
-                    b.download(app, f["item_id"], media_id, c)
+                    new, why = self.order(b, swap, bazarr.DOWNLOAD, mine, lambda: b.download(app, f["item_id"], media_id, c))
                     attempts += 1
-                    new = changed(before)
                     if not new:
-                        notes.append(f"{c.get('provider')} download didn't arrive")
+                        notes.append(f"{c.get('provider')} download didn't arrive" + (f": {why}" if why else ""))
                         continue
-                    picked = f"{c.get('provider')} (score {c.get('score')}%)"
+                    picked, origin = f"{c.get('provider')} (score {c.get('score')}%)", self.origin_of(c)
                 else:
-                    picked = "Bazarr's own pick"
+                    picked, origin = "Bazarr's own pick", None
                 path = max(new, key=os.path.getmtime)
                 try:
-                    sub = self.load_sub(local, {"kind": "sidecar", "path": path, "lang": target})
+                    v, track, cand_src, text = self.weigh(local, path, ch, duration, anime)
                 except subs.Unsure as e:
                     notes.append(f"{picked}: {e}")
                     current = path
                     continue
-                cand_src = {"kind": "sidecar", "path": path, "fmt": "ass" if path.lower().endswith((".ass", ".ssa"))
-                            else "srt", "lang": target}
-                v, track = self.run_check(local, sub, cand_src, ch, duration, anime=anime)
-                result = text = None
-                if v["kind"] == "in_sync":
-                    result = f"{picked}: {v['detail']}"
-                elif v["kind"] in sync.FIXABLE:
-                    fixed = sync.apply_fix(sub, v)
-                    vv = sync.verify(self.clip_fn(local, track["n"]), fixed, target, track["lang"], duration, cfg(),
-                                     before=sub, **track["kw"])
-                    if vv["kind"] == "in_sync":
-                        text = fixed.dumps()
-                        result = f"{picked}: {v['detail']} Re-timed and confirmed."
-                if result:
-                    cid = swap.finish(path, text, [original] if original else [], {"picked": picked, "lang": target})
+                if v["kind"] == "in_sync" or text:
+                    v["detail"] = after_swap(v["detail"])
+                    result = f"{picked}: {v['detail']}" + (" Re-timed and confirmed." if text else "")
+                    cid = swap.finish(path, text, [original] if original else [], {"picked": picked, "lang": target, "origin": origin})
                     swap = None
                     msg = f"Replaced via Bazarr. {result}" + (f" (Before that: {'; '.join(notes)}.)" if notes else "")
                     msg += self.strip_if_bad(app, f, local, src)
+                    results.resign(app, file_id, sig, local_sig(local))      # the other languages are as they were
                     self._set(app, file_id, status="replaced", detail=msg, sig=local_sig(local), last_check=now(),
                               verdict=json.dumps(v),
                               source=json.dumps({**cand_src, "written": path, "change": cid, "check_kw": track["kw"],
@@ -2004,8 +2038,308 @@ class Engine:
             return give_up(str(e))
         except BaseException:   # stopped, dry run switched on, a crash: never leave the video without its subtitle
             if swap:
-                swap.cancel(mine())
+                self.let_go(b, swap, mine)
             raise
+
+    # ------------------------------------------------------------- orders to Bazarr: it answers at once, the file comes later
+    AT_IT = ("Bazarr jeszcze pracuje nad napisami do tego pliku. Obecne napisy są w kopii. Gdy przyjdą nowe, Napisync je sprawdzi, "
+             "a zmianę cofniesz w Historii.")
+    WAIT = 20 * 60              # seconds for a download, with whatever Bazarr has to finish first
+    WAIT_TRANSLATION = 60 * 60
+
+    def bazarr_id(self, app, f):
+        """What Bazarr knows this file by: the episode (None: Sonarr doesn't list one) or the film."""
+        if app != "sonarr":
+            return f["item_id"]
+        ids = db.jload(f.get("ep_ids"), []) or [] or self.lookup_ep_ids(app, f)
+        return ids[0] if ids else None
+
+    @staticmethod
+    def subtitle_files(local, *langs):
+        """{path: what changes when somebody writes it} of the subtitle files in these languages."""
+        out = {}
+        for s in media.sidecars(local):
+            if s["lang"] in langs and not s["forced"] and os.path.isfile(s["path"]):
+                st = os.stat(s["path"])
+                out[s["path"]] = (st.st_mtime_ns, st.st_size, st.st_ino)
+        return out
+
+    @staticmethod
+    def still_waiting(app, file_id):
+        return any((ch["app"], ch["file_id"]) == (app, file_id) for ch in writer.waiting_orders())
+
+    def order(self, b, swap, names, there, call, limit=None):
+        """Have Bazarr do something and wait until it's done: (files it wrote, why there are none)."""
+        before, order = there(), b.about_to_order(names)
+        if order:
+            order["clicked"] = self.lane == "urgent"
+            swap.ordered(order)
+        failed = None
+        try:
+            call()
+        except settings.DryRun:
+            swap.arrived()
+            raise
+        except bazarr.BazarrError as e:
+            if not order or e.status is not None:       # it said no, or never heard us
+                swap.arrived()
+                raise
+            failed = e                      # no answer, but it may have heard us
+        why = ""
+        if order:
+            done, why = b.wait(order, limit or self.WAIT, self.checkpoint, lambda ids: swap.ordered(order), self.on_spot)
+            if not done:
+                raise bazarr.Late("Bazarr nie skończył na czas")
+        new = []
+        for look in range(3):       # a network share may show a new file a moment later
+            new = [p for p, m in there().items() if before.get(p) != m]
+            if new or not order:
+                break
+            time.sleep(bazarr.POLL)
+        swap.arrived(new)
+        if failed and not new:
+            raise failed
+        return new, why
+
+    def let_go(self, b, swap, there):
+        """Everything as it was. False: Bazarr may still bring a file, so the copies stay and job_late sees to the rest."""
+        if swap.order and not b.withdraw(swap.order):
+            log.warning("Bazarr is still working on change %s: its file will be accounted for when it comes", swap.cid)
+            return False
+        swap.cancel(there())
+        return True
+
+    def job_late(self, change_id):
+        """An order nobody waited for any longer (it took too long, Stop, a restart). When Bazarr is done with it: is there a
+        file? Then it's a change like any other, measured and undoable."""
+        ch = next((c for c in writer.waiting_orders() if c["id"] == change_id), None)
+        if not ch:
+            return
+        order = db.jload(ch["extra"], {})["order"]
+        if now() - order["at"] < writer.LATE_LIMIT and bazarr.Bazarr().working(order):
+            return            # the scheduler asks again
+        f = db.q1("SELECT * FROM files WHERE app=? AND file_id=?", (ch["app"], ch["file_id"]))
+        item = db.q1("SELECT * FROM items WHERE app=? AND item_id=?", (ch["app"], ch["item_id"]))
+        self.require_library(item)
+        if not f:
+            writer.settle_late(ch, ())
+            return
+        local = settings.map_path(f["path"])
+        there = self.subtitle_files(local, ch["lang"], *(["eng"] if ch["kind"] == "translate" else []))
+        wanted = self.subtitle_files(local, ch["lang"]) if os.path.isfile(local) else None
+        came = writer.settle_late(ch, there, wanted)
+        with languages.using(ch["lang"]):
+            if came:
+                name = f"{(item or {}).get('title', '?')} {f['label'] if ch['app'] == 'sonarr' else ''}".strip()
+                db.log("info", f"Spóźnione napisy z Bazarra: {name}", "Bazarr zapisał je, gdy Napisync już nie czekał. Poprzednie są w kopii, "
+                       "a zmianę cofniesz w Historii.", ch["app"], ch["item_id"], ch["file_id"])
+                self.media_changed(ch["app"], f)
+            else:
+                why = bazarr.Bazarr().outcome(order)
+                self.not_done(ch["app"], ch["file_id"], f"{(why or 'Bazarr nie zapisał napisów').rstrip('. ')}. Napisy zostają takie, jakie były.")
+            self._set(ch["app"], ch["file_id"], status="unchecked", detail="Czeka na sprawdzenie po odpowiedzi Bazarra.")
+        self.refresh_item(ch["app"], ch["item_id"])
+        self.enqueue("check_now", ch["app"], ch["file_id"])
+
+    def job_late_now(self, change_id):
+        self.job_late(change_id)
+
+    # ------------------------------------------------------------- measuring what came
+    def references(self, app, f, original, sig):
+        """This film's other subtitles that are known to be in sync, to compare a new one with (self.in_sync)."""
+        self.in_sync = {}
+        local = settings.map_path(f["path"])
+        for code, r in results.rows(app, f["file_id"]).items():
+            if code == languages.primary() or r["status"] not in ("in_sync", "fixed", "replaced") or r["sig"] != sig:
+                continue
+            v = db.jload(r["verdict"], {}) or {}
+            with languages.using(code):
+                ch, err = self.choose(local, self.dub_info(app, f), original)
+                if err or not ch["source"] or ch["source"]["kind"] == "image":
+                    continue
+                try:
+                    gap = v.get("offset") if r["status"] == "in_sync" and v.get("kind") == "in_sync" and not results.judged(r) else 0.0
+                    self.in_sync[code] = (self.load_sub(local, ch["source"]), gap or 0.0)
+                except (subs.Unsure, OSError, RuntimeError) as e:
+                    log.warning("can't compare with the %s subtitle of %s: %s", code, local, e)
+
+    def weigh(self, local, path, ch, duration, anime):
+        """Measure a file that Bazarr brought, by ear and against the other languages:
+        (verdict, audio track, its source, the corrected text if it needed and stood a correction)."""
+        target = languages.primary()
+        src = {"kind": "sidecar", "path": path, "fmt": "ass" if path.lower().endswith((".ass", ".ssa")) else "srt", "lang": target}
+        sub = self.load_sub(local, src)
+        v, track = self.run_check(local, sub, src, ch, duration, anime=anime)
+        v = self.compare_languages(v, sub, target, duration)
+        v["content"] = content.notes(sub.speech_cues(), target)
+        if v["kind"] in sync.FIXABLE:
+            fixed = sync.apply_fix(sub, v)
+            vv = sync.verify(self.clip_fn(local, track["n"]), fixed, target, track["lang"], duration, cfg(), before=sub,
+                             make=self.by_lines(v, target, duration), **track["kw"])
+            if vv["kind"] == "in_sync":
+                return v, track, src, fixed.dumps()
+        return v, track, src, None
+
+    # ------------------------------------------------------------- chosen by you: one of Bazarr's offers, or a translation
+    MOST_OFFERS = 60
+
+    def offers_wanted(self, app, file_id, lang):
+        """Is Bazarr being asked for its list right now, or about to be?"""
+        with self.pending_lock:
+            jobs = [j for lane in self.lanes.values() for _, j in lane]
+        return ("offers", app, file_id, lang) in (*jobs, self.current)
+
+    def job_offers(self, app, file_id, lang):
+        """What Bazarr's providers have for this file. Only a list: nothing changes, in Bazarr neither."""
+        f = db.q1("SELECT * FROM files WHERE app=? AND file_id=?", (app, file_id))
+        if not f:
+            return
+        self.at(app, f, "offers", lang=lang)
+        out = {"at": now(), "rows": [], "error": ""}
+        b, code2 = bazarr.Bazarr(), languages.file_code(lang)
+        try:
+            media_id = self.bazarr_id(app, f)
+            if media_id is None:
+                raise bazarr.BazarrError("Sonarr doesn't list an episode for this file")
+            try:
+                found = b.candidates(app, media_id)
+            except bazarr.BazarrError as e:
+                raise (bazarr.BazarrError(b.explain_search_error(app, f["item_id"], e)) if (e.status or 0) >= 500 else e) from None
+            out["rows"] = [c for c in found if (c.get("language") or "").split(":")[0] == code2 and c.get("forced") != "True"][:self.MOST_OFFERS]
+        except bazarr.BazarrError as e:
+            out["error"] = str(e)
+        while len(self.offers) > 50:
+            self.offers.pop(next(iter(self.offers)))
+        self.offers[app, file_id, lang] = out
+        db.x("UPDATE files SET updated_at=? WHERE app=? AND file_id=?", (now(), app, file_id))      # the page looks again
+
+    def job_pick(self, app, file_id, lang, at, n):
+        """You chose offer no. n of the list made at `at`. It stays even when the measurement can't tell: you decide then."""
+        listed = self.offers.get((app, file_id, lang)) or {}
+        with languages.using(lang):
+            if listed.get("at") != at or not 0 <= n < len(listed["rows"]):
+                return self.not_done(app, file_id, "Lista napisów jest nieaktualna. Pobierz ją jeszcze raz.")
+            c = listed["rows"][n]
+            cap = int(settings.get("bazarr_daily_limit") or 20)
+            if self.bazarr_downloads_today() >= cap:
+                return self.not_done(app, file_id, f"Dzienny limit pobrań ({cap}) jest wykorzystany. Zmienisz go w Ustawieniach.")
+
+            def call(b, f, media_id):
+                db.x("INSERT INTO bazarr_tried (ts, app, file_id, key, what) VALUES (?,?,?,?,?)",
+                     (now(), app, file_id, f"{c.get('provider')}:{c.get('url') or c.get('release_info')}", "picked"))
+                b.download(app, f["item_id"], media_id, c)
+            self.bring(app, file_id, "bazarr", f"Wybrane przez Ciebie: {c.get('provider')} (ocena {c.get('score')}%).", bazarr.DOWNLOAD, call,
+                       origin=self.origin_of(c))
+
+    def job_translate(self, app, file_id, lang):
+        """You clicked: Bazarr translates the English subtitle, which has to be in sync, because the times come from it."""
+        with languages.using(lang):
+            sources = {}
+
+            def ready(f, item, sig):
+                self.references(app, f, self.original_language(item), sig)
+                if "eng" not in self.in_sync:
+                    return "Tłumaczenie bierze czasy z napisów angielskich, więc najpierw muszą być zgodne. Kliknij „Sprawdź”."
+                with languages.using("eng"):
+                    sources["eng"] = self.choose(settings.map_path(f["path"]), self.dub_info(app, f), self.original_language(item))[0]["source"]
+                return ""
+
+            def call(b, f, media_id):
+                sub = self.known_to_bazarr(b, app, media_id, sources["eng"])
+                if not sub:
+                    b.scan_disk(app, f["item_id"])
+                    sub = self.known_to_bazarr(b, app, media_id, sources["eng"])
+                if not sub:
+                    raise bazarr.BazarrError("Bazarr nie widzi tych napisów angielskich. Sprawdź w Bazarrze listę napisów tego tytułu.", 404)
+                b.translate(app, media_id, sub, languages.file_code(lang))
+            self.bring(app, file_id, "translate", "Tłumaczenie automatyczne z angielskich napisów. Czasy są takie jak w angielskich, "
+                       "ale tekst może mieć błędy.", bazarr.TRANSLATE, call, ready, self.WAIT_TRANSLATION)
+
+    @staticmethod
+    def origin_of(offer):
+        release = offer.get("release_info") or []
+        return {"provider": str(offer.get("provider") or ""), "release": str(release[0] if isinstance(release, list) and release else release or "")}
+
+    @staticmethod
+    def known_to_bazarr(b, app, media_id, src):
+        """Bazarr's own entry for a subtitle source of ours, or None."""
+        subtitles = [s for s in b.subtitles(app, media_id) if s.get("code2") == languages.file_code(src["lang"]) and not s.get("forced")]
+        if src["kind"] == "sidecar":
+            return next((s for s in subtitles if s.get("path") and os.path.basename(s["path"]) == os.path.basename(src["path"])), None)
+        tracks = [s for s in subtitles if not s.get("path") and s.get("embedded_track_id") is not None and s.get("id") is not None]
+        return min(tracks, key=lambda s: (bool(s.get("hi")), s["embedded_track_id"]), default=None)
+
+    def not_done(self, app, file_id, why):
+        """Your order came to nothing; the subtitle and its result stay as they were."""
+        f = db.q1("SELECT f.item_id, f.label, i.title FROM files f JOIN items i ON i.app=f.app AND i.item_id=f.item_id WHERE f.app=? AND f.file_id=?",
+                  (app, file_id)) or {}
+        results.order_failed(app, file_id, languages.primary(), why)
+        db.log("failed", f"Nie zmieniono napisów: {f.get('title', '?')} {f.get('label') if app == 'sonarr' else ''}".strip(), why, app, f.get("item_id"), file_id)
+
+    def bring(self, app, file_id, kind, what, names, call, ready=None, limit=None, origin=None):
+        """One order to Bazarr that you gave yourself: copies first, then the order, the measurement and a change to undo."""
+        f = results.file(app, file_id)
+        if not f:
+            return
+        settings.guard_dry_run("napisy z Bazarra")
+        item = db.q1("SELECT * FROM items WHERE app=? AND item_id=?", (app, f["item_id"])) or {}
+        self.require_library(item)
+        if self.still_waiting(app, file_id):
+            return self.not_done(app, file_id, self.AT_IT)
+        local, target, b = settings.map_path(f["path"]), languages.primary(), bazarr.Bazarr()
+        sig, original = local_sig(local), self.original_language(item)
+        ch, err = self.choose(local, self.dub_info(app, f), original)
+        media_id = self.bazarr_id(app, f)
+        why = err or ("Sonarr doesn't list an episode for this file" if media_id is None else ready(f, item, sig) if ready else "")
+        if why:
+            return self.not_done(app, file_id, why)
+        if not ready:
+            self.references(app, f, original, sig)
+        results.order_failed(app, file_id, target)
+        self.at(app, f, "translate" if kind == "translate" else "bazarr", lang=target)
+        used = ch["source"]["path"] if ch["source"] and ch["source"]["kind"] == "sidecar" else None
+
+        def there():
+            return self.subtitle_files(local, target)
+
+        def all_there():         # a translation may first take the English track out of the video
+            return self.subtitle_files(local, target, "eng")
+        swap = writer.Swap(app, f["item_id"], file_id, kind, dict.fromkeys([*all_there(), *([used] if used else [])]), target)
+        try:
+            new, why = self.order(b, swap, names, there, lambda: call(b, f, media_id), limit)
+            if not new:
+                raise bazarr.BazarrError(why or "Bazarr nie zapisał napisów. Powód będzie w Bazarr → System → Logs.")
+            for p in self.subtitle_files(local, "eng") if target != "eng" else ():
+                swap.drop(p)         # the English track, taken out of the video only to be translated
+            path = max(new, key=os.path.getmtime)
+            anime, duration, text = self.is_anime(item), ch["info"]["duration"], None
+            src = {"kind": "sidecar", "path": path, "fmt": "ass" if path.lower().endswith((".ass", ".ssa")) else "srt", "lang": target}
+            if self.check_plan(ch, anime):
+                v, track, src, text = self.weigh(local, path, ch, duration, anime)
+                src |= {"check_kw": track["kw"], "audio_n": track["n"], "audio_lang": track["lang"]}
+            else:
+                sub = self.load_sub(local, src)
+                v = {"kind": "review", "detail": ch["why"] or "Brak pewnej ścieżki dźwiękowej do porównania.", "windows": [],
+                     "content": content.notes(sub.speech_cues(), target)}
+            good = v["kind"] == "in_sync" or bool(text)
+            v["detail"] = after_swap(v["detail"])
+            detail = f"{what} {v['detail']}" + (" Re-timed and confirmed." if text else "")
+            cid = swap.finish(path, text, [used] if used else [], {"picked": what, "detail": detail, "lang": target, "origin": origin})
+        except (bazarr.BazarrError, subs.Unsure, OSError) as e:
+            if self.let_go(b, swap, all_there):
+                return self.not_done(app, file_id, f"{str(e).rstrip('. ')}. Napisy zostają takie, jakie były.")
+            self._set(app, file_id, status="review", detail=self.AT_IT)
+            return self.refresh_item(app, f["item_id"])
+        except BaseException:
+            self.let_go(b, swap, all_there)
+            raise
+        results.resign(app, file_id, sig, local_sig(local))
+        self._set(app, file_id, status="replaced" if good else "review", detail=detail, sig=local_sig(local), last_check=now(),
+                  verdict=json.dumps(v), source=json.dumps({**src, "written": path, "change": cid}))
+        name = f"{item.get('title', '?')} {f['label'] if app == 'sonarr' else ''}".strip()
+        db.log("fixed" if good else "review", (KIND_DONE[kind] if good else "Needs review: ") + name, detail, app, f["item_id"], file_id)
+        self.media_changed(app, f)
+        self.refresh_item(app, f["item_id"])
 
     def strip_if_bad(self, app, f, local, src, bad=None):
         """With "Remove out-of-sync embedded tracks" on, remux out the embedded track (text or picture) that
@@ -2403,7 +2737,7 @@ class Engine:
             lang = ch["lang"] or (db.jload(ch["extra"], {}) or {}).get("lang")
             results.resign(at[0], at[2], sig, local_sig(local))       # the other language isn't touched by this
             results.change(at[0], at[2], lang if lang in languages.wanted() else None, status="unchecked" if again else "ignored",
-                           sig=local_sig(local), updated_at=now(),
+                           sig=local_sig(local), updated_at=now(), verdict="{}",
                            detail="Przywrócono plik, czeka na sprawdzenie." if again else
                            "Restored the original. Napisync leaves this file alone until you press Check.")
             self.refresh_item(at[0], f["item_id"])

@@ -3,7 +3,9 @@
 Table `results` holds one row per file and language. The same columns in `files` repeat the worst of them, for the library
 view and the counts. With a single language the file's own row is the result, just as in Subarr.
 """
-from . import db, languages
+import time
+
+from . import db, languages, settings
 
 COLS = ("sig", "status", "detail", "verdict", "source", "last_check", "updated_at")
 JUDGED = "Ocenione przez Ciebie: napisy pasują."      # as the detail of a result: you listened and said so
@@ -48,6 +50,25 @@ def put(app, file_id, lang=None, **kw):
              (*kw.values(), app, file_id))
     else:
         repeat(app, file_id)
+
+
+FAILED_DAYS = 3        # how long the reason stays next to the file
+
+
+def order_failed(app, file_id, lang, why=None):
+    """Remember why your last order for this subtitle (a pick, a translation) came to nothing. why None: forget it."""
+    known = {k: v for k, v in (settings.get("_failed_orders") or {}).items() if time.time() - v[0] < FAILED_DAYS * 86400}
+    before = known.pop(f"{app}/{file_id}/{lang}", None)
+    if why:
+        known[f"{app}/{file_id}/{lang}"] = [time.time(), why]
+    if why or before:
+        settings.set("_failed_orders", known)
+
+
+def why_failed(app, file_id, lang):
+    """{"at", "why"} or None"""
+    at, why = (settings.get("_failed_orders") or {}).get(f"{app}/{file_id}/{lang}") or (0, "")
+    return {"at": at, "why": why} if time.time() - at < FAILED_DAYS * 86400 else None
 
 
 def change(app, file_id, lang=None, when=None, **kw):
@@ -114,6 +135,18 @@ def by_item(app):
         c["unchecked"] -= r["n"]       # counted above as if there were no result
         c[r["status"]] = c.get(r["status"], 0) + r["n"]
     return {i: {code: {s: n for s, n in c.items() if n} for code, c in x.items()} for i, x in out.items()}
+
+
+def with_notes(app):
+    """{item_id: how many of its files have something odd in the text of a subtitle (content.notes)}"""
+    langs = languages.wanted()
+    odd = "json_valid({0}.verdict) AND json_array_length({0}.verdict, '$.content')>0 AND {0}.status NOT IN ('na', 'ignored', 'missing')"
+    if len(langs) == 1:
+        rows_ = db.q(f"SELECT item_id, COUNT(*) n FROM files WHERE app=? AND {odd.format('files')} GROUP BY item_id", (app,))
+    else:
+        rows_ = db.q("SELECT f.item_id, COUNT(DISTINCT f.file_id) n FROM results r JOIN files f ON f.app=r.app AND f.file_id=r.file_id "
+                     f"WHERE r.app=? AND r.lang IN ({','.join('?' * len(langs))}) AND {odd.format('r')} GROUP BY f.item_id", (app, *langs))
+    return {r["item_id"]: r["n"] for r in rows_}
 
 
 def tally():

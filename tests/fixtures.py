@@ -90,6 +90,13 @@ def build(dest_dir, minutes=25, seed=1, music=(1200, 1320)):
     return script, music_cues
 
 
+def build_all(*jobs):
+    """Several episodes at the same time: each job is the keyword arguments of build()."""
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(len(jobs)) as pool:
+        return list(pool.map(lambda kw: build(**kw), jobs))
+
+
 def srt(cues):
     from app.subs import Cue, dump_srt
     return dump_srt([Cue(s, e, t) for s, e, t in cues])

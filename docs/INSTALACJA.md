@@ -65,6 +65,14 @@ location / {
 
 Na początku biblioteka jest tylko do odczytu, a dry run włączony. Do zapisu potrzebne są obie zmiany: `NAPISYNC_MEDIA_MODE=rw` w `.env` i wyłączenie dry run w ustawieniach. Najpierw sprawdź wyniki.
 
-## 7. Aktualizacja i powrót
+## 7. Bazarr, Jellyfin i raport
+
+- **Bazarr:** adres i klucz API w ustawieniach. „Inne napisy” i „Przetłumacz z angielskiego” działają tylko po kliknięciu i po wyłączeniu dry run. Tłumacza wybierasz w Bazarrze. Darmowy Tłumacz Google blokuje zbyt częste zapytania, więc przy całym filmie może odmówić. Gemini liczy zapytania na klucz: jeśli ten sam klucz ma inny program albo skrypt, limit jest wspólny.
+- **Jellyfin:** nowe napisy widać po około minucie. „Test” sprawdza też, czy Jellyfin zna pliki pod tymi samymi ścieżkami.
+- **Raport:** podaj adres Apprise w Powiadomieniach (Discord: `discord://id/token` z adresu webhooka). Raport przychodzi w sobotę o 19:00.
+
+## 8. Aktualizacja i powrót
 
 Przed aktualizacją zatrzymaj kontener i skopiuj folder `NAPISYNC_DATA`. Powrót to poprzednia wersja plików i ta kopia, jeśli lista zmian mówi o zmianie w bazie.
+
+Napisync codziennie zapisuje też sprawdzoną kopię bazy w `NAPISYNC_DATA/backups` (`subarr-RRRRMMDD.db`, ostatnie 7). Żeby do niej wrócić, zatrzymaj kontener, usuń `subarr.db-wal` i `subarr.db-shm`, a kopię zapisz jako `subarr.db`.

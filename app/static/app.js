@@ -31,6 +31,56 @@
   function fieldName(k) { const l = $('label[for="s-' + k + '"]'); return l ? l.textContent : k; }
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 
+  // ---------------------------------------------------------- "are you sure?" in our own window: resolves to true or false
+  const BANG = "M12 8v5M12 16.5h.01M12 3a9 9 0 100 18 9 9 0 000-18", BIN = "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5";
+  function ask(text, label, danger, more) {
+    return new Promise((done) => {
+      const cut = text.search(/\?(\s|$)/) + 1, d = el("dialog", "dlg" + (danger ? " danger" : ""));
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), path = document.createElementNS(svg.namespaceURI, "path");
+      svg.setAttribute("class", "i"); svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("aria-hidden", "true");
+      path.setAttribute("d", danger ? BIN : BANG); svg.append(path);
+      const mark = el("span", "mark"), h = el("h2", "", cut ? text.slice(0, cut) : text), rest = cut ? text.slice(cut).trim() : "";
+      const no = el("button", "btn", "Anuluj"), yes = el("button", "btn pri", label || "OK"), acts = el("div", "acts");
+      mark.append(svg); h.id = "dlg-h"; no.type = yes.type = "button";
+      d.setAttribute("role", "alertdialog"); d.setAttribute("aria-labelledby", "dlg-h");
+      acts.append(no, yes); d.append(mark, h);
+      if (rest) { const p = el("p", "", rest); p.id = "dlg-p"; d.setAttribute("aria-describedby", "dlg-p"); d.append(p); }
+      if (more) { d.classList.add("wide"); d.append(more); }
+      d.append(acts);
+      let sure = false;
+      no.addEventListener("click", () => d.close());
+      yes.addEventListener("click", () => { sure = true; d.close(); });
+      d.addEventListener("click", (e) => {        // beside the window
+        const r = d.getBoundingClientRect();
+        if (e.target === d && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) d.close();
+      });
+      d.addEventListener("close", () => { done(sure); setTimeout(() => d.remove(), 400); });
+      body.append(d);
+      d.showModal();
+      (danger ? no : yes).focus();
+    });
+  }
+  // undoing: from which version to which
+  async function askBack(id) {
+    const r = await fetch("/api/changes/" + id + "/back", { credentials: "same-origin" }), b = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(b.error || "Nie udało się (błąd " + r.status + ")");
+    const time = (t) => Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0") + "," + String(Math.floor(t * 100 % 100)).padStart(2, "0");
+    const side = (head, v, i) => {
+      const box = el("div", "ver" + (i ? " then" : "")), all = b.lines.map((x) => x[i]).filter(Boolean);
+      box.append(el("small", "", head), el("b", "", v.title));
+      if (v.note) box.append(el("span", "", v.note));
+      if (v.when) box.append(el("small", "", v.when));
+      if (all.length) { const q = el("div", "quote"); all.forEach((x) => { const p = el("p"); p.append(el("span", "mono", time(x[0])), " " + x[2]); q.append(p); }); box.append(q); }
+      return box;
+    };
+    const vs = el("div", "versus"), arrow = el("span", "arrow", "→");
+    arrow.setAttribute("aria-hidden", "true");
+    vs.append(side("Teraz", b.now, 0), arrow, side("Wróci", b.then, 1));
+    return ask((b.again ? "Przywrócić cofniętą wersję napisów?" : "Wrócić do poprzedniej wersji napisów?") + (b.conflict ? " Ktoś zmienił ten plik poza Napisync." : "") +
+      " Obecna wersja zostaje w kopii, więc możesz to odwrócić.", b.again ? "Przywróć" : "Wróć do niej", false, vs);
+  }
+  const labelOf = (b) => b.dataset.ok || Array.from(b.childNodes).filter((n) => n.nodeType === 3).map((n) => n.data).join(" ").trim();
+
   // ---------------------------------------------------------- the entrance plays once, not after every refresh
   setTimeout(() => main && main.classList.remove("enter"), 900);
 
@@ -44,7 +94,7 @@
   if (mb) mb.addEventListener("click", toggleMenu);
   if ($("#scrim")) $("#scrim").addEventListener("click", () => openMenu(false));
   document.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape") return;
+    if (e.key !== "Escape" || $("dialog[open]")) return;
     openMenu(false);
     $$("details.tbmenu[open]").forEach((d) => { d.open = false; $("summary", d).focus(); });
   });
@@ -59,6 +109,7 @@
 
   // ---------------------------------------------------------- buttons with data-post / bulk actions
   document.addEventListener("click", async (e) => {
+    if (e.target.closest(".dlg")) return;
     if (e.target.closest("[data-menu]")) return toggleMenu();
     $$("details.tbmenu[open]").forEach((d) => { if (!d.contains(e.target)) d.open = false; });
     const sm = e.target.closest("[data-select-mode]");
@@ -98,7 +149,10 @@
     const b = e.target.closest("[data-post],[data-bulk]");
     if (!b) return;
     e.preventDefault();
-    if (b.dataset.confirm && !confirm(b.dataset.confirm)) return;
+    if (b.dataset.confirm && !(await ask(b.dataset.confirm, labelOf(b), "danger" in b.dataset))) return;
+    if (b.dataset.back) {
+      try { if (!(await askBack(b.dataset.back))) return; } catch (err) { toast(err.message, true); return; }
+    }
     let path = b.dataset.post, data = {};
     if (b.dataset.bulk) {
       path = b.dataset.bulk;
@@ -109,7 +163,7 @@
     b.disabled = true;
     try {
       const j = await api(path, data);
-      toast(j.queued != null ? (j.queued ? "Dodano do kolejki: " + j.queued : "Nie było nic do zrobienia") : j.deleted != null ? "Usunięto: " + j.deleted : "Gotowe");
+      toast(j.queued != null ? (j.queued ? "Dodano do kolejki: " + j.queued : "Nie było nic do zrobienia") : j.deleted != null ? "Usunięto: " + j.deleted : b.dataset.done || "Gotowe");
       if (b.dataset.then) { setTimeout(() => { location.href = b.dataset.then; }, 700); return; }
       const d = b.closest("details.tbmenu"); if (d) d.open = false;
       if (b.dataset.bulk) { body.classList.remove("selecting"); mark(false); selUpdate(); }
@@ -250,18 +304,18 @@
     });
     $$("[data-test]").forEach((b) => b.addEventListener("click", async () => {
       const a = b.dataset.test, d = collect();
-      try { const j = await api("/api/settings/test/" + a, { url: d[a + "_url"], api_key: d[a + "_api_key"] }); toast("Połączono: " + a + " " + j.version); }
+      try { const j = await api("/api/settings/test/" + a, { url: d[a + "_url"], api_key: d[a + "_api_key"], mappings: d.plex_path_mappings }); toast("Połączono: " + a + " " + j.version); }
       catch (err) { toast(err.message, true); }
     }));
     const rk = $("#regen-key");
     if (rk) rk.addEventListener("click", async () => {
-      if (!confirm("Utworzyć nowy klucz API? Stary przestanie działać.")) return;
+      if (!(await ask("Utworzyć nowy klucz API? Stary przestanie działać.", "Utwórz"))) return;
       try { const j = await api("/api/settings/regenerate-key"); $("#api-key").value = j.api_key; $("#copy-key").hidden = false; toast("Skopiuj klucz teraz: później go nie zobaczysz"); }
       catch (err) { toast(err.message, true); }
     });
     const nh = $("#new-hook");
     nh.addEventListener("click", async () => {
-      if (nh.dataset.again === "1" && !confirm("Utworzyć nowy token? Stary przestanie działać: trzeba go podmienić w Sonarrze i Radarrze.")) return;
+      if (nh.dataset.again === "1" && !(await ask("Utworzyć nowy token? Stary przestanie działać: trzeba go podmienić w Sonarrze i Radarrze.", "Utwórz"))) return;
       try { const j = await api("/api/settings/webhook-token"); $("#hook-token").value = j.token; $("#hook-row").hidden = false; nh.dataset.again = "1"; toast("Skopiuj token teraz: później go nie zobaczysz"); }
       catch (err) { toast(err.message, true); }
     });
@@ -342,13 +396,14 @@
   toggleLabels();
 
   // ---------------------------------------------------------- live status
-  const live = $("#mode"), refreshable = /^\/(series|movies|queue|activity|history|item|tasks)/.test(location.pathname);
+  const live = $("#mode"), refreshable = /^\/(series|movies|queue|activity|history|item|tasks|offers)/.test(location.pathname);
   const onTasks = location.pathname.startsWith("/tasks");
   let last = null, step = null;
 
+  const awaiting = () => !!$("[data-awaits]", main);      // a page with nothing on it yet: it wants its answer
   // in the middle of something (choosing, typing, copying text): the next tick catches up
-  const occupied = () => body.classList.contains("selecting") || String(window.getSelection() || "") ||
-    $("input:checked.sel, details.tbmenu[open]") || (document.activeElement && document.activeElement.matches("input,select,textarea"));
+  const occupied = () => body.classList.contains("selecting") || (!awaiting() && String(window.getSelection() || "")) ||
+    $("input:checked.sel, details.tbmenu[open], dialog[open]") || (document.activeElement && document.activeElement.matches("input,select,textarea"));
 
   async function refresh() {
     const r = await fetch(location.href, { credentials: "same-origin" });
@@ -391,12 +446,11 @@
       const r = await fetch("/api/status", { credentials: "same-origin" });
       if (r.ok) {
         const st = await r.json();
-        const queued = st.queued ? " (" + st.queued + " w kolejce)" : "";
-        $("#now").textContent = st.busy ? st.current + queued : st.paused ? "Wstrzymane" : st.scheduled ? "Czeka na godziny pracy" + queued : "";
+        $("#now").textContent = st.now;
         progress(st.progress);
         if (st.busy) wait = 1500;
         const key = [st.activity, st.results, st.current, st.queued, st.paused, st.dry_run].join("|");
-        const small = [st.activity, st.results].concat(onTasks ? [st.current, st.queued, st.paused] : []).join("|");
+        const small = [st.activity, st.results].concat(onTasks || awaiting() ? [st.current, st.queued, st.paused] : []).join("|");
         if (last && last.key !== key && !occupied()) {
           if (last.small !== small || !refreshable) await refresh();
           else $$("[data-live=menu],[data-live=tabs]").forEach((m) => {      // only the number of tasks changed

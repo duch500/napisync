@@ -2,7 +2,7 @@
 import json
 import os
 import secrets
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from . import db
@@ -81,7 +81,8 @@ DEFAULTS = {
     "video_backup_days": 7,            # original videos (before a bad embedded track was removed): big, so shorter
     # notifications (Apprise URLs, one per line)
     "notify_urls": "",
-    "notify_events": ["fixed", "generated", "review", "failed"],
+    "notify_events": [],               # about single files; the weekly report comes without them
+    "weekly_report": True,             # Saturday 19:00
     # plex / jellyfin (optional)
     "plex_url": "",
     "plex_token": "",
@@ -89,6 +90,7 @@ DEFAULTS = {
     "jellyfin_url": "",
     "jellyfin_api_key": "",
     "last_backup": 0,
+    "last_report": "",
     "monitor_optin_done": False,
     "picture_check_done": False,
     "gen_auto_done": False,
@@ -179,9 +181,32 @@ def all_public():
     out = {}
     for k in DEFAULTS:
         v = get(k)
-        out[k] = mask(v) if k in SECRET_KEYS else v
+        out[k] = mask(v) if k in SECRET_KEYS else "\n".join(map(mask_url, _lines(v))) if k == "notify_urls" else v
         out[k + "_from_env"] = env_value(k) is not None
     return out
+
+
+def _lines(v):
+    return [u.strip() for u in str(v or "").splitlines() if u.strip()]
+
+
+def mask_url(url):
+    """A notification address: its kind and its last few characters, enough to tell two apart."""
+    kind, _, rest = url.partition("://")
+    return f"{kind if rest else ''}://{'•' * 8}{rest[-4:] if len(rest) >= 24 else ''}"
+
+
+def unmask_urls(text):
+    """What the settings page sends back: masked lines stand for the addresses kept here. None: one of them is unknown."""
+    known, out = _lines(get("notify_urls")), []
+    for line in _lines(text):
+        if "•" in line:
+            line = next((u for u in known if mask_url(u) == line), None)
+            if line is None:
+                return None
+            known.remove(line)
+        out.append(line)
+    return "\n".join(out)
 
 
 def mask(v):
@@ -212,9 +237,10 @@ def ensure_bootstrap():
         set("api_key", secrets.token_hex(16))
 
 
-def path_mappings(key="path_mappings"):
+def path_mappings(key="path_mappings", text=None):
+    """text: mappings that haven't been saved yet."""
     maps = []
-    for line in (get(key) or "").splitlines():
+    for line in (get(key) or "" if text is None else text).splitlines():
         if "=" in line:
             a, b = line.split("=", 1)
             a, b = a.strip(), b.strip()
@@ -223,11 +249,11 @@ def path_mappings(key="path_mappings"):
     return maps
 
 
-def map_path(path, key="path_mappings"):
+def map_path(path, key="path_mappings", text=None):
     """Translate a path as Sonarr/Radarr sees it into a path inside this container."""
     if not path:
         return None
-    for src, dst in path_mappings(key):
+    for src, dst in path_mappings(key, text):
         if path == src or path.startswith(src + "/"):
             return dst + path[len(src):]
     return path
@@ -254,6 +280,16 @@ def checks_allowed(dt):
 def generation_allowed(dt):
     """Automatic full generation may run now (its own hours, on the same days)."""
     return allowed_days(dt) and _in_hours("quiet_hours", dt.hour)
+
+
+def next_open(allowed, dt):
+    """When `allowed` (checks_allowed, generation_allowed) starts to hold, in words: "10:00", "pon. 10:00". "" if never."""
+    at = dt.replace(minute=0, second=0, microsecond=0)
+    for n in range(1, 8 * 24):
+        t = at + timedelta(hours=n)
+        if allowed(t):
+            return (f"{('pon.', 'wt.', 'śr.', 'czw.', 'pt.', 'sob.', 'niedz.')[t.weekday()]} " if n > 24 else "") + f"{t.hour}:00"
+    return ""
 
 
 def in_quiet_hours(hour):

@@ -7,7 +7,7 @@
 {% macro area(key, name, help='', ph='') %}<div class="f">{{ lab(key, name, help) }}<textarea id="s-{{ key }}" name="{{ key }}" placeholder="{{ ph }}" {{ 'disabled' if s[key ~ '_from_env'] }}>{{ s[key] }}</textarea></div>{% endmacro %}
 {% macro act(name, help='') %}<div class="f"><div><b>{{ name }}</b>{% if help %}<small>{{ help }}</small>{% endif %}</div><div class="row">{{ caller() }}</div></div>{% endmacro %}
 {% macro copyfield(name, value) %}{% call act(name) %}<div class="row" style="flex-wrap:nowrap;width:100%"><input readonly value="{{ value }}" aria-label="{{ name }}"><button type="button" class="btn" data-copy>Kopiuj</button></div>{% endcall %}{% endmacro %}
-{% set SECS = [('look','Wygląd i animacje'),('pol','Naprawianie'),('lang','Języki i napisy'),('con','Połączenia'),('time','Harmonogram'),('meas','Pomiar i klipy'),('back','Kopie'),('not','Powiadomienia'),('sec','Bezpieczeństwo'),('diag','Diagnostyka')] %}
+{% set SECS = [('look','Wygląd i animacje'),('pol','Naprawianie'),('lang','Języki i napisy'),('con','Połączenia'),('time','Harmonogram'),('meas','Pomiar i klipy'),('back','Kopie'),('not','Powiadomienia'),('sec','Bezpieczeństwo'),('diag','Diagnostyka'),('about','O programie')] %}
 {% block content %}
 <div class="row"><h1>Ustawienia</h1><button class="btn pri push" type="button" id="save-settings">Zapisz</button></div>
 {% if welcome %}<div class="flash info">Połącz Sonarra lub Radarra i kliknij „Zapisz”. Dry run jest włączony: Napisync sprawdza bibliotekę i pokazuje, co by zmienił, ale nic nie zapisuje.</div>{% endif %}
@@ -61,9 +61,9 @@
 {% if features.DUBBARR %}<div class="card" data-sec="con"><h2>Dubbarr</h2><p class="mut">Napisync korzysta z tego, co Dubbarr usłyszał na ścieżkach dźwiękowych, i pokazuje stan dubbingu.</p>
   {{ inp('dubbarr_url', 'Adres', ph='http://192.168.1.10:6363') }}
   {{ inp('dubbarr_api_key', 'Klucz API', 'password', test='dubbarr') }}</div>{% endif %}
-<div class="card" data-sec="con"><h2>Jellyfin i Plex</h2><p class="mut">Nowe napisy widać od razu, bez czekania na skan biblioteki. Po połączeniu z Jellyfinem opisy filmów i seriali są w tym samym języku co w nim (pobiorą się same po zapisaniu).</p>
+<div class="card" data-sec="con"><h2>Jellyfin i Plex</h2><p class="mut">Nowe napisy pojawiają się bez czekania na skan biblioteki. W Jellyfinie trwa to około minuty, bo tyle odczekuje przed odświeżeniem. Po połączeniu z Jellyfinem opisy filmów i seriali są w tym samym języku co w nim (pobiorą się same po zapisaniu).</p>
   {{ inp('jellyfin_url', 'Adres Jellyfina', ph='http://192.168.1.10:8096') }}
-  {{ inp('jellyfin_api_key', 'Klucz API Jellyfina', 'password', 'W Jellyfinie: Panel sterowania → Klucze API.', test='jellyfin') }}
+  {{ inp('jellyfin_api_key', 'Klucz API Jellyfina', 'password', 'W Jellyfinie: Panel sterowania → Klucze API. Test porównuje też ścieżki plików.', test='jellyfin') }}
   {{ inp('plex_url', 'Adres Plexa', ph='http://192.168.1.10:32400') }}
   {{ inp('plex_token', 'Token Plexa', 'password') }}</div>
 <div class="card" data-sec="con"><h2>Ścieżki</h2><p class="mut">Potrzebne tylko, gdy programy widzą bibliotekę pod różnymi ścieżkami.</p>
@@ -95,7 +95,7 @@
   {{ tog('clips_auto', 'Przygotowuj klipy z wyprzedzeniem', 'W godzinach pracy, dla plików, które trafią do oceny. Wyłączone: powstają po kliknięciu „Oceń”.') }}
   {{ inp('clip_max_mb', 'Najwyżej tyle miejsca (MB)', 'number', 'Najstarsze znikają pierwsze.') }}
   {{ inp('clip_max_days', 'Trzymaj przez (dni)', 'number') }}
-  {% call act('Zajęte miejsce', 'Filmy: %s, %s'|format(*clip_usage)) %}<button type="button" class="btn" data-post="/api/clips/clear" data-confirm="Usunąć wszystkie klipy? Można je przygotować ponownie.">Usuń klipy</button>{% endcall %}</div>
+  {% call act('Zajęte miejsce', 'Filmy: %s, %s'|format(*clip_usage)) %}<button type="button" class="btn" data-post="/api/clips/clear" data-danger data-confirm="Usunąć wszystkie klipy? Można je przygotować ponownie.">Usuń klipy</button>{% endcall %}</div>
 <div class="card" data-sec="meas"><h2>Whisper</h2>
   <p class="mut">{% if not whisper_ok %}<span class="r">Whispera nie ma w tym obrazie.</span>{% elif cuda %}Znaleziono kartę NVIDIA.{% else %}Nie znaleziono karty graficznej: działa na procesorze.{% endif %}</p>
   {{ sel('whisper_device', 'Urządzenie', (('auto','auto'),('cpu','cpu'),('cuda','cuda'))) }}
@@ -109,13 +109,16 @@
   {% call act('Zajęte miejsce') %}<b id="backup-usage">Liczę…</b>{% endcall %}
   {% call act('Dostęp do biblioteki') %}<b>{% if media_writable is none %}Jeszcze niesprawdzony{% elif media_writable %}<span class="g">Zapis możliwy</span>{% else %}<span class="r">Tylko odczyt: sprawdzanie działa, naprawianie nie</span>{% endif %}</b>{% endcall %}
   {% if features.REMOVE_TRACKS %}{{ inp('video_backup_days', 'Kopie filmów trzymaj przez (dni)', 'number', 'Każda to pełny plik filmu.') }}{% endif %}
-  {% call act('Usuń kopie filmów', 'Potem nie da się przywrócić tych filmów.') %}<button class="btn" type="button" data-post="/api/backups/clear" data-body='{"what":"videos"}' data-confirm="Usunąć wszystkie kopie filmów? Tych filmów nie da się już przywrócić.">Usuń</button>{% endcall %}
-  {% call act('Usuń wszystkie kopie', 'Żadnej dotychczasowej zmiany nie da się już cofnąć.') %}<button class="btn warn" type="button" data-post="/api/backups/clear" data-body='{"what":"all"}' data-confirm="Usunąć WSZYSTKIE kopie oryginałów? Żadnej dotychczasowej zmiany napisów nie da się już cofnąć, a poprzednich wersji nie będzie skąd odzyskać. Tego nie można cofnąć.">Usuń wszystkie</button>{% endcall %}</div>
+  {% call act('Usuń kopie filmów', 'Potem nie da się przywrócić tych filmów.') %}<button class="btn" type="button" data-post="/api/backups/clear" data-body='{"what":"videos"}' data-danger data-confirm="Usunąć wszystkie kopie filmów? Tych filmów nie da się już przywrócić.">Usuń</button>{% endcall %}
+  {% call act('Usuń wszystkie kopie', 'Żadnej dotychczasowej zmiany nie da się już cofnąć.') %}<button class="btn warn" type="button" data-post="/api/backups/clear" data-body='{"what":"all"}' data-danger data-confirm="Usunąć WSZYSTKIE kopie oryginałów? Żadnej dotychczasowej zmiany napisów nie da się już cofnąć, a poprzednich wersji nie będzie skąd odzyskać. Tego nie można cofnąć.">Usuń wszystkie</button>{% endcall %}</div>
 
 <div class="card" data-sec="not"><h2>Dokąd wysyłać</h2>
-  {{ area('notify_urls', 'Adresy Apprise', 'Jeden na linię: Discord, Pushover, ntfy, Telegram, e-mail. Zawierają tokeny, więc nie trafiają do logów ani historii.', 'discord://…') }}
+  {{ area('notify_urls', 'Adresy Apprise', 'Jeden na linię: Discord, Pushover, ntfy, Telegram, e-mail. Zawierają tokeny, więc po zapisaniu widać tylko ich końcówki. Kolejny adres dopisz w nowej linii.', 'discord://…') }}
   {% call act('Próbna wiadomość', 'Najpierw zapisuje ustawienia.') %}<button type="button" class="btn" id="test-notify">Wyślij</button>{% endcall %}</div>
-<div class="card" data-sec="not"><h2>O czym powiadamiać</h2>{% for k, n in events.items() if k != 'digest' and (k != 'generated' or features.GENERATE) %}
+<div class="card" data-sec="not"><h2>Raport tygodniowy</h2>
+  {{ tog('weekly_report', 'Wysyłaj raport', 'W sobotę o 19:00: co naprawiono, co czeka na ocenę, czego brakuje. Gdy serwer był wtedy wyłączony, raport przyjdzie po starcie, najpóźniej w niedzielę.') }}
+  {% call act('Raport na teraz', 'Wysyła bieżący stan na zapisane adresy.') %}<button type="button" class="btn" data-post="/api/settings/send-report">Wyślij raport teraz</button>{% endcall %}</div>
+<div class="card" data-sec="not"><h2>Wiadomości o pojedynczych plikach</h2><p class="mut">Przychodzą od razu, po każdym takim zdarzeniu. Raport tygodniowy od nich nie zależy.</p>{% for k, n in events.items() if k != 'digest' and (k != 'generated' or features.GENERATE) %}
   <div class="f t"><div><label for="ev-{{ k }}">{{ n }}</label></div><span class="sw"><input type="checkbox" id="ev-{{ k }}" name="notify_events" value="{{ k }}" {{ 'checked' if k in s.notify_events }}><i></i></span></div>{% endfor %}</div>
 
 <div class="card" data-sec="sec"><h2>Logowanie</h2>
@@ -131,6 +134,11 @@
 
 <div class="card" data-sec="diag"><h2>Diagnostyka</h2><p class="mut">Sprawdza ffmpeg, Whispera, kartę graficzną i dostęp do biblioteki. Może obudzić dyski NAS-a.</p>
   <button type="button" class="btn" id="run-diag">Sprawdź działanie</button><div id="diag"></div></div>
+<div class="card" data-sec="about"><h2>Napisync {{ version }}</h2>
+  <p>Sprawdza, czy napisy zgadzają się z filmem, i pomaga je naprawić.</p>
+  <div class="f"><div><b>Autor</b></div><div><a href="https://github.com/duch500" rel="noopener">duch500</a></div></div>
+  <div class="f"><div><b>Na podstawie</b><small>Napisync jest zmienioną wersją tego programu, rozwijaną od grudnia 2026.</small></div><div><a href="https://github.com/Jetring1992/Subarr" rel="noopener">{{ upstream }}</a>, autor: <a href="https://github.com/Jetring1992" rel="noopener">Jetring1992</a></div></div>
+  <div class="f"><div><b>Licencja</b><small>Możesz używać programu, zmieniać go i przekazywać dalej na tych samych zasadach. Bez żadnej gwarancji.</small></div><div><a href="https://www.gnu.org/licenses/gpl-3.0.html" rel="noopener">GNU GPL-3.0</a></div></div></div>
 <p class="card" id="nothing" hidden>Nie ma takiego ustawienia.</p>
 </div></form>
 {% endblock %}

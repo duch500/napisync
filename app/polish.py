@@ -32,6 +32,8 @@ DOING = {"full_scan": "Synchronizuję bibliotekę", "list_library": "Pobieram li
          "generate": "Generuję", "generate_now": "Generuję", "bazarr": "Pytam Bazarra", "bazarr_now": "Pytam Bazarra",
          "restore": "Przywracam", "tidy": "Porządkuję napisy", "tidy_now": "Usuwam inne napisy", "cleanup": "Usuwam stare kopie",
          "confirm_removal": "Usuwam brakujące tytuły", "clips": "Przygotowuję klipy", "clips_later": "Przygotowuję klipy",
+         "offers": "Pytam Bazarra o listę napisów", "pick": "Pobieram wybrane napisy", "translate": "Tłumaczę w Bazarrze",
+         "late": "Sprawdzam spóźnione napisy z Bazarra", "late_now": "Sprawdzam spóźnione napisy z Bazarra",
          "adjust": "Przesuwam", "set_aside": "Odkładam plik", "cc_item": "Szukam CC", "cc_item_now": "Szukam CC",
          "cut_cc": "Wycinam CC", "drop_original": "Usuwam oryginał filmu"}
 
@@ -47,7 +49,7 @@ SETTINGS = {
     "accept_early": "Dopuszczalne wyprzedzenie", "sync_tolerance": "Zgodność punktów", "whisper_device": "Urządzenie Whispera",
     "check_model": "Model do sprawdzania", "cpu_threads": "Wątki procesora", "whisper_idle_minutes": "Zwalnianie pamięci",
     "clips_auto": "Klipy z wyprzedzeniem", "clip_max_mb": "Miejsce na klipy", "clip_max_days": "Klipy trzymane przez",
-    "notify_events": "Powiadomienia o", "notify_urls": "Adresy powiadomień", "auth_method": "Sposób logowania",
+    "weekly_report": "Raport tygodniowy", "notify_events": "Powiadomienia o", "notify_urls": "Adresy powiadomień", "auth_method": "Sposób logowania",
     "auth_required": "Wymagane logowanie", "path_mappings": "Ścieżki", "plex_path_mappings": "Ścieżki Jellyfina i Plexa",
     "sonarr_url": "Adres Sonarra", "radarr_url": "Adres Radarra", "bazarr_url": "Adres Bazarra", "jellyfin_url": "Adres Jellyfina",
     "plex_url": "Adres Plexa", "sonarr_api_key": "Klucz Sonarra", "radarr_api_key": "Klucz Radarra", "bazarr_api_key": "Klucz Bazarra",
@@ -92,6 +94,10 @@ RULES = [(re.compile(a), b) for a, b in (
      r"Za mało wyraźnych dialogów: udało się zmierzyć \1 z \2 miejsc, a w \3 nie było wyraźnej mowy. Nic nie zmieniono."),
     (r"The (\d+) usable spots are all in one part of the film\. They say nothing about the rest, so nothing was changed\.",
      r"Wszystkie zmierzone miejsca (\1) są w jednej części filmu. O reszcie nic nie wiadomo, więc nic nie zmieniono."),
+    (r"Only (\d+) usable spot\(s\) out of (\d+) tried \((\d+) had no clear dialogue\)\. Not enough to judge\.",
+     r"Za mało wyraźnych dialogów: udało się zmierzyć \1 z \2 miejsc, a w \3 nie było wyraźnej mowy."),
+    (r"The (\d+) usable spots are all in one part of the film\. They say nothing about the rest\.",
+     r"Wszystkie zmierzone miejsca (\1) są w jednej części filmu. O reszcie nic nie wiadomo."),
     (r"This subtitle has too few dialogue lines to check\.", "Za mało kwestii, żeby sprawdzić te napisy."),
     (r"Too few dialogue lines to compare the two subtitles\.", "Za mało kwestii, żeby porównać oba pliki."),
     (r"The two subtitles line up at only (\d+) of (\d+) spots: one of them may be for another film or cut\.",
@@ -125,7 +131,7 @@ RULES = [(re.compile(a), b) for a, b in (
     (r"Napisync can't write next to the video \(media (?:mounted )?read-only\?\)\.", "Napisync nie może zapisać pliku obok filmu. Biblioteka jest chyba tylko do odczytu."),
     (r"Cancelled by you on the Tasks page\.", "Anulowane przez Ciebie na stronie Zadania."),
     (r"Left alone by you\. Press Check to look at it again\.", "Ignorowane na Twoje polecenie. „Sprawdź” to odwoła."),
-    (r"Restored the original\. Napisync leaves this file alone until you press Check\.", "Przywrócono oryginał. Napisync nie rusza tego pliku, dopóki nie klikniesz „Sprawdź”."),
+    (r"Restored the original\. Napisync leaves this file alone until you press Check\.", "Cofnięto zmianę, więc są tu poprzednie napisy. Napisync ich nie rusza, dopóki nie klikniesz „Sprawdź”."),
     # ---- files
     (r"No (\w+) subtitle\.", lambda m: f"Nie ma napisów w tym języku ({lang(m[1])}) w filmie ani obok niego."),
     (r"Napisync can't see the file\. Sonarr/Radarr say (.+?)(?:, which is (.+?) in Napisync)?\. Napisync tries to find .*?\(e\.g\. /tv=/media/tv\)\.",
@@ -164,7 +170,7 @@ RULES = [(re.compile(a), b) for a, b in (
     (r"Queued: regenerating with the (\S+) model\.", r"Czeka na ponowne wygenerowanie (model \1)."),
     # ---- headings in Activity and notifications
     (r"^Needs review: ", "Do oceny: "), (r"^Re-timed ", "Naprawiono: "), (r"^Couldn't re-time ", "Nie udało się naprawić: "),
-    (r"^Restored original subtitle$", "Przywrócono oryginał"), (r"^Replaced via Bazarr: ", "Podmienione przez Bazarra: "),
+    (r"^Restored original subtitle$", "Cofnięto zmianę napisów"), (r"^Replaced via Bazarr: ", "Podmienione przez Bazarra: "),
     (r"^Bazarr: nothing in sync for ", "Bazarr nie znalazł zgodnych napisów: "), (r"^Bazarr: set up ", "Dodano do Bazarra: "),
     (r"^Generated ", "Wygenerowano: "), (r"^Couldn't generate ", "Nie udało się wygenerować: "),
     (r"^Queued a new subtitle for ", "Nowe napisy w kolejce: "), (r"^Tidied subtitles: ", "Uporządkowano napisy: "),

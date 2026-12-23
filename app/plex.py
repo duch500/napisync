@@ -5,7 +5,7 @@ import re
 
 import httpx
 
-from . import settings
+from . import db, settings
 
 log = logging.getLogger("subarr.mediaserver")
 
@@ -23,16 +23,22 @@ def _plex(path):
     folder = os.path.dirname(settings.map_path(path, "plex_path_mappings"))
     headers = {"X-Plex-Token": token, "Accept": "application/json"}
     try:
-        secs = httpx.get(f"{url}/library/sections", headers=headers, timeout=15).json()
-        for d in secs.get("MediaContainer", {}).get("Directory", []):
+        r = httpx.get(f"{url}/library/sections", headers=headers, timeout=15)
+        r.raise_for_status()
+        for d in r.json().get("MediaContainer", {}).get("Directory", []):
             for loc in d.get("Location", []):
                 root = loc.get("path", "").rstrip("/")
                 if root and (folder == root or folder.startswith(root + "/")):
                     httpx.get(f"{url}/library/sections/{d['key']}/refresh",
-                              params={"path": folder}, headers=headers, timeout=15)
+                              params={"path": folder}, headers=headers, timeout=15).raise_for_status()
                     return
     except (httpx.HTTPError, ValueError) as e:
-        log.warning("plex refresh failed: %s", e.__class__.__name__)
+        log.warning("plex refresh failed: %s", _why(e))
+
+
+def _why(e):
+    """Never the message itself: it has the address in it."""
+    return f"HTTP {e.response.status_code}" if isinstance(e, httpx.HTTPStatusError) else e.__class__.__name__
 
 
 def _jellyfin_at(url=None, key=None):
@@ -77,13 +83,45 @@ def jellyfin_on():
     return bool(_jellyfin_at()[0])
 
 
-def test_jellyfin(url, key):
+KINDS = {"radarr": "Movie", "sonarr": "Episode"}
+
+
+def compare_paths(url, headers, mappings=None):
+    """(agree, in words): does Jellyfin know the files by the paths it will be told? It answers "fine" even to a path it
+    has never heard of. Asks its database and ours, not the disks."""
+    r = httpx.get(f"{url}/Items", headers=headers, timeout=60, params={
+        "recursive": "true", "includeItemTypes": ",".join(KINDS.values()), "fields": "Path", "enableImages": "false",
+        "enableUserData": "false"})
+    r.raise_for_status()
+    theirs = {kind: {i["Path"] for i in r.json()["Items"] if isinstance(i, dict) and i.get("Type") == kind and i.get("Path")}
+              for kind in KINDS.values()}
+    if not any(theirs.values()):
+        return True, "Jellyfin nie ma jeszcze filmów ani odcinków, więc ścieżek nie da się porównać."
+    known = total = 0
+    strange = []
+    for app, kind in KINDS.items():
+        ours = {settings.map_path(f["path"], "plex_path_mappings", mappings) for f in db.q("SELECT path FROM files WHERE app=?", (app,)) if f["path"]}
+        both = ours & theirs[kind]
+        if ours and theirs[kind] and not both:
+            names = {os.path.basename(p): p for p in ours}
+            theirs_, ours_ = next(((p, names[os.path.basename(p)]) for p in sorted(theirs[kind]) if os.path.basename(p) in names),
+                                  (min(theirs[kind]), min(ours)))
+            return False, (f"Jellyfin widzi pliki pod innymi ścieżkami. Napisync poda mu: {ours_}, a Jellyfin ma: {theirs_}. "
+                           "Popraw to w polu ścieżek „Jellyfin i Plex”.")
+        known, total = known + len(both), total + len(ours)
+        strange += sorted(map(os.path.basename, ours - both))
+    which = f" Nie zna: {', '.join(strange)}. Nowy plik pojawi się po skanie biblioteki w Jellyfinie." if 0 < len(strange) <= 3 else ""
+    return True, f"Jellyfin zna {known} z {total} plików.{which}" if total else "Napisync nie ma jeszcze listy plików, więc ścieżek nie porównano."
+
+
+def test_jellyfin(url, key, mappings=None):
     """(works, what to tell you): with the beginning of a description, so that you see its language."""
     at, headers = _jellyfin_at(url, key)
     if not at:
         return False, "Podaj adres i klucz API Jellyfina."
     try:
         found = {app: ask_descriptions(app, at, headers) for app in ("radarr", "sonarr")}
+        agree, paths = compare_paths(at, headers, mappings)
     except httpx.HTTPStatusError as e:
         code = e.response.status_code
         return False, "Jellyfin odrzucił klucz API." if code in (401, 403) else f"Jellyfin odpowiedział błędem {code}. Sprawdź adres."
@@ -91,9 +129,11 @@ def test_jellyfin(url, key):
         return False, f"Nie można połączyć się z Jellyfinem ({e.__class__.__name__}). Sprawdź adres."
     except FAULTS:
         return False, "To nie wygląda na odpowiedź Jellyfina. Sprawdź adres."
+    if not agree:
+        return False, paths
     films, series = (len(set(found[a].values())) for a in ("radarr", "sonarr"))
     example = next((t for x in found.values() for t in x.values()), "")
-    return True, f"opisy filmów: {films}, seriali: {series}" + (f". Na przykład: „{example[:80]}”" if example else "")
+    return True, f"opisy filmów: {films}, seriali: {series}" + (f". Na przykład: „{example[:80]}”" if example else "") + f". {paths}"
 
 
 def description_of(described, it):
@@ -112,6 +152,6 @@ def _jellyfin(path):
     jpath = settings.map_path(path, "plex_path_mappings")
     try:
         httpx.post(f"{url}/Library/Media/Updated", headers=headers,
-                   json={"Updates": [{"Path": jpath, "UpdateType": "Modified"}]}, timeout=15)
-    except httpx.HTTPError as e:
-        log.warning("jellyfin refresh failed: %s", e.__class__.__name__)
+                   json={"Updates": [{"Path": jpath, "UpdateType": "Modified"}]}, timeout=15).raise_for_status()
+    except (httpx.HTTPError, httpx.InvalidURL) as e:
+        log.warning("jellyfin refresh failed: %s", _why(e))

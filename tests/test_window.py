@@ -97,7 +97,7 @@ with TestClient(app, base_url="http://localhost") as c:
     check(ran == ["list_library"] and not touched, f"at 3:30 nothing looks at the library -> ran {ran}, touched {touched}")
     check(engine.waiting_for_schedule() and engine.queue_size() >= 4, "scans, webhooks and Check All wait")
     for url in ("/api/health", "/api/status", "/movies", "/item/radarr/1", "/item/radarr/2", "/settings", "/api/backups",
-                "/queue", "/tasks", "/activity"):
+                "/queue", "/tasks", "/activity", "/movies?state=notes", "/offers/radarr/1/eng"):
         r = c.get(url)
         check(r.status_code == 200 and not touched, f"GET {url} reads only the database -> {touched}")
         touched.clear()

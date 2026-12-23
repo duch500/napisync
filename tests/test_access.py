@@ -2,6 +2,7 @@
 
 Run:  python -m tests.test_access
 """
+import json
 import os
 import socket
 import subprocess
@@ -90,6 +91,27 @@ with TestClient(app, base_url="http://localhost") as c:
 # ------------------------------------------------------------------ logs
 line = redact.redact(f"GET /x?apikey=abc123&b=1 X-Api-Key: zzz {key} sonarr-secret-1 tgram://bot-secret-2/chat")
 check(not any(s in line for s in ("abc123", "zzz", key, "sonarr-secret-1", "bot-secret-2")) and "b=1" in line, f"redacted -> {line}")
+for k in ("AIzaSyMadeUp-0123456789abcdefghijklmnop", "AQ.Ab8MadeUp_0123456789-abcdefgh"):
+    line = redact.redact(f"503 Server Error for url: https://x.test/v1/m:generateContent?alt=json&key={k}&b=1")
+    check(k[:10] not in line and "b=1" in line, f"a key that is just called key -> {line}")
+K = "AQ.Ab8MadeUp_0123456789-abcdefgh"
+old = 'Gemini \\"failed\\": https://x.test/m?key='
+db.x("INSERT INTO activity (ts, kind, title, message) VALUES (1, 'failed', 'x', ?)", (f"503 for url: https://x.test/m?key={K}",))
+db.x("INSERT INTO files (app, file_id, item_id, detail, verdict) VALUES ('radarr', 77, 77, ?, ?)", (f"?key={K[:9]}", f'{{"detail": "{old}{K}\\" end", "b": 1}}'))
+db.x("INSERT INTO changes (ts, app, item_id, file_id, kind, extra) VALUES (1, 'radarr', 77, 77, 'bazarr', ?)", (json.dumps({"detail": f"m?key={K} ąę", "files": []}),))
+settings.set("_keys_cleaned", False)
+redact.clean_database()
+rest = " ".join(str(v) for t in ("activity", "files", "changes") for r in db.q(f"SELECT * FROM {t}") for v in r.values())
+v = json.loads(db.q1("SELECT verdict FROM files WHERE file_id=77")["verdict"])
+check(K[:9] not in rest and v["b"] == 1 and v["detail"].endswith("end") and json.loads(db.q1("SELECT extra FROM changes WHERE file_id=77")["extra"])["files"] == [],
+      f"keys that got into the database before are taken out, the rest stays readable -> {v}")
+raw = b"".join(open(db.DB_PATH + s, "rb").read() for s in ("", "-wal") if os.path.exists(db.DB_PATH + s))
+check(K[:9].encode() not in raw, "...also from the file itself, not only from what a query shows")
+n = db.q1("SELECT COUNT(*) n FROM activity")["n"]
+redact.clean_database()
+check(db.q1("SELECT COUNT(*) n FROM activity")["n"] == n, "once is enough")
+db.x("DELETE FROM files WHERE file_id=77")
+db.x("DELETE FROM changes WHERE file_id=77")
 db.log("error", "x", "failed with sonarr-secret-1")
 check("sonarr-secret-1" not in db.q1("SELECT message FROM activity ORDER BY id DESC LIMIT 1")["message"], "the activity list too")
 

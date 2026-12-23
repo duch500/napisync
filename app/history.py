@@ -85,7 +85,7 @@ def setting_change(cid):
 
 # ------------------------------------------------------------------ the page
 
-TIMES = ("retime", "manual", "bazarr", "realign")      # changes worth watching afterwards
+TIMES = ("retime", "manual", "bazarr", "translate", "realign")      # changes worth watching afterwards
 
 
 def unseen(app=None):
@@ -106,6 +106,62 @@ def _full(r):
     r.update(detail=x.get("detail") or x.get("picked") or "", preview=x.get("preview") or [], of=x.get("of"),
              conflict=x.get("conflict"), lang=r["lang"] or x.get("lang"))
     return r
+
+
+MADE = {"translate": "Tłumaczenie automatyczne z angielskich napisów", "retime": "Napisy z poprawionymi czasami", "manual": "Napisy przesunięte przez Ciebie",
+        "bazarr": "Napisy z Bazarra", "clean": "Napisy bez śmieciowych kodów", "remove_sidecar": "Bez tego pliku, jest odłożony"}
+
+
+def _made(c, rows):
+    """The version a change left behind, in words. rows: all changes of the file."""
+    x = db.jload(c["extra"], {}) or {}
+    o = x.get("origin") or {}
+    if c["kind"] in ("retime", "manual", "clean"):         # the same words as before, so say whose they are
+        was = next((f[2] for f in c["files"] if f[0] == c["path"]), None)
+        base = _version(was, rows, c["id"]) if was else {"ts": None}
+        return {"title": MADE[c["kind"]], "note": f"{base['title']}{': ' + base['note'] if base['note'] else ''}" if base["ts"] else "", "ts": c["ts"]}
+    note = ", ".join(filter(None, (o.get("provider"), o.get("release")))) or (x.get("picked") if c["kind"] == "bazarr" else "")
+    return {"title": MADE.get(c["kind"], "Napisy zmienione przez Napisync"), "note": note or "", "ts": c["ts"]}
+
+
+def _version(checksum, rows, until):
+    """The version with this checksum: made by the last of `rows` (all changes of a file) before the one numbered `until`."""
+    if checksum is None:
+        return {"title": "Bez osobnego pliku napisów", "note": "", "ts": None}
+    for c in reversed(rows):
+        if c["id"] < until and c["kind"] != "undo" and any(f[3] == checksum for f in c["files"]):
+            return _made(c, rows)
+    first = next((c for c in rows if any(f[2] == checksum for f in c["files"])), None)      # the change that found it there
+    if first:
+        paths = {f[0] for f in first["files"] if f[2] == checksum}
+        if any(c["id"] < first["id"] and any(f[0] in paths for f in c["files"]) for c in rows):
+            return {"title": "Napisy zapisane poza Napisync", "note": "", "ts": None}
+    return {"title": "Napisy sprzed zmian w Napisync", "note": "", "ts": None}
+
+
+def back(cid):
+    """What undoing a change would do: {"now", "then": a version, "lines": [[now, then], ...], "again", "conflict", "blocked"}, or None."""
+    rows = db.q("SELECT o.* FROM changes c JOIN changes o ON o.app=c.app AND o.file_id=c.file_id WHERE c.id=? AND o.status!='pending' "
+                "AND o.kind!='strip_cc' ORDER BY o.id", (cid,))
+    for r in rows:
+        r["files"] = (db.jload(r["extra"], {}) or {}).get("files") or []
+    ch = next((r for r in rows if r["id"] == cid and r["status"] == "active"), None)
+    if not ch:
+        return None
+    x = db.jload(ch["extra"], {}) or {}
+    main = sorted(ch["files"], key=lambda f: f[0] != ch["path"])        # the file the change is about comes first
+    after, before = (next((f[i] for f in main if f[i]), None) for i in (3, 2))
+    now = _version(after, rows, cid) if ch["kind"] == "undo" else _made(ch, rows)
+    if x.get("conflict"):
+        now = {"title": "Plik zmieniony poza Napisync", "note": "", "ts": None}
+    then = _version(before, rows, cid) if main else {"title": "Poprzednia wersja pliku", "note": "", "ts": None}
+    blocked = False         # writer.restore() would refuse: something newer is in force
+    for path, _, _, mine in ch["files"]:
+        last = next((f for r in reversed(rows) if r["status"] == "active" for f in r["files"] if f[0] == path), None)
+        blocked = blocked or bool(last and last[3] != mine)
+    lines = [[None if x.get("conflict") else b, a] for a, b in x.get("preview") or [] if a or b]
+    return {"now": now, "then": then, "lines": lines[:2], "again": ch["kind"] == "undo", "conflict": bool(x.get("conflict")),
+            "blocked": blocked, "file": (ch["path"] or "").rsplit("/", 1)[-1]}
 
 
 def listed(limit=200):

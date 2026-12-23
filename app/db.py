@@ -41,6 +41,10 @@ class MigrationError(RuntimeError):
     """The database couldn't be brought up to date. Nothing was changed."""
 
 
+class BackupError(RuntimeError):
+    """The copy that was just made is no good. The older ones are still there."""
+
+
 def _columns(c, table):
     return {r[1] for r in c.execute(f"PRAGMA table_info({table})")}
 
@@ -221,14 +225,37 @@ def prune():
 
 
 def backup():
-    """Nightly copy of the database next to it (keeps 7)."""
-    with _lock:
-        dest_dir = os.path.join(CONFIG_DIR, "backups")
-        os.makedirs(dest_dir, exist_ok=True)
-        dest = os.path.join(dest_dir, time.strftime("subarr-%Y%m%d.db"))
-        b = sqlite3.connect(dest)
-        conn().backup(b)
-        b.close()
-        files = sorted(f for f in os.listdir(dest_dir) if f.startswith("subarr-") and f.endswith(".db"))
-        for old in files[:-7]:
-            os.remove(os.path.join(dest_dir, old))
+    """Nightly copy of the database next to it (keeps 7). It gets its name only once it's complete and checked."""
+    dest_dir = os.path.join(CONFIG_DIR, "backups")
+    os.makedirs(dest_dir, exist_ok=True)
+    dest = os.path.join(dest_dir, time.strftime("subarr-%Y%m%d.db"))
+    tmp = dest_dir + os.sep + "kopia.tmp"
+    leftovers = [tmp, tmp + "-journal", tmp + "-wal", tmp + "-shm"]
+    try:
+        _drop(leftovers)       # from one that was cut short
+        b = sqlite3.connect(tmp)
+        try:
+            with _lock:
+                conn().backup(b)
+        finally:
+            b.close()
+        b = sqlite3.connect(tmp)       # opened again: what counts is what's on the disk
+        try:
+            ok = b.execute("PRAGMA integrity_check").fetchone()[0]
+        except sqlite3.DatabaseError as e:
+            ok = e
+        finally:
+            b.close()
+        if ok != "ok":
+            raise BackupError(f"kopia jest uszkodzona ({str(ok)[:200]})")
+        os.replace(tmp, dest)
+    finally:
+        _drop(leftovers)
+    files = sorted(f for f in os.listdir(dest_dir) if f.startswith("subarr-") and f.endswith(".db"))
+    _drop(os.path.join(dest_dir, old) for old in files[:-7])
+
+
+def _drop(paths):
+    for p in paths:
+        if os.path.exists(p):
+            os.remove(p)

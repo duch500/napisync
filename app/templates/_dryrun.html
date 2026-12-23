@@ -3,5 +3,5 @@
 {% endfor %}
 {% for a, m in missing.items() %}
 <div class="flash">{{ a|capitalize }} nie podaje {{ m.gone }} z {{ m.known }} pozycji, które Napisync zna. Nic nie usunięto. Jeśli to celowe:
-<button class="btn" type="button" data-post="/api/library/confirm-removal" data-body='{"app":"{{ a }}"}' data-confirm="Usunąć z Napisync {{ m.gone }} pozycji, których {{ a|capitalize }} już nie podaje? Pliki na dysku zostają.">Usuń je z Napisync</button></div>
+<button class="btn" type="button" data-post="/api/library/confirm-removal" data-body='{"app":"{{ a }}"}' data-danger data-confirm="Usunąć z Napisync {{ m.gone }} pozycji, których {{ a|capitalize }} już nie podaje? Pliki na dysku zostają.">Usuń je z Napisync</button></div>
 {% endfor %}

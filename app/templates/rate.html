@@ -29,6 +29,7 @@
       <button class="btn" type="button" id="wrongb" aria-expanded="false" aria-controls="wrong">{{ ic('x') }}<span>To nie są napisy do tego filmu</span><small>Mówią co innego, niż jest w napisach. Pokaż, co można zrobić.</small></button>
       <div class="ask in" id="wrong" hidden>
         <button class="btn" type="button" data-post="/api/files/bazarr" data-body='{{ body }}' data-then="{{ after }}" data-confirm="Szukać innych napisów w Bazarrze? Obecne napisy, jeśli pobrał je Bazarr, trafią na jego czarną listę i Bazarr już ich nie wybierze." {{ 'disabled' if not bazarr_on or dry_run }}>{{ ic('ser') }}<span>Znajdź inne napisy</span><small>Bazarr poszuka innych, a Napisync je sprawdzi.{% if not bazarr_on %} Najpierw połącz Bazarra w Ustawieniach.{% elif dry_run %} Najpierw wyłącz dry run.{% endif %}</small></button>
+        {% if bazarr_on %}<a class="btn" href="/offers/{{ f.app }}/{{ f.file_id }}/{{ lang }}">{{ ic('task') }}<span>Wybierz z listy</span><small>Pokazuje, co ma Bazarr, albo tłumaczy z angielskiego.</small></a>{% endif %}
         <button class="btn" type="button" data-post="/api/files/ignore" data-body='{{ body }}' data-then="{{ after }}">{{ ic('na') }}<span>Zostaw jak jest</span><small>Znika z listy „Do oceny”. Napisync nie będzie więcej sprawdzać tego pliku.</small></button></div>
       <a class="btn" href="{{ after }}">{{ ic('run') }}<span>Zdecyduję później</span><small>Nic się nie zmienia. {{ 'Przechodzisz do następnego pliku.' if next else 'Wracasz do listy.' }}</small></a>
     </div></div>

@@ -1,5 +1,53 @@
 # Changelog
 
+## Napisync 0.7.3
+
+Struktura bazy bez zmian. Nowych zmiennych w `.env` nie ma.
+
+- Przed cofnięciem widać, która wersja napisów jest teraz i która wróci: skąd jest, z kiedy i kilka jej linii
+- Przyciski mówią „Wróć do poprzedniej wersji” i „Przywróć cofniętą wersję”
+- Gdy trzeba najpierw cofnąć nowszą zmianę, Napisync mówi to od razu po kliknięciu
+- „O programie” w ustawieniach: autorzy, program, na którym oparto Napisync, i licencja
+
+## Napisync 0.7.2
+
+Struktura bazy bez zmian. Nowych zmiennych w `.env` nie ma.
+
+- Potwierdzenia pokazują się w oknie Napisync, a nie przeglądarki. Usuwanie jest wyróżnione, a na telefonie okno wysuwa się od dołu
+- Cofnięcie pojedynczej zmiany napisów nie pyta o potwierdzenie, bo można je odwrócić w Historii
+- Kliknięte szukanie w Bazarrze nie trafia do kolejki drugi raz
+- „Inne napisy” mówią, że lista czeka w kolejce, gdy Bazarr zajmuje się czymś innym
+- Po cofnięciu zmiany znowu widać, z jakiego wydania są napisy, a pomiar cofniętej wersji znika
+- „Szczegóły pomiaru” zwijają pominięte miejsca
+- Sekcja „Anime” pokazuje się tylko przy animacjach, tytułach japońskich i tam, gdzie ustawiono ją ręcznie
+
+## Napisync 0.7.1
+
+Struktura bazy bez zmian. Nowych zmiennych w `.env` nie ma.
+
+- Klucz API tłumacza nie trafia już do Aktywności ani Logów. Bazarr podaje go w komunikacie o błędzie Gemini. Przy pierwszym starcie Napisync usuwa klucze z dawnych wpisów w bazie
+- Gdy spóźnione tłumaczenie się nie uda, a Bazarr skasował przy tym plik, poprzednie napisy wracają same
+- „Spóźnione napisy z Bazarra” pojawiają się w kolejce dopiero, gdy Bazarr skończył. Te zlecone kliknięciem nie czekają na godziny pracy
+- Lista „Inne napisy” pokazuje się sama od razu po pobraniu
+- Powód nieudanej podmiany albo tłumaczenia widać przy pliku, na przykład „Serwer Google jest przeciążony (503)”
+- „Inne napisy” mówią, którego języka dotyczą, i mają przełącznik języków. Przy napisach z Bazarra widać serwis i nazwę wydania
+- Góra strony osobno liczy zadania w kolejce i te, które czekają na godziny pracy. Przy tłumaczeniu widać procent i czas
+- „Test” Jellyfina podaje nazwy plików, których Jellyfin nie zna, gdy jest ich najwyżej 3
+
+## Napisync 0.7.0
+
+Struktura bazy bez zmian. Nowych zmiennych w `.env` nie ma.
+
+- Podmiana przez Bazarra czeka, aż Bazarr naprawdę skończy. Dotąd Napisync sprawdzał plik od razu, kasował swoją kopię, a napisy, które przyszły później, nie dały się cofnąć. Spóźniony plik też trafia do Historii i można go cofnąć
+- Napisy z Bazarra są porównywane ze zgodnym drugim językiem, gdy sam dźwięk nie wystarczy
+- „Inne napisy”: lista z Bazarra (serwis, wydanie, ocena), z której wybierasz sam. Niepewny wynik trafia do oceny
+- „Przetłumacz z angielskiego”: tłumaczenie automatyczne przez Bazarra, tylko po kliknięciu i tylko gdy angielskie napisy są zgodne
+- Raport tygodniowy w sobotę o 19:00 na adresy z Powiadomień (na przykład Discord). Wiadomości o pojedynczych plikach są domyślnie wyłączone, zapisane ustawienia zostają
+- Adresy powiadomień są w ustawieniach zasłonięte, widać tylko ich końcówki
+- Filtr „Uwagi do treści” w bibliotece: uszkodzone znaki, nieprzetłumaczone linie, długie przerwy
+- Jellyfin i Plex: błąd odświeżania widać w Logach, a „Test” Jellyfina porównuje też ścieżki plików
+- Codzienna kopia bazy jest sprawdzana, zanim zastąpi poprzednią. Nieudana kopia jest w Aktywności
+
 ## Napisync 0.6.0
 
 Zmienia strukturę bazy (wersja 5). Kopia bazy powstaje sama przed zmianą. Nowych zmiennych w `.env` nie ma.

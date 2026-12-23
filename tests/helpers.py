@@ -10,8 +10,9 @@ import random
 import subprocess
 import tempfile
 
-CFG = tempfile.mkdtemp(prefix="napisync-cfg-")
-MEDIA = tempfile.mkdtemp(prefix="napisync-media-").replace("\\", "/")
+# test_restart names both folders: its processes come one after another and share them
+CFG = os.environ.get("NAPISYNC_TEST_CFG") or tempfile.mkdtemp(prefix="napisync-cfg-")
+MEDIA = (os.environ.get("NAPISYNC_TEST_MEDIA") or tempfile.mkdtemp(prefix="napisync-media-")).replace("\\", "/")
 os.environ.update(SUBARR_CONFIG=CFG, SUBARR_NO_WORKER="1", SUBARR_SEARCH_ROOTS=CFG)
 
 import numpy as np  # noqa: E402

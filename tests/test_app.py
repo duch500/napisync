@@ -35,8 +35,8 @@ MEDIA = tempfile.mkdtemp(prefix="subarr-media-")
 SHOW = os.path.join(MEDIA, "tv", "Test Show", "Season 01")
 os.makedirs(SHOW)
 build = tempfile.mkdtemp()
-script, music = fixtures.build(build, minutes=12, music=(400, 460))
-other, _ = fixtures.build(tempfile.mkdtemp(), minutes=12, seed=7, music=(400, 460))
+(script, music), (other, _) = fixtures.build_all(
+    dict(dest_dir=build, minutes=12, music=(400, 460)), dict(dest_dir=tempfile.mkdtemp(), minutes=12, seed=7, music=(400, 460)))
 truth = [(s, e + 0.3, t) for s, e, t in script] + music
 eps = {}
 for n in range(1, 5):
@@ -139,6 +139,29 @@ def bz_write(ep, cand):
                          "language": {"code2": "en", "name": "English"}, "blacklisted": False})
 
 
+BZ_JOBS = []
+
+
+def bz_later(name, what):
+    """Bazarr 1.6 only queues the work and answers at once: the file comes later."""
+    job = {"job_id": len(BZ_JOBS) + 1, "job_name": name, "status": "pending", "progress_message": ""}
+    BZ_JOBS.append(job)
+
+    def run():
+        time.sleep(.15)
+        job["status"] = "running"
+        time.sleep(.15)
+        what()
+        job["status"] = "completed"
+    threading.Thread(target=run, daemon=True).start()
+    return Response(status_code=204)
+
+
+@mock.get("/bazarr/api/system/jobs")
+def bz_jobs():
+    return {"data": BZ_JOBS}
+
+
 @mock.get("/bazarr/api/system/status")
 def b_status():
     return {"data": {"bazarr_version": "1.6.2"}}
@@ -189,8 +212,7 @@ def b_search(episodeid: int):
 def b_download(seriesid: int = Form(), episodeid: int = Form(), provider: str = Form(), subtitle: str = Form(),
                hi: str = Form(), forced: str = Form(), original_format: str = Form()):
     cand = next(c for c in BAZARR_CANDS[episodeid] if c["subtitle"] == subtitle)
-    bz_write(episodeid, cand)
-    return None
+    return bz_later("Manually downloading subtitles", lambda: bz_write(episodeid, cand))
 
 
 @mock.get("/bazarr/api/episodes/history")
@@ -209,8 +231,8 @@ def b_blacklist(seriesid: int = Form(), episodeid: int = Form(), provider: str =
     # like Bazarr: search again right away and take the best one that isn't blacklisted
     nxt = next((c for c in BAZARR_CANDS.get(episodeid, []) if c["subtitle"] not in B["blacklist"]), None)
     if nxt:
-        bz_write(episodeid, nxt)
-    return None
+        return bz_later("Downloading missing subtitles", lambda: bz_write(episodeid, nxt))
+    return Response(status_code=204)
 
 
 # ------------------------------------------------------------------ fake Dubbarr (the sister app's peer API)
@@ -257,7 +279,8 @@ PORT = 18990
 threading.Thread(target=lambda: uvicorn.run(mock, host="127.0.0.1", port=PORT, log_level="error"), daemon=True).start()
 time.sleep(1.5)
 
-from app import asr, db, settings  # noqa: E402
+from app import asr, bazarr, db, settings  # noqa: E402
+bazarr.POLL = .05
 from app import engine as engine_mod  # noqa: E402
 from app import features  # noqa: E402
 from app.engine import engine  # noqa: E402
@@ -347,7 +370,7 @@ with TestClient(app, base_url="http://localhost") as c:
     check(fstat(1)["status"] != "unchecked", "Check button runs outside the schedule")
     engine.enqueue("check", "sonarr", 102)                                       # automatic: waits
     check(engine.waiting_for_schedule(), "automatic check waits for the schedule")
-    check("Czeka na godziny pracy" in c.get("/series").text, "top bar says it's waiting for the schedule")
+    check(f"1 czeka na {(h + 2) % 24}:00" in c.get("/series").text, "top bar says it's waiting for the schedule, and until when")
     c.post("/api/settings", headers=H, json={"check_hours": "", "check_days": [0, 1, 2, 3, 4, 5, 6]})
     check(not engine.waiting_for_schedule(), "clearing the schedule lets it run")
     c.post("/api/items/enable", headers=H, json={"app": "sonarr", "ids": [1]})
@@ -481,10 +504,10 @@ with TestClient(app, base_url="http://localhost") as c:
     # ---- pages
     for p in ("/series", "/movies", "/item/sonarr/1", "/queue", "/queue?tab=fixed", "/activity", "/settings"):
         r = c.get(p)
-        check(r.status_code == 200 and "Subarr" in r.text, f"page {p} renders")
+        check(r.status_code == 200 and "duch500" in r.text and "</html>" in r.text, f"page {p} renders")
     r = c.get("/item/sonarr/1")
     check("Sprawdź wszystko" in r.text and "sacts" in r.text and "Sprawdź cały sezon" in r.text, "show and season headers have Check all")
-    check("Szczegóły pomiaru" in r.text and "Przywróć oryginał" in r.text, "item page shows checked spots and restore")
+    check("Szczegóły pomiaru" in r.text and "Wróć do poprzedniej wersji" in r.text, "item page shows checked spots and restore")
     r = c.post("/api/webhook/sonarr", json={"eventType": "Test"})
     check(r.status_code == 401, "webhook needs its token")
     hook = c.post("/api/settings/webhook-token", headers=H, json={}).json()["token"]
