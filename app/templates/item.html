@@ -18,13 +18,16 @@
 {%- if features.GENERATE and g.gen %} {{ modelmenu('/api/files/generate', g.gen, 'Generuj wszystkie (' ~ g.gen|length ~ ')', 'Wygenerować napisy tam, gdzie ich brakuje albo nie da się ich naprawić? Na procesorze to trwa.') }}{% endif %}
 {%- if features.REMOVE_TRACKS and g.good %} <button class="btn" type="button" data-post="/api/files/cleanup" data-body='{"app":"{{ app_name }}","ids":{{ g.good|tojson }}}' data-confirm="Usunąć wszystkie inne napisy przy plikach, których napisy są zgodne{% if keep_sdh %}, oprócz jednych dla niesłyszących i jednych wymuszonych w Twoim języku{% endif %}? Oryginały zostają w kopii.">Usuń inne napisy{% if g.extras %} ({{ g.extras }}){% endif %}</button>{% endif %}
 {%- endmacro %}
+{% macro measured(windows) %}<table class="mini"><tr><th>Miejsce</th><th>Różnica</th><th>Uwagi</th></tr>{% for w in windows %}<tr><td class="num">{{ w.t|mmss }}</td><td class="num">{% if w.status == 'ok' %}{{ w.offset|secs }}{% elif w.status == 'nomatch' %}<span class="r">nie pasuje</span>{% else %}<span class="mut">pominięte</span>{% endif %}</td><td>{{ w.note|pl }}{% if w.probe %}, szukanie miejsca skoku{% endif %}{% if w.try and w.try > 1 %}, próba {{ w.try }}{% endif %}</td></tr>{% endfor %}</table>{% endmacro %}
 {% macro spots(f) %}{% if f.v.windows or f.src.kind %}<details class="spots" data-key="spots-{{ f.file_id }}{{ f.lang }}"><summary>Szczegóły pomiaru{% if f.last_check %}, {{ f.last_check|ago }}{% endif %}</summary>
   <p class="path">{% if f.src.kind == 'sidecar' %}{{ f.src.path|basename }}
   {%- elif f.src.kind == 'image' %}Napisy obrazkowe w filmie{% if f.src.n is number %}, ścieżka {{ f.src.n + 1 }}{% endif %}{% if f.src.title %}, „{{ f.src.title }}”{% endif %}{% if f.src.codec %} ({{ f.src.codec }}){% endif %}
   {%- elif f.src.kind == 'embedded' %}Napisy wbudowane w film{% if f.src.n is number %}, ścieżka {{ f.src.n + 1 }}{% endif %}{% if f.src.title %}, „{{ f.src.title }}”{% endif %}{% if f.src.codec %} ({{ f.src.codec }}){% endif %}{% endif %}
   {%- if f.src.written %}<br>Zapisane jako: {{ f.src.written|basename }}{% if f.ours and f.model %} (model {{ f.model }}){% endif %}{% endif %}</p>
   {% if f.v.windows %}<p class="mut">Sposób: {{ {'text':'porównanie słów (Whisper)','timing':'rytm mowy','mixed':'słowa i rytm mowy','lines':'porównanie z innymi napisami'}.get(f.v.mode, f.v.mode) }}, użyte miejsca: {{ f.v.windows|selectattr('status','equalto','ok')|list|length }} z {{ f.v.windows|length }}.</p>
-  <table class="mini"><tr><th>Miejsce</th><th>Różnica</th><th>Uwagi</th></tr>{% for w in f.v.windows %}<tr><td class="num">{{ w.t|mmss }}</td><td class="num">{% if w.status == 'ok' %}{{ w.offset|secs }}{% elif w.status == 'nomatch' %}<span class="r">nie pasuje</span>{% else %}<span class="mut">pominięte</span>{% endif %}</td><td>{{ w.note|pl }}{% if w.probe %}, szukanie miejsca skoku{% endif %}{% if w.try and w.try > 1 %}, próba {{ w.try }}{% endif %}</td></tr>{% endfor %}</table>
+  {{ measured(f.v.windows) }}
+  {%- if f.v.audio_windows %}<p class="mut">Sam dźwięk, przed porównaniem z innymi napisami:</p>
+  {{ measured(f.v.audio_windows) }}{% endif %}
   {% if f.v.accept %}<small>Zgodne to: zbyt wczesne najwyżej o {{ ('%.2f'|format(f.v.accept[0]))|replace('.', ',') }} s, spóźnione najwyżej o {{ ('%.2f'|format(f.v.accept[1]))|replace('.', ',') }} s.</small>{% endif %}{% endif %}</details>{% endif %}{% endmacro %}
 {% macro line(f) %}
 {% set ids = '{"app":"' ~ app_name ~ '","ids":[' ~ f.file_id ~ '],"lang":"' ~ f.lang ~ '"}' %}
