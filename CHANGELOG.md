@@ -8,6 +8,7 @@ Baza i ustawienia bez zmian. Zmienia się wybór miejsc pomiaru, więc ponowne s
 - Film z małą liczbą dialogów: gdy równo rozłożone miejsca nie wystarczą, program szuka rozmów w całym filmie. Miejsca z jednej części filmu nie wystarczą do wyniku „zgodne”
 - Porównanie języków działa w obie strony: angielskie napisy bez pewnego wyniku są porównywane z polskimi, które wyszły zgodne, a nie tylko odwrotnie. Każdy język nadal jest najpierw mierzony osobno
 - Zła liczba klatek (na przykład 25 zamiast 23,976) jest rozpoznawana także w polskich tłumaczeniach
+- Polecenie `python -m app.calibration` wypisuje tabelę: co zmierzył program, co powiedziałeś Ty i czy auto-naprawa zmieniłaby dobre napisy. Czyta tylko bazę
 
 ## Napisync 0.4.4
 

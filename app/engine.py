@@ -1509,7 +1509,9 @@ class Engine:
             return None
         try:
             cid = writer.save(app, f["item_id"], file_id, kind, path, new.dumps(),
-                              extra={"verdict": why, "detail": detail, "lang": src["lang"]},
+                              extra={"verdict": why, "detail": detail, "lang": src["lang"],
+                                     # set by hand: kept with what was measured, for app/calibration.py
+                                     **({"args": args, "measured": db.jload(results.rows(app, file_id)[lang]["verdict"], None)} if args else {})},
                               expect={path: sub.sha}, was=was, lang=lang, batch=self.batch)
         except settings.DryRun as e:   # switched on while this check was running
             self._set(app, file_id, status="out_of_sync", detail=f"{detail} {e}")
