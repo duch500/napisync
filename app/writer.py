@@ -24,7 +24,7 @@ BACKUP_DIR = ".subarr-backup"
 MAX_BYTES = 200 * 1024 * 1024      # nothing bigger is read into memory
 FIXED = "Poprawione Napisync"      # in the name of a file made from a track inside the video
 _undo = threading.local()
-SAME_TEXT = ("retime", "clean")      # changes that mustn't add or lose a single word
+SAME_TEXT = ("retime", "clean", "manual")      # changes that mustn't add or lose a single word
 
 
 STALE = "Plik zmienił się w międzyczasie, więc nic nie zapisano. Spróbuj ponownie."
@@ -315,9 +315,9 @@ def save(app, item_id, file_id, kind, path, text, replace=(), extra=None, **kw):
     return _apply(app, item_id, file_id, kind, path, files, extra, **kw)
 
 
-def remove_sidecar(app, item_id, file_id, path, why=""):
+def remove_sidecar(app, item_id, file_id, path, why="", **kw):
     """Take a subtitle file away from the video (Restore puts it back)."""
-    return _apply(app, item_id, file_id, "remove_sidecar", path, {path: None}, {"why": why})
+    return _apply(app, item_id, file_id, "remove_sidecar", path, {path: None}, {"why": why}, **kw)
 
 
 class Swap:

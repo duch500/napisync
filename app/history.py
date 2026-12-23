@@ -42,10 +42,11 @@ def preview(before, after, path, lang=None):
 
 # ------------------------------------------------------------------ fixes worked out in dry run
 
-def plan(app, file_id, lang, path, detail, sha, view):
+def plan(app, file_id, lang, path, detail, sha, view, args=None):
+    """args: of a shift you set by hand; without them the fix is worked out again when it's applied."""
     db.x("DELETE FROM planned WHERE app=? AND file_id=? AND lang=?", (app, file_id, lang))
-    return db.x("INSERT INTO planned (ts, app, file_id, lang, path, detail, sha, preview) VALUES (?,?,?,?,?,?,?,?)",
-                (time.time(), app, file_id, lang, path, detail, sha, json.dumps(view)))
+    return db.x("INSERT INTO planned (ts, app, file_id, lang, path, detail, sha, preview, args) VALUES (?,?,?,?,?,?,?,?,?)",
+                (time.time(), app, file_id, lang, path, detail, sha, json.dumps(view), json.dumps(args) if args else None))
 
 
 def unplan(app, file_id, lang, unless=None):

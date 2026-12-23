@@ -85,16 +85,26 @@ def _undo_and_plans(c):
               "secrets TEXT, status TEXT DEFAULT 'active')")
 
 
+def _files_and_clips(c):
+    """A result for every other subtitle file in the same language; which fixes you've looked at; shifts set by hand."""
+    c.execute("CREATE TABLE other_files (id INTEGER PRIMARY KEY AUTOINCREMENT, app TEXT, file_id INTEGER, lang TEXT, path TEXT, "
+              "status TEXT, detail TEXT, verdict TEXT, last_check REAL, UNIQUE (app, file_id, lang, path))")
+    c.execute("CREATE TRIGGER files_gone_other AFTER DELETE ON files BEGIN "
+              "DELETE FROM other_files WHERE app=OLD.app AND file_id=OLD.file_id; END")
+    c.execute("ALTER TABLE changes ADD COLUMN seen INTEGER DEFAULT 0")
+    c.execute("ALTER TABLE planned ADD COLUMN args TEXT")
+
+
 # In order; the number of the last one done is kept in the database itself (PRAGMA user_version). Never change or
 # reorder one that has been released: add another.
-MIGRATIONS = (_subarr_columns, _result_per_language, _undo_and_plans)
+MIGRATIONS = (_subarr_columns, _result_per_language, _undo_and_plans, _files_and_clips)
 
 _lock = threading.RLock()
 _conn = None
 
 
 def _copy_before_migration(c, version):
-    """A checked copy of the whole database. Not one of the nightly ones: these are never deleted on their own."""
+    """A checked copy of the whole database. Not one of the nightly ones: the last KEEP_COPIES stay."""
     folder = os.path.join(CONFIG_DIR, "backups")
     os.makedirs(folder, exist_ok=True)
     name = f"przed-migracja-v{version}-{time.strftime('%Y%m%d-%H%M%S')}"
@@ -185,6 +195,22 @@ def jload(s, default=None):
         return json.loads(s)
     except (ValueError, TypeError):
         return default
+
+
+KEEP_COPIES = 3          # made before a change of the database's structure
+KEEP_SETTING_CHANGES = 1000
+
+
+def prune():
+    """What would grow for ever and is of no use any more. Subtitle originals aren't: only you delete those."""
+    x("DELETE FROM bazarr_tried WHERE ts<? AND NOT EXISTS (SELECT 1 FROM files f WHERE f.app=bazarr_tried.app "
+      "AND f.file_id=bazarr_tried.file_id)", (time.time() - 2 * 86400,))      # today's still count towards the daily limit
+    x("DELETE FROM setting_changes WHERE id <= (SELECT MAX(id) FROM setting_changes) - ?", (KEEP_SETTING_CHANGES,))
+    folder = os.path.join(CONFIG_DIR, "backups")
+    if os.path.isdir(folder):
+        copies = [os.path.join(folder, n) for n in os.listdir(folder) if n.startswith("przed-migracja-") and n.endswith(".db")]
+        for old in sorted(copies, key=os.path.getmtime)[:-KEEP_COPIES]:
+            os.remove(old)
 
 
 def backup():

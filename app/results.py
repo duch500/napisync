@@ -82,6 +82,14 @@ def resign(app, file_id, old, new):
             db.x(f"UPDATE {table} SET sig=? WHERE app=? AND file_id=? AND sig=?", (new, app, file_id, old))
 
 
+def others(app, file_id):
+    """{language: [the other subtitle files in it]}"""
+    out = {}
+    for r in db.q("SELECT * FROM other_files WHERE app=? AND file_id=? ORDER BY path", (app, file_id)):
+        out.setdefault(r["lang"], []).append(r)
+    return out
+
+
 def tally():
     """{status: how many results} over all files."""
     langs = languages.wanted()

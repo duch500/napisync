@@ -35,7 +35,7 @@ HZ = 100
 class Config:
     def __init__(self, clips=5, min_clips=3, clip_seconds=30, tolerance=0.35, skip_edges=120,
                  model="small", timing_seconds=120, text_search=90, timing_search=120, max_tries=3,
-                 accept_late=0.3, accept_early=0.7):
+                 accept_late=0.3, accept_early=0.7, on_spot=None):
         self.clips, self.min_clips = clips, min_clips
         self.clip_seconds, self.timing_seconds = clip_seconds, timing_seconds
         self.tolerance, self.skip_edges, self.model = tolerance, skip_edges, model
@@ -43,6 +43,7 @@ class Config:
         # Two different questions. accept_*: how late/early may a subtitle be and still count as in sync?
         # tolerance: how closely must the spots agree with each other to call it a shift, a drift or a cut?
         self.accept_late, self.accept_early = accept_late, accept_early
+        self.on_spot = on_spot      # called with (number of the spot, how many) while measuring
 
 
 # ------------------------------------------------------------------ choosing where to listen
@@ -303,7 +304,9 @@ class Checker:
         dens = density(self.cues, self.duration)
         spacing = (hi - lo) / max(1, n)
         used, out = [w["t"] for w in self.windows], []
-        for a in anc:
+        for i, a in enumerate(anc, 1):
+            if cfg.on_spot:
+                cfg.on_spot(i, len(anc))
             tries = [a] + [a + d for d in (120, -120, 240)][:cfg.max_tries]
             for k, near in enumerate(tries):
                 t, v = best_spot(dens, near, min(60, spacing / 2), lo, hi, used=used)

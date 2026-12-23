@@ -46,6 +46,17 @@ LANGS = {
     "rum": ("Romanian", ["ro", "ron", "romanian"], "ro", r"rum|ron|romanian"),
     "tam": ("Tamil", ["ta", "tamil"], "ta", r"tam(il)?"),
     "tel": ("Telugu", ["te", "telugu"], "te", r"tel(ugu)?"),
+    "bul": ("Bulgarian", ["bg", "bulgarian"], "bg", r"bul(garian)?"),
+    "srp": ("Serbian", ["sr", "scc", "serbian"], "sr", r"srp|serbian"),
+    "bos": ("Bosnian", ["bs", "bosnian"], "bs", r"bos(nian)?"),
+    "mac": ("Macedonian", ["mk", "mkd", "macedonian"], "mk", r"mac(edonian)?"),
+    "alb": ("Albanian", ["sq", "sqi", "albanian"], "sq", r"alb(anian)?"),
+    "lit": ("Lithuanian", ["lt", "lithuanian"], "lt", r"lit(huanian)?"),
+    "lav": ("Latvian", ["lv", "latvian"], "lv", r"lav|latvian"),
+    "est": ("Estonian", ["et", "estonian"], "et", r"est(onian)?"),
+    "cat": ("Catalan", ["ca", "catalan"], "ca", r"cat(alan)?"),
+    "per": ("Persian", ["fa", "fas", "persian", "farsi"], "fa", r"per(sian)?|farsi"),
+    "may": ("Malay", ["ms", "msa", "malay"], "ms", r"may|malay"),
     "fil": ("Filipino", ["tl", "tgl", "tagalog", "filipino"], "tl", r"fil(ipino)?|tagalog"),
 }
 
@@ -101,15 +112,27 @@ def choices():
     return sorted(((c, v[0]) for c, v in LANGS.items()), key=lambda x: (x[0] != "eng", x[1]))
 
 
+_POLISH = dict(p.split(":") for p in (
+    "eng:angielski jpn:japoński spa:hiszpański por:portugalski fre:francuski ger:niemiecki ita:włoski kor:koreański chi:chiński "
+    "rus:rosyjski hin:hindi ara:arabski pol:polski dut:niderlandzki tur:turecki swe:szwedzki nor:norweski dan:duński fin:fiński "
+    "tha:tajski vie:wietnamski ind:indonezyjski heb:hebrajski ukr:ukraiński cze:czeski slo:słowacki hrv:chorwacki slv:słoweński "
+    "hun:węgierski gre:grecki rum:rumuński tam:tamilski tel:telugu fil:filipiński bul:bułgarski srp:serbski bos:bośniacki "
+    "mac:macedoński alb:albański lit:litewski lav:łotewski est:estoński cat:kataloński per:perski may:malajski").split())
+
+
+def polish(code):
+    """The language's name for the pages."""
+    return _POLISH.get(code) or (name(code) if code else "nieznany")
+
+
 _working_on = ContextVar("language", default=None)
 HOME = "pol"    # films with only this audio need no subtitles
 
 
 def wanted():
-    """The languages whose subtitles are checked: one or two."""
-    first = settings.get("subtitle_language")
-    second = settings.get("second_language")
-    return list(dict.fromkeys(c for c in (first, second) if c in LANGS)) or ["eng"]
+    """The languages whose subtitles are checked, the most important first."""
+    codes = [settings.get("subtitle_language"), settings.get("second_language"), *(settings.get("more_languages") or [])]
+    return list(dict.fromkeys(c for c in codes if c in LANGS)) or ["eng"]
 
 
 def primary():

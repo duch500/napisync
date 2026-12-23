@@ -10,11 +10,11 @@ from datetime import datetime
 from html import escape
 
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import arr, asr, auth, bazarr, db, features, history, languages, notify, peer, redact, results, settings, vocab, writer
+from . import arr, asr, auth, bazarr, clips, db, features, history, languages, logs, notify, peer, redact, results, settings, vocab, writer
 from .engine import JOB_NAMES, engine, job_text
 
 __version__ = "0.3.1"
@@ -22,6 +22,7 @@ UPSTREAM = "Subarr 0.18.1"
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
                     format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+logs.install()
 redact.install()
 
 HERE = os.path.dirname(__file__)
@@ -636,6 +637,18 @@ def page_tasks(request: Request):
     return render(request, "tasks.html", t=tasks_state())
 
 
+def progress():
+    """What's being done right now, in words a page can show: {"text", "n", "of", ...} or None."""
+    p = engine.progress
+    if not p:
+        return None
+    if p["what"] == "clips":
+        text = f"Przygotowuję klipy, {p['n']} z {p['of']}" if p["of"] else "Przygotowuję klipy"
+    else:
+        text = f"Sprawdzam napisy {languages.file_code(p['lang']).upper()}" + (f", miejsce {p['n']} z {p['of']}" if p["of"] else "")
+    return {**p, "text": text}
+
+
 @app.get("/api/status")
 def api_status():
     last = db.q1("SELECT MAX(id) m FROM activity")
@@ -643,7 +656,7 @@ def api_status():
                  "(SELECT COALESCE(MAX(updated_at),0) FROM results)) m")
     return {"version": __version__, "busy": engine.current is not None, "current": job_label(engine.current),
             "queued": engine.queue_size(), "paused": engine.paused, "scheduled": engine.waiting_for_schedule(),
-            "activity": (last or {}).get("m") or 0, "results": seen["m"], "counts": counts(), "dry_run": settings.get("dry_run")}
+            "progress": progress(), "activity": (last or {}).get("m") or 0, "results": seen["m"], "counts": counts(), "dry_run": settings.get("dry_run")}
 
 
 @app.post("/api/scan")
@@ -806,6 +819,31 @@ async def api_words(request: Request, app_name: str, item_id: int):
     return {"ok": True, "count": len(vocab.parse_list(words))}
 
 
+def one_file(data):
+    """(app, file id, language) from a request, or None if there's no such file."""
+    app_name, lang = app_of(data), data.get("lang")
+    try:
+        fid = int(data.get("file_id"))
+    except (TypeError, ValueError):
+        return None
+    if not app_name or lang not in languages.wanted() or not db.q1("SELECT 1 FROM files WHERE app=? AND file_id=?", (app_name, fid)):
+        return None
+    return app_name, fid, lang
+
+
+@app.post("/api/files/set-aside")
+async def api_set_aside(request: Request):
+    data = await body(request)
+    at = one_file(data)
+    other = data.get("other")
+    if not at or not (other is None or isinstance(other, int)):
+        return JSONResponse({"error": "nothing selected"}, 400)
+    if settings.get("dry_run"):
+        return JSONResponse({"error": "Dry run jest włączony, więc pliki zostają na miejscu."}, 400)
+    engine.enqueue("set_aside", *at, other)
+    return {"ok": True}
+
+
 @app.post("/api/files/{action}")
 async def api_files(request: Request, action: str):
     data = await body(request)
@@ -901,17 +939,99 @@ async def api_planned(request: Request, action: str):
         return JSONResponse({"error": "Dry run jest włączony. Wyłącz go w ustawieniach, żeby zapisać poprawki."}, 400)
     batch = new_batch(rows)
     for r in rows:
-        if action == "apply":
+        if action == "apply" and r["args"]:      # a shift you set by hand
+            engine.enqueue("adjust", r["app"], r["file_id"], r["lang"], *db.jload(r["args"]), batch)
+        elif action == "apply":
             engine.enqueue("fix_now", r["app"], r["file_id"], r["lang"], batch)
         else:
             history.unplan(r["app"], r["file_id"], r["lang"])
     return {"ok": True, "queued": len(rows)}
 
 
+# ------------------------------------------------------------------ judged by you
+
+@app.post("/api/clips")
+async def api_clips(request: Request):
+    data = await body(request)
+    app_name = app_of(data)
+    try:
+        fid, change = int(data.get("file_id")), int(data.get("change") or 0) or None
+    except (TypeError, ValueError):
+        return JSONResponse({"error": "nothing selected"}, 400)
+    if not app_name or not db.q1("SELECT 1 FROM files WHERE app=? AND file_id=?", (app_name, fid)) or (
+            change and not db.q1("SELECT 1 FROM changes WHERE id=? AND app=? AND file_id=?", (change, app_name, fid))):
+        return JSONResponse({"error": "nothing selected"}, 400)
+    engine.enqueue("clips", app_name, fid, change)
+    return {"ok": True}
+
+
+@app.post("/api/clips/clear")
+async def api_clips_clear():
+    n, size = clips.clear()
+    return {"ok": True, "deleted": n, "bytes": size}
+
+
+@app.get("/clip/{app_name}/{file_id}/{n}")
+def clip(app_name: str, file_id: int, n: int):
+    if app_name not in ("sonarr", "radarr") or file_id < 0 or not 0 <= n < clips.COUNT:
+        return Response(status_code=404)
+    p = clips.path(app_name, file_id, n)
+    if not os.path.isfile(p):
+        return Response(status_code=404)
+    return FileResponse(p, media_type="video/mp4", headers={"Cache-Control": "private, max-age=86400"})
+
+
+@app.post("/api/rate/{action}")
+async def api_rate(request: Request, action: str):
+    """Your verdict about one subtitle: it fits ("good"), or it fits after a shift ("shift")."""
+    data = await body(request)
+    at = one_file(data)
+    if not at:
+        return JSONResponse({"error": "nothing selected"}, 400)
+    app_name, fid, lang = at
+    if action == "good":
+        r = results.rows(app_name, fid)[lang]
+        if r["status"] in (*results.QUEUED, "missing", "na"):
+            return JSONResponse({"error": "Nie ma czego ocenić."}, 400)
+        results.put(app_name, fid, lang, status="in_sync", detail="Ocenione przez Ciebie: napisy pasują.", updated_at=time.time())
+        history.unplan(app_name, fid, lang)
+        engine.refresh_item(app_name, db.q1("SELECT item_id FROM files WHERE app=? AND file_id=?", (app_name, fid))["item_id"])
+        return {"ok": True}
+    if action != "shift":
+        return JSONResponse({"error": "unknown action"}, 400)
+    m = clips.meta(app_name, fid) or {}
+    sub = (m.get("subs") or {}).get(lang)
+    if not sub:
+        return JSONResponse({"error": "Najpierw przygotuj klipy."}, 400)
+    try:
+        a, b = (round(float(data.get(k)), 3) for k in ("start", "end"))
+    except (TypeError, ValueError):
+        return JSONResponse({"error": "Podaj przesunięcie w sekundach."}, 400)
+    t0, t1 = m["times"][0], m["times"][-1]
+    if not (abs(a) <= MAX_SHIFT and abs(b) <= MAX_SHIFT) or abs(b - a) > max(.1, .1 * (t1 - t0)):
+        return JSONResponse({"error": f"Przesunięcie może mieć najwyżej {MAX_SHIFT} s."}, 400)
+    if not a and not b:
+        return JSONResponse({"error": "Bez przesunięcia nie ma czego zapisać."}, 400)
+    engine.enqueue("adjust", app_name, fid, lang, t0, a, t1, b if t1 > t0 else a, sub["sha"])
+    return {"ok": True, "planned": bool(settings.get("dry_run"))}
+
+
+MAX_SHIFT = clips.AROUND - clips.LENGTH      # the page has lines for that much
+
+
+@app.post("/api/changes/seen")
+async def api_seen(request: Request):
+    """You've looked at these fixes and they're fine."""
+    ids = ids_of(await body(request))
+    for i in ids:
+        db.x("UPDATE changes SET seen=1 WHERE id=?", (i,))
+    return {"ok": True}
+
+
 SETTING_TYPES = {
     "sonarr_url": str, "sonarr_api_key": str, "radarr_url": str, "radarr_api_key": str,
     "auth_method": str, "auth_required": str, "dry_run": bool, "scan_interval_min": int, "path_mappings": str,
-    "subtitle_language": str, "second_language": str, "accept_late": float, "accept_early": float, "monitor_new": bool, "auto_fix": bool, "auto_generate_missing": bool, "auto_generate_bad": bool,
+    "subtitle_language": str, "second_language": str, "more_languages": list, "clips_auto": bool, "clip_max_mb": int, "clip_max_days": int, "accept_late": float, "accept_early": float, "monitor_new": bool, "auto_fix": bool, "auto_generate_missing": bool, "auto_generate_bad": bool,
     "assume_untagged_sidecar": bool, "check_forced": bool, "trust_disc_subs": bool, "remove_bad_embedded": bool, "subs_only_mine": bool, "subs_also_keep": str, "clean_codes": bool, "keep_sdh_forced": bool,
     "bazarr_set_profile": bool, "bazarr_profile": str,
     "check_clips": int, "min_clips": int, "clip_seconds": int, "sync_tolerance": float, "skip_edges_sec": int,
@@ -924,7 +1044,7 @@ SETTING_TYPES = {
     "bazarr_daily_limit": int, "notify_urls": str, "notify_events": list,
     "plex_url": str, "plex_token": str, "plex_path_mappings": str, "jellyfin_url": str, "jellyfin_api_key": str,
 }
-LIMITS = {"whisper_idle_minutes": (1, 240), "bazarr_candidates": (1, 10), "bazarr_daily_limit": (1, 1000), "scan_interval_min": (15, 10080), "check_clips": (3, 10), "min_clips": (2, 8), "clip_seconds": (15, 60),
+LIMITS = {"clip_max_mb": (50, 50000), "clip_max_days": (1, 365), "whisper_idle_minutes": (1, 240), "bazarr_candidates": (1, 10), "bazarr_daily_limit": (1, 1000), "scan_interval_min": (15, 10080), "check_clips": (3, 10), "min_clips": (2, 8), "clip_seconds": (15, 60),
           "skip_edges_sec": (0, 600), "cpu_threads": (0, 64), "max_line_chars": (20, 80), "video_backup_days": (1, 365)}
 
 
@@ -933,6 +1053,11 @@ async def api_settings(request: Request):
     data = await body(request)
     errors = []
     before = {k: settings.get(k) for k in SETTING_TYPES}
+    if "languages" in data:      # one list on the page, in order of importance
+        codes = list(dict.fromkeys(c for c in data["languages"] if c in languages.LANGS)) if isinstance(data["languages"], list) else []
+        if not codes:
+            return JSONResponse({"error": "Zostaw przynajmniej jeden język."}, 400)
+        data |= {"subtitle_language": codes[0], "second_language": (codes[1:2] or [""])[0], "more_languages": codes[2:]}
     for k, typ in SETTING_TYPES.items():
         if k not in data or settings.env_value(k) is not None:
             continue
@@ -949,6 +1074,8 @@ async def api_settings(request: Request):
                 v = max(0.1, min(2.0, float(v)))
             elif typ is list and k == "check_days":
                 v = sorted({int(d) for d in v if str(d).isdigit() and 0 <= int(d) <= 6})
+            elif typ is list and k == "more_languages":
+                v = list(dict.fromkeys(c for c in v if c in languages.LANGS))
             elif typ is list:
                 v = [e for e in v if e in notify.EVENTS]
             else:
@@ -980,7 +1107,7 @@ async def api_settings(request: Request):
 def settings_changed(before):
     """After any change: note it in the history, and do what it calls for."""
     diff = history.note_settings(before)
-    if {"subtitle_language", "second_language"} & set(diff):
+    if {"subtitle_language", "second_language", "more_languages"} & set(diff):
         results.languages_changed()
         for i in db.q("SELECT app, item_id FROM items"):
             engine.refresh_item(i["app"], i["item_id"])
