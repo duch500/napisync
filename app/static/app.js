@@ -4,6 +4,11 @@
   const $$ = (s, el) => Array.from((el || document).querySelectorAll(s));
   const main = $("#main"), body = document.body;
 
+  // The code speaks English. The page brings along the texts of its own language, if that is another one
+  const TEXTS = JSON.parse(($("#texts") || {}).textContent || "{}");
+  const tx = (key, gaps) => (TEXTS[key] || key).replace(/\{(\w+)\}/g, (all, name) => (gaps && name in gaps ? gaps[name] : all));
+  const num = (text) => (document.documentElement.lang === "pl" ? text.replace(".", ",") : text);
+
   function cookie(name) {
     const m = document.cookie.match(new RegExp("(?:^|; )" + name + "=([^;]*)"));
     return m ? decodeURIComponent(m[1]) : "";
@@ -25,7 +30,7 @@
     });
     let j = {};
     try { j = await r.json(); } catch (e) { /* empty */ }
-    if (!r.ok) throw new Error(j.error || (j.errors ? "Popraw te pola: " + j.errors.map(fieldName).join(", ") : "Nie udało się (błąd " + r.status + ")"));
+    if (!r.ok) throw new Error(j.error || (j.errors ? tx("Fix these fields: {fields}", { fields: j.errors.map(fieldName).join(", ") }) : tx("It didn't work (error {n})", { n: r.status })));
     return j;
   }
   function fieldName(k) { const l = $('label[for="s-' + k + '"]'); return l ? l.textContent : k; }
@@ -40,7 +45,7 @@
       svg.setAttribute("class", "i"); svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("aria-hidden", "true");
       path.setAttribute("d", danger ? BIN : BANG); svg.append(path);
       const mark = el("span", "mark"), h = el("h2", "", cut ? text.slice(0, cut) : text), rest = cut ? text.slice(cut).trim() : "";
-      const no = el("button", "btn", "Anuluj"), yes = el("button", "btn pri", label || "OK"), acts = el("div", "acts");
+      const no = el("button", "btn", tx("Cancel")), yes = el("button", "btn pri", label || "OK"), acts = el("div", "acts");
       mark.append(svg); h.id = "dlg-h"; no.type = yes.type = "button";
       d.setAttribute("role", "alertdialog"); d.setAttribute("aria-labelledby", "dlg-h");
       acts.append(no, yes); d.append(mark, h);
@@ -63,8 +68,8 @@
   // undoing: from which version to which
   async function askBack(id) {
     const r = await fetch("/api/changes/" + id + "/back", { credentials: "same-origin" }), b = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(b.error || "Nie udało się (błąd " + r.status + ")");
-    const time = (t) => Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0") + "," + String(Math.floor(t * 100 % 100)).padStart(2, "0");
+    if (!r.ok) throw new Error(b.error || tx("It didn't work (error {n})", { n: r.status }));
+    const time = (t) => Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0") + num(".") + String(Math.floor(t * 100 % 100)).padStart(2, "0");
     const side = (head, v, i) => {
       const box = el("div", "ver" + (i ? " then" : "")), all = b.lines.map((x) => x[i]).filter(Boolean);
       box.append(el("small", "", head), el("b", "", v.title));
@@ -75,9 +80,10 @@
     };
     const vs = el("div", "versus"), arrow = el("span", "arrow", "→");
     arrow.setAttribute("aria-hidden", "true");
-    vs.append(side("Teraz", b.now, 0), arrow, side("Wróci", b.then, 1));
-    return ask((b.again ? "Przywrócić cofniętą wersję napisów?" : "Wrócić do poprzedniej wersji napisów?") + (b.conflict ? " Ktoś zmienił ten plik poza Napisync." : "") +
-      " Obecna wersja zostaje w kopii, więc możesz to odwrócić.", b.again ? "Przywróć" : "Wróć do niej", false, vs);
+    vs.append(side(tx("Now"), b.now, 0), arrow, side(tx("Comes back"), b.then, 1));
+    return ask((b.again ? tx("Bring back the undone version of the subtitles?") : tx("Go back to the previous version of the subtitles?")) +
+      (b.conflict ? " " + tx("Someone has changed this file outside Napisync.") : "") + " " +
+      tx("The current version stays in the backup, so you can reverse this."), b.again ? tx("Bring back") : tx("Go back to it"), false, vs);
   }
   const labelOf = (b) => b.dataset.ok || Array.from(b.childNodes).filter((n) => n.nodeType === 3).map((n) => n.data).join(" ").trim();
 
@@ -116,7 +122,7 @@
     if (sm) {
       const on = body.classList.toggle("selecting");
       sm.setAttribute("aria-pressed", on);
-      sm.textContent = on ? "Zakończ" : "Zaznacz";
+      sm.textContent = on ? tx("Done selecting") : tx("Select");
       if (!on) mark(false);
       selUpdate();
       return;
@@ -136,7 +142,7 @@
       }
     }
     const go = e.target.closest("a[data-clips]");
-    if (go && !e.ctrlKey && !e.metaKey) {      // "Oceń": the click also orders the clips, the page then waits for them
+    if (go && !e.ctrlKey && !e.metaKey) {      // "Review": the click also orders the clips, the page then waits for them
       e.preventDefault();
       const d = JSON.parse(go.dataset.clips);
       try {
@@ -157,13 +163,13 @@
     if (b.dataset.bulk) {
       path = b.dataset.bulk;
       data = { app: $("#selbar").dataset.app, ids: $$(".sel:checked").map((c) => +c.value) };
-      if (!data.ids.length) { toast("Najpierw coś zaznacz", true); return; }
+      if (!data.ids.length) { toast(tx("Select something first"), true); return; }
       if (b.dataset.extra) Object.assign(data, JSON.parse(b.dataset.extra));
     } else if (b.dataset.body) data = JSON.parse(b.dataset.body);
     b.disabled = true;
     try {
       const j = await api(path, data);
-      toast(j.queued != null ? (j.queued ? "Dodano do kolejki: " + j.queued : "Nie było nic do zrobienia") : j.deleted != null ? "Usunięto: " + j.deleted : b.dataset.done || "Gotowe");
+      toast(j.queued != null ? (j.queued ? tx("Added to the queue: {n}", { n: j.queued }) : tx("There was nothing to do")) : j.deleted != null ? tx("Removed: {n}", { n: j.deleted }) : b.dataset.done || tx("Done"));
       if (b.dataset.then) { setTimeout(() => { location.href = b.dataset.then; }, 700); return; }
       const d = b.closest("details.tbmenu"); if (d) d.open = false;
       if (b.dataset.bulk) { body.classList.remove("selecting"); mark(false); selUpdate(); }
@@ -201,14 +207,14 @@
     if (!b) return;
     const from = b.dataset.copyText ? $(b.dataset.copyText) : b.dataset.copy ? $(b.dataset.copy) : $("input", b.parentElement);
     const done = await copy(b.dataset.copyText ? $$("p", from).map((p) => p.textContent).join("\n") : from.value);
-    toast(done ? "Skopiowano" : "Nie udało się skopiować: zaznacz tekst i naciśnij Ctrl+C", !done);
+    toast(done ? tx("Copied") : tx("Couldn't copy: select the text and press Ctrl+C"), !done);
   });
 
   // ---------------------------------------------------------- per-show word list
   document.addEventListener("click", async (e) => {
     const sw = e.target.closest("#save-words");
     if (!sw) return;
-    try { const j = await api(sw.dataset.url, { words: $("#words").value }); toast("Zapisano słowa: " + j.count); }
+    try { const j = await api(sw.dataset.url, { words: $("#words").value }); toast(tx("Words saved: {n}", { n: j.count })); }
     catch (err) { toast(err.message, true); }
   });
 
@@ -290,8 +296,8 @@
       const row = langs.lastElementChild.cloneNode(true);
       row.dataset.lang = $("input", row).value = o.value;
       $("b", row).textContent = o.textContent;
-      $("[data-del]", row).setAttribute("aria-label", "Usuń: " + o.textContent);
-      $("[data-up]", row).setAttribute("aria-label", "Wyżej: " + o.textContent);
+      $("[data-del]", row).setAttribute("aria-label", tx("Remove: {x}", { x: o.textContent }));
+      $("[data-up]", row).setAttribute("aria-label", tx("Move up: {x}", { x: o.textContent }));
       langs.appendChild(row);
       touched = true;
       langsChanged();
@@ -299,36 +305,36 @@
     langsChanged();
 
     $("#save-settings").addEventListener("click", async () => {
-      try { await api("/api/settings", collect()); touched = false; toast("Zapisano. Zmianę widać w Historii."); setTimeout(() => location.reload(), 700); }
+      try { await api("/api/settings", collect()); touched = false; toast(tx("Saved. The change is in History.")); setTimeout(() => location.reload(), 700); }
       catch (err) { toast(err.message, true); }
     });
     $$("[data-test]").forEach((b) => b.addEventListener("click", async () => {
       const a = b.dataset.test, d = collect();
-      try { const j = await api("/api/settings/test/" + a, { url: d[a + "_url"], api_key: d[a + "_api_key"], mappings: d.plex_path_mappings }); toast("Połączono: " + a + " " + j.version); }
+      try { const j = await api("/api/settings/test/" + a, { url: d[a + "_url"], api_key: d[a + "_api_key"], mappings: d.plex_path_mappings }); toast(tx("Connected: {name}", { name: a + " " + j.version })); }
       catch (err) { toast(err.message, true); }
     }));
     const rk = $("#regen-key");
     if (rk) rk.addEventListener("click", async () => {
-      if (!(await ask("Utworzyć nowy klucz API? Stary przestanie działać.", "Utwórz"))) return;
-      try { const j = await api("/api/settings/regenerate-key"); $("#api-key").value = j.api_key; $("#copy-key").hidden = false; toast("Skopiuj klucz teraz: później go nie zobaczysz"); }
+      if (!(await ask(tx("Create a new API key? The old one stops working."), tx("Create")))) return;
+      try { const j = await api("/api/settings/regenerate-key"); $("#api-key").value = j.api_key; $("#copy-key").hidden = false; toast(tx("Copy the key now: you won't see it again")); }
       catch (err) { toast(err.message, true); }
     });
     const nh = $("#new-hook");
     nh.addEventListener("click", async () => {
-      if (nh.dataset.again === "1" && !(await ask("Utworzyć nowy token? Stary przestanie działać: trzeba go podmienić w Sonarrze i Radarrze.", "Utwórz"))) return;
-      try { const j = await api("/api/settings/webhook-token"); $("#hook-token").value = j.token; $("#hook-row").hidden = false; nh.dataset.again = "1"; toast("Skopiuj token teraz: później go nie zobaczysz"); }
+      if (nh.dataset.again === "1" && !(await ask(tx("Create a new token? The old one stops working: it has to be replaced in Sonarr and Radarr."), tx("Create")))) return;
+      try { const j = await api("/api/settings/webhook-token"); $("#hook-token").value = j.token; $("#hook-row").hidden = false; nh.dataset.again = "1"; toast(tx("Copy the token now: you won't see it again")); }
       catch (err) { toast(err.message, true); }
     });
     $("#test-notify").addEventListener("click", async () => {
-      try { await api("/api/settings", collect()); touched = false; const j = await api("/api/settings/test-notify"); toast(j.ok ? "Wysłano" : "Nie udało się wysłać: sprawdź adresy", !j.ok); }
+      try { await api("/api/settings", collect()); touched = false; const j = await api("/api/settings/test-notify"); toast(j.ok ? tx("Sent") : tx("Couldn't send it: check the addresses"), !j.ok); }
       catch (err) { toast(err.message, true); }
     });
     $("#save-cred").addEventListener("click", async () => {
-      try { await api("/api/settings/credentials", { username: $("#cred-user").value, password: $("#cred-pass").value }); toast("Zmieniono konto"); $("#cred-pass").value = ""; }
+      try { await api("/api/settings/credentials", { username: $("#cred-user").value, password: $("#cred-pass").value }); toast(tx("Account changed")); $("#cred-pass").value = ""; }
       catch (err) { toast(err.message, true); }
     });
     $("#run-diag").addEventListener("click", async (e) => {
-      const out = $("#diag"); out.textContent = "Sprawdzam… Pierwsze wczytanie modelu Whisper może potrwać minutę.";
+      const out = $("#diag"); out.textContent = tx("Checking… Loading the Whisper model for the first time can take a minute.");
       e.target.disabled = true;
       try {
         const j = await api("/api/diagnostics");
@@ -342,11 +348,11 @@
       } catch (err) { out.textContent = err.message; } finally { e.target.disabled = false; }
     });
 
-    const gb = (b) => (b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : (b / 1e6).toFixed(b < 1e7 ? 1 : 0) + " MB").replace(".", ",");
+    const gb = (b) => num(b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : (b / 1e6).toFixed(b < 1e7 ? 1 : 0) + " MB");
     fetch("/api/backups").then((r) => r.json()).then((u) => {
       const v = u.videos, s = u.subtitles;
-      $("#backup-usage").textContent = v.n || s.n ? gb(v.bytes + s.bytes) + ". Napisy: " + s.n + ", filmy: " + v.n : "Nie ma żadnych kopii";
-    }).catch(() => { $("#backup-usage").textContent = "Nie udało się policzyć"; });
+      $("#backup-usage").textContent = v.n || s.n ? tx("{size}. Subtitles: {n}, movies: {m}", { size: gb(v.bytes + s.bytes), n: s.n, m: v.n }) : tx("There are no backups");
+    }).catch(() => { $("#backup-usage").textContent = tx("Couldn't count them"); });
   }
 
   // ---------------------------------------------------------- keep the view across refreshes
@@ -382,7 +388,7 @@
   function toggleLabels() {
     $$("[data-toggle-all]").forEach((b) => {
       const ds = $$(b.dataset.toggleAll);
-      b.textContent = ds.length && ds.every((d) => d.open) ? "Zwiń wszystkie" : "Rozwiń wszystkie";
+      b.textContent = ds.length && ds.every((d) => d.open) ? tx("Collapse all") : tx("Expand all");
     });
   }
   document.addEventListener("click", (e) => {
@@ -467,5 +473,5 @@
   }
   if (live) tick();
 
-  window.Napisync = { api, toast };
+  window.Napisync = { api, toast, tx, num };
 })();

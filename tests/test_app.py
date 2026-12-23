@@ -280,6 +280,7 @@ threading.Thread(target=lambda: uvicorn.run(mock, host="127.0.0.1", port=PORT, l
 time.sleep(1.5)
 
 from app import asr, bazarr, db, settings  # noqa: E402
+settings.set("ui_language", "pl")      # the pages are read in Polish below
 bazarr.POLL = .05
 from app import engine as engine_mod  # noqa: E402
 from app import features  # noqa: E402

@@ -6,9 +6,10 @@ view and the counts. With a single language the file's own row is the result, ju
 import time
 
 from . import db, languages, settings
+from .words import say
 
 COLS = ("sig", "status", "detail", "verdict", "source", "last_check", "updated_at")
-JUDGED = "Ocenione przez Ciebie: napisy pasują."      # as the detail of a result: you listened and said so
+JUDGED = say("Rated by you: the subtitles match.")      # as the detail of a result: you listened and said so
 QUEUED = ("gen_queued", "bazarr_queued", "bazarr_wait")
 WORST_FIRST = (*QUEUED, "error", "out_of_sync", "bad", "missing", "review", "image_only", "unchecked", "fixed", "replaced",
                "generated", "trusted", "in_sync", "na", "ignored")

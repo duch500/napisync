@@ -1,5 +1,5 @@
-{% extends "_auth.html" %}{% from "_macros.html" import ic %}{% block title %}Błąd{% endblock %}
+{% extends "_auth.html" %}{% from "_macros.html" import ic %}{% block title %}{{ _('Error') }}{% endblock %}
 {% block box %}<div class="card"><h1 class="brand">{{ ic('logo') }} Napisync</h1>
-<h2>Na tej stronie coś poszło nie tak</h2><p class="mut">Szczegóły dla programisty, bez kluczy i haseł:</p>
+<h2>{{ _('Something went wrong on this page') }}</h2><p class="mut">{{ _('Details for a developer, without keys or passwords:') }}</p>
 <code>{{ where }}
-{{ msg }}</code><a class="btn" href="/">Wróć do Napisync</a></div>{% endblock %}
+{{ msg }}</code><a class="btn" href="/">{{ _('Back to Napisync') }}</a></div>{% endblock %}

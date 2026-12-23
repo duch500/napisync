@@ -3,7 +3,7 @@ import logging
 import time
 from datetime import timedelta
 
-from . import db, history, languages, notify, polish, results, settings
+from . import db, history, i18n, languages, notify, results, settings
 
 log = logging.getLogger("subarr.report")
 SATURDAY, HOUR = 5, 19
@@ -29,32 +29,32 @@ def text():
              for c in db.q("SELECT extra FROM changes WHERE status='active' AND kind='strip_cc'")]
     count = lambda *sts: sum(tally.get(s, 0) for s in sts)       # noqa: E731
     lines = [
-        "W tym tygodniu:",
-        f"- naprawione napisy: {fixed}",
-        *([f"- filmy z wyciętym CC: {cut}"] if cut else []),
-        f"- nieudane próby: {failed}",
+        i18n.t("This week:"),
+        i18n.t("- fixed subtitles: {fixed}", fixed=fixed),
+        *([i18n.t("- movies with the CC cut out: {cut}", cut=cut)] if cut else []),
+        i18n.t("- failed attempts: {failed}", failed=failed),
         "",
         "Teraz (" + ", ".join(languages.file_code(c).upper() for c in languages.wanted()) + "):",
-        f"- do oceny: {count('review', 'image_only', 'error')}",
+        i18n.t("- needs review: {count}", count=count('review', 'image_only', 'error')),
         f"- rozjechane: {count('out_of_sync')}",
-        f"- nie do naprawienia: {count('bad')}",
-        f"- brak napisów: {count('missing')}",
-        f"- pliki z uwagami do treści: {sum(sum(results.with_notes(app).values()) for app in ('sonarr', 'radarr'))}",
-        f"- pliki z CC w obrazie: {n('SELECT COUNT(*) n FROM files WHERE cc>0')}",
+        i18n.t("- can't be fixed: {count}", count=count('bad')),
+        i18n.t("- no subtitles: {count}", count=count('missing')),
+        i18n.t("- files with notes about the text: {sum}", sum=sum(sum(results.with_notes(app).values()) for app in ('sonarr', 'radarr'))),
+        i18n.t("- files with CC in the picture: {x}", x=n('SELECT COUNT(*) n FROM files WHERE cc>0')),
     ]
     if films:
-        lines.append(f"- oryginały filmów czekające na decyzję: {len(films)}, zajmują {polish.size(sum(films))}")
+        lines.append(i18n.t("- originals of movies waiting for a decision: {films}, taking up {size}", films=len(films), size=i18n.size(sum(films))))
     copied = float(settings.get("last_backup") or 0)
-    lines += ["", ("" if now - copied < OLD_COPY else "Uwaga! ") + f"Ostatnia kopia bazy: {polish.ago(copied)}."]
+    lines += ["", ("" if now - copied < OLD_COPY else i18n.t("Careful! ")) + i18n.t("Last copy of the database: {ago}.", ago=i18n.ago(copied))]
     return "\n".join(lines)
 
 
 def send():
     """Whether it went out. A failure is in Activity: there is a button to send it again."""
-    ok = notify.send("report", "raport tygodniowy", text(), force=True)
+    ok = notify.send("report", i18n.t("weekly report"), text(), force=True)
     if not ok:
-        db.log("failed", "Nie wysłano raportu tygodniowego",
-               "Sprawdź adresy w Ustawieniach, w dziale Powiadomienia, i kliknij „Wyślij raport teraz”.")
+        db.log("failed", i18n.t("The weekly report wasn't sent"),
+               i18n.t("Check the addresses in Settings under Notifications and press “Send the report now”."))
     return ok
 
 

@@ -6,8 +6,10 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from . import db
+from .words import say
 
 DEFAULTS = {
+    "ui_language": "en",               # of the pages, notifications and the report: app/i18n.py
     "sonarr_url": "",
     "sonarr_api_key": "",
     "radarr_url": "",
@@ -22,8 +24,9 @@ DEFAULTS = {
     "dry_run": True,                   # check and report only; nothing is written
     "scan_interval_min": 360,
     "path_mappings": "",               # lines of  /path/in/sonarr=/path/in/subarr
-    "subtitle_language": "pol",        # the subtitle languages you want: each file is checked for both
-    "second_language": "eng",          # empty: only the first one
+    "subtitle_language": "eng",        # the subtitle languages you want: each file is checked for both
+    "second_language": "",             # empty: only the first one
+    "home_language": "",               # videos with audio only in this language need no subtitles
     "more_languages": [],              # any number of others
     "auto_fix": False,                 # re-time out-of-sync subtitles
     "auto_generate_missing": False,    # generate when there is no subtitle at all
@@ -103,7 +106,7 @@ class DryRun(Exception):
 def guard_dry_run(what):
     """Called right before any change. The last line of defence: jobs queued earlier end up here too."""
     if get("dry_run"):
-        raise DryRun(f"Dry run: {what} - pominięte, nic nie zmieniono.")
+        raise DryRun(say("Dry run: {what} - skipped, nothing was changed.", what=what))
 
 
 SECRET_KEYS = {"sonarr_api_key", "radarr_api_key", "bazarr_api_key", "dubbarr_api_key", "plex_token", "jellyfin_api_key", "secret_key", "api_key",
@@ -215,7 +218,18 @@ def mask(v):
     return "•" * 8 + str(v)[-4:]
 
 
+def keep_polish():
+    """A database from before 0.8.0, when all of this was fixed: it stays as it was, whatever the defaults are now."""
+    if get("monitor_optin_done") or db.q1("SELECT 1 FROM items LIMIT 1"):
+        for key, was in (("ui_language", "pl"), ("subtitle_language", "pol"), ("second_language", "eng"), ("home_language", "pol")):
+            if not db.q1("SELECT 1 FROM settings WHERE key=?", (key,)):
+                set(key, was)
+    elif not db.q1("SELECT 1 FROM settings WHERE key='ui_language'"):
+        set("ui_language", DEFAULTS["ui_language"])
+
+
 def ensure_bootstrap():
+    keep_polish()
     if not get("monitor_optin_done"):
         # v0.3: monitoring is opt-in per show. Libraries synced by earlier versions had everything on:
         # turn it all off, and forget errors from before (mostly path problems).
@@ -283,12 +297,13 @@ def generation_allowed(dt):
 
 
 def next_open(allowed, dt):
-    """When `allowed` (checks_allowed, generation_allowed) starts to hold, in words: "10:00", "pon. 10:00". "" if never."""
+    """When `allowed` (checks_allowed, generation_allowed) starts to hold, in words: "10:00", "Mon 10:00". "" if never."""
     at = dt.replace(minute=0, second=0, microsecond=0)
     for n in range(1, 8 * 24):
         t = at + timedelta(hours=n)
         if allowed(t):
-            return (f"{('pon.', 'wt.', 'śr.', 'czw.', 'pt.', 'sob.', 'niedz.')[t.weekday()]} " if n > 24 else "") + f"{t.hour}:00"
+            from . import i18n
+            return (i18n.t(i18n.DAYS[t.weekday()]) + " " if n > 24 else "") + f"{t.hour}:00"
     return ""
 
 

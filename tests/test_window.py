@@ -221,7 +221,7 @@ with TestClient(app, base_url="http://localhost") as c:
         check({n: (state(n)["status"], state(n)["verdict"]) for n in (1, 2, 3)} == good, f"library folder {how}: results stay -> {ran}")
         check(list(engine.offline) == [MEDIA + "/movies"] and len(engine.parked) == 2, f"...and background jobs wait -> {engine.parked}")
         check("Biblioteka niedostępna" in c.get("/movies").text, "...and the page says so")
-    n = db.q1("SELECT COUNT(*) n FROM activity WHERE title='Biblioteka niedostępna' AND message LIKE 'Folder%'")["n"]
+    n = db.q1("SELECT COUNT(*) n FROM activity WHERE title='Library unavailable' AND message LIKE 'The folder%'")["n"]
     check(n == 1, "it's reported once, not every minute")
     engine.retry_offline()
     check(engine.offline, "still away: keeps waiting")

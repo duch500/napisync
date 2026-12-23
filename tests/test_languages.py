@@ -67,7 +67,7 @@ def kinds(*rs):
 # ------------------------------------------------------------------ one result each
 pl, en, f = run(PL, EN)
 check((pl["status"], en["status"], f["status"]) == ("in_sync", "in_sync", "in_sync"), f"both fine -> {kinds(pl, en)}")
-check("Zgadza się z napisami: English" in pl["detail"], "the Polish result was confirmed by the English one")
+check("Zgadza się z napisami: angielski" in T.shown(pl["detail"]), "the Polish result was confirmed by the English one")
 pl, en, f = run(T.shifted(PL, 2.0), EN)
 check(pl["status"] == "out_of_sync" and en["status"] == "in_sync", f"only the Polish one is late -> {kinds(pl, en)}")
 check(f["status"] == "out_of_sync", "the library shows the worse of the two")
@@ -107,7 +107,7 @@ def fooled(clip_fn, sub, lang, audio, *a, **kw):
 sync.check = fooled
 pl, en, f = run(T.shifted(PL, 2.0), EN)
 sync.check = real
-check(pl["status"] == "review" and "sprzeczne" in pl["detail"], f"the audio and the English subtitle disagree -> {kinds(pl)}")
+check(pl["status"] == "review" and "sprzeczne" in T.shown(pl["detail"]), f"the audio and the English subtitle disagree -> {kinds(pl)}")
 
 # ------------------------------------------------------------------ B40: English is measured first, so when only Polish was clear, nobody
 # compared the two (The Beekeeper)
@@ -143,7 +143,7 @@ def small_cut(clip_fn, sub, lang, audio, *a, **kw):
 sync.check = small_cut
 db.x("DELETE FROM activity")
 pl, en, f = run(PL, EN)
-check(pl["status"] == "in_sync" and en["status"] == "review" and "sprzeczne" in en["detail"],
+check(pl["status"] == "in_sync" and en["status"] == "review" and "sprzeczne" in T.shown(en["detail"]),
       f"B41: the sound says two parts, Polish says it fits: you decide -> {kinds(pl, en)}")
 check(len(db.q("SELECT * FROM activity WHERE kind='review'")) == 1, "...and that is said once")
 sync.check = real
@@ -266,7 +266,7 @@ check(len(PL) < len(EN) * .85 and joined > 50, f"the Polish version joins many s
 n = film(PL, EN)
 before = T.sums(f"{MEDIA}/{n}")
 _, pl, en = good(n, "eng")
-check(en["status"] == "in_sync" and pl["status"] == "in_sync" and "Porównano" not in en["detail"], f"English judged by ear, Polish lines up with it -> {kinds(pl, en)}")
+check(en["status"] == "in_sync" and pl["status"] == "in_sync" and "Porównano" not in T.shown(en["detail"]), f"English judged by ear, Polish lines up with it -> {kinds(pl, en)}")
 v = json.loads(pl["verdict"])
 check(v["ref"] == "eng" and v["mode"] == "lines", "...and the result says what it was compared with")
 results.put("radarr", n, "pol", verdict=json.dumps({**v, "audio_windows": [{"t": 700, "status": "ok", "offset": 1.2, "note": "4 lines matched"}]}))
@@ -298,7 +298,7 @@ for planned in (False, True):
         check(en["status"] == "out_of_sync" and history.planned() and en["detail"] == CUT["detail"], f"a change you already planned is left alone -> {kinds(en)}")
         db.x("DELETE FROM planned")
     else:
-        check(en["status"] == "review" and "sprzeczne" in en["detail"], f"B41: your verdict on Polish questions a fix proposed for English -> {kinds(en)}")
+        check(en["status"] == "review" and "sprzeczne" in T.shown(en["detail"]), f"B41: your verdict on Polish questions a fix proposed for English -> {kinds(en)}")
 
 # ------------------------------------------------------------------ it stays
 n = film(PL, EN)
@@ -310,7 +310,7 @@ engine.check_language = lambda app_, fid, *a: used.append(T.engine_mod.languages
 engine.enqueue("check_now", "radarr", n)
 T.drain()
 r = results.rows("radarr", n)
-check(used == ["pol"] and r["eng"]["detail"].startswith("Ocenione przez Ciebie"), f"Check measures Polish only, your verdict stays -> {used}, {kinds(r['eng'])}")
+check(used == ["pol"] and T.shown(r["eng"]["detail"]).startswith("Ocenione przez Ciebie"), f"Check measures Polish only, your verdict stays -> {used}, {kinds(r['eng'])}")
 check(r["pol"]["status"] == "in_sync" and json.loads(r["pol"]["verdict"])["audio_windows"], "...Polish was measured with the sound first, by itself")
 good(n, "pol")
 used.clear()
@@ -320,7 +320,7 @@ check(used == [], "both judged: nothing to measure")
 page = c.get(f"/item/radarr/{n}").text
 check(page.count("/api/rate/forget") == 2 and "Cofnij ocenę" in page, "a verdict can be taken back")
 code, pl, en = good(n, "eng", "forget")
-check(code == 200 and en["status"] in ("in_sync", "review") and "Ocenione" not in en["detail"] and pl["detail"].startswith("Ocenione") and used == ["eng"],
+check(code == 200 and en["status"] in ("in_sync", "review") and "Ocenione" not in T.shown(en["detail"]) and T.shown(pl["detail"]).startswith("Ocenione") and used == ["eng"],
       f"...then it's measured again, the other stays -> {kinds(pl, en)}")
 check(good(n, "eng", "forget")[0] == 400, "there's nothing to take back twice")
 good(n, "eng")

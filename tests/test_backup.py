@@ -88,7 +88,7 @@ if hasattr(engine, "look_after_copy"):
     for _ in range(3):
         engine.look_after_copy()
     db.conn = real
-    said = db.q("SELECT * FROM activity WHERE title LIKE '%kopi%bazy%'")
+    said = db.q("SELECT * FROM activity WHERE title LIKE '%database copy%'")
     check(len(said) == 1 and not settings.get("last_backup"), f"a failed copy is in Activity, once and not every minute -> {[r['title'] for r in said]}")
     engine.next_copy = 0
     engine.look_after_copy()

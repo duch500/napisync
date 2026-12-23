@@ -1,44 +1,44 @@
 {% extends "base.html" %}{% from "_macros.html" import watch, beforeafter %}
-{% block title %}Historia{% endblock %}
-{% macro view(rows, key) %}{% if rows %}<details data-key="{{ key }}"><summary>Przed i po, kilka linii</summary>{{ beforeafter(rows) }}</details>{% endif %}{% endmacro %}
+{% block title %}{{ _('History') }}{% endblock %}
+{% macro view(rows, key) %}{% if rows %}<details data-key="{{ key }}"><summary>{{ _('Before and after, a few lines') }}</summary>{{ beforeafter(rows) }}</details>{% endif %}{% endmacro %}
 {% macro name(r) %}{% if r.title %}<a href="/item/{{ r.app }}/{{ r.item_id }}">{{ r.title }}{% if r.app == 'sonarr' and r.label %} {{ r.label }}{% endif %}</a>{% endif %}{% if r.lang %} <span>{{ r.lang|langshort }}</span>{% endif %}{% endmacro %}
 {% block content %}
-<h1>Historia</h1>
+<h1>{{ _('History') }}</h1>
 {% if plans or dry_run %}<div class="card">
-  <div class="row"><h2>Do zastosowania: {{ plans|length }}</h2>
+  <div class="row"><h2>{{ _('To apply: {plans}', plans=(plans|length)) }}</h2>
     {% if plans|length > 1 %}<div class="row push">
-      <button class="btn pri" type="button" data-post="/api/planned/apply" data-body='{"all":true}' data-confirm="Zapisać wszystkie poprawki z listy ({{ plans|length }})? Każdy plik zostanie zmierzony jeszcze raz, a oryginał trafi do kopii." {{ 'disabled' if dry_run }}>Zastosuj wszystkie</button>
-      <button class="btn" type="button" data-post="/api/planned/drop" data-body='{"all":true}' data-danger data-confirm="Wyczyścić listę? Pliki zostają bez zmian.">Wyczyść listę</button></div>{% endif %}</div>
-  <p class="mut">Poprawki policzone i sprawdzone, ale jeszcze niezapisane. {% if dry_run %}Dry run jest włączony. Jego wyłączenie samo niczego nie zapisze: każdą poprawkę zatwierdzasz tutaj.{% else %}Przed zapisem plik jest mierzony jeszcze raz.{% endif %}</p>
-  {% for p in plans %}<article class="ep"><div><h2>{{ name(p) }}</h2><p>{{ p.detail|pl }}</p><small>{{ p.ts|dt }}. Plik: {{ p.path|basename }}</small>{{ view(p.preview, 'plan-' ~ p.id) }}</div>
-    <div class="acts"><button class="btn pri" type="button" data-post="/api/planned/apply" data-body='{"app":"{{ p.app }}","ids":[{{ p.id }}]}' {{ 'disabled title="Najpierw wyłącz dry run"' if dry_run }}>Zastosuj</button>
-    <button class="btn" type="button" data-post="/api/planned/drop" data-body='{"ids":[{{ p.id }}]}'>Usuń z listy</button></div></article>
-  {% else %}<p>Lista jest pusta. Trafiają tu poprawki, gdy klikniesz „Napraw” przy włączonym dry run.</p>{% endfor %}
+      <button class="btn pri" type="button" data-post="/api/planned/apply" data-body='{"all":true}' data-confirm="{{ _('Save every fix on the list ({plans})? Each file is measured once more, and the original goes to the backup.', plans=(plans|length)) }}" {{ 'disabled' if dry_run }}>{{ _('Apply all') }}</button>
+      <button class="btn" type="button" data-post="/api/planned/drop" data-body='{"all":true}' data-danger data-confirm="{{ _('Clear the list? The files don\'t change.') }}">{{ _('Clear the list') }}</button></div>{% endif %}</div>
+  <p class="mut">{{ _('Fixes that are worked out and confirmed, but not saved yet.') }} {% if dry_run %}{{ _('Dry run is on. Switching it off doesn\'t save anything by itself: you approve each fix here.') }}{% else %}{{ _('The file is measured once more before saving.') }}{% endif %}</p>
+  {% for p in plans %}<article class="ep"><div><h2>{{ name(p) }}</h2><p>{{ p.detail|pl }}</p><small>{{ _('{ts}. File: {path}', ts=(p.ts|dt), path=(p.path|basename)) }}</small>{{ view(p.preview, 'plan-' ~ p.id) }}</div>
+    <div class="acts"><button class="btn pri" type="button" data-post="/api/planned/apply" data-body='{"app":"{{ p.app }}","ids":[{{ p.id }}]}' {% if dry_run %}disabled title="{{ _('Switch dry run off first') }}"{% endif %}>{{ _('Apply') }}</button>
+    <button class="btn" type="button" data-post="/api/planned/drop" data-body='{"ids":[{{ p.id }}]}'>{{ _('Remove from the list') }}</button></div></article>
+  {% else %}<p>{{ _('The list is empty. Fixes come here when you press “Fix” while dry run is on.') }}</p>{% endfor %}
 </div>{% endif %}
 <div class="card">
   {% for g in groups %}
-  {% if g.batch and g.active > 1 %}<div class="row"><b>Zmienione razem: {{ g.rows|length }}</b><button class="btn warn push" type="button" data-post="/api/batches/{{ g.batch }}/restore" data-confirm="Cofnąć całą partię ({{ g.active }})?">Cofnij całą partię</button></div>{% endif %}
+  {% if g.batch and g.active > 1 %}<div class="row"><b>{{ _('Changed together: {rows}', rows=(g.rows|length)) }}</b><button class="btn warn push" type="button" data-post="/api/batches/{{ g.batch }}/restore" data-confirm="{{ _('Undo the whole batch ({active})?', active=g.active) }}">{{ _('Undo the whole batch') }}</button></div>{% endif %}
   {% for r in g.rows %}
-  <article class="ep"><div><h2>{% if r.kind == 'settings' %}Ustawienia{% else %}{{ name(r) or r.path|basename }}{% endif %}</h2>
+  <article class="ep"><div><h2>{% if r.kind == 'settings' %}{{ _('Settings') }}{% else %}{{ name(r) or r.path|basename }}{% endif %}</h2>
     {% if r.kind == 'settings' %}
       {% for k, v in r.after.items() %}<p title="{{ k }}">{{ setting_name(k) }}: {{ setting_value(k, r.before[k]) }} → {{ setting_value(k, v) }}</p>{% endfor %}
-      {% if r.secrets %}<p>Zmieniono też: {% for k in r.secrets %}<span title="{{ k }}">{{ setting_name(k) }}</span>{{ ', ' if not loop.last }}{% endfor %}. Wartości nie są zapisywane, więc tego nie można cofnąć.</p>{% endif %}
+      {% if r.secrets %}<p>{{ _('Also changed:') }} {% for k in r.secrets %}<span title="{{ k }}">{{ setting_name(k) }}</span>{{ ', ' if not loop.last }}{% endfor %}{{ _('. The values aren\'t stored, so this can\'t be undone.') }}</p>{% endif %}
       <small>{{ r.ts|dt }}, {{ change_status.get(r.status, r.status) }}</small>
     {% else %}
-      {% set what = kinds.get(r.kind, r.kind) %}<p>{% if not (r.detail or "").startswith(what) %}{{ what }}{% if r.detail %}. {% endif %}{% endif %}{{ (r.detail or "")|pl }}</p>
-      <small>{{ r.ts|dt }}, {{ change_status.get(r.status, r.status) }}. Plik: {{ r.path|basename }}</small>
-      {% if r.conflict and r.status == 'active' %}<p class="y">Plik zmienił się od tamtej pory poza Napisync.</p>{% endif %}
+      {% set what = kinds.get(r.kind, r.kind) %}<p>{% if not (r.detail|pl).startswith(what) %}{{ what }}{% if r.detail %}. {% endif %}{% endif %}{{ (r.detail or "")|pl }}</p>
+      <small>{{ _('{ts}, {status}. File: {path}', ts=(r.ts|dt), status=change_status.get(r.status, r.status), path=(r.path|basename)) }}</small>
+      {% if r.conflict and r.status == 'active' %}<p class="y">{{ _('The file has since been changed outside Napisync.') }}</p>{% endif %}
       {{ view(r.preview, 'change-' ~ r.id) }}
     {% endif %}</div>
     <div class="acts">{% if r.status == 'active' %}
-      {% if r.kind == 'settings' %}{% if r.before %}<button class="btn" type="button" data-post="/api/settings/changes/{{ r.id }}/restore" data-confirm="Przywrócić poprzednie ustawienia?{% if r.before.dry_run is sameas false %} Uwaga: to wyłączy dry run i pozwoli na zapis w bibliotece.{% endif %}">Cofnij</button>{% endif %}
+      {% if r.kind == 'settings' %}{% if r.before %}<button class="btn" type="button" data-post="/api/settings/changes/{{ r.id }}/restore" data-confirm="{{ _('Bring back the previous settings?') }}{% if r.before.dry_run is sameas false %} {{ _('Careful: this switches dry run off and allows writing to the library.') }}{% endif %}">{{ _('Undo') }}</button>{% endif %}
       {% else %}
-      {% if r.preview and r.kind != 'undo' and r.title %}{{ watch('/change/' ~ r.id, r.app, r.file_id, 'Przed i po', not r.seen and r.kind in ('retime', 'manual', 'bazarr'), r.id) }}{% endif %}
-      {% if r.kind == 'strip_cc' %}<button class="btn pri" type="button" data-post="/api/changes/{{ r.id }}/drop-original" data-danger data-confirm="Usunąć oryginał tego filmu? Tego nie da się cofnąć." {{ 'disabled title="Najpierw wyłącz dry run"' if dry_run }}>Wygląda dobrze, usuń oryginał</button>{% endif %}
-      {% if r.conflict %}<button class="btn warn" type="button" data-post="/api/changes/{{ r.id }}/restore" data-body='{"force":true}' data-back="{{ r.id }}">Cofnij mimo zmian</button>
-      {% else %}<button class="btn" type="button" data-post="/api/changes/{{ r.id }}/restore" {% if r.kind == 'strip_cc' %}data-confirm="Cofnąć tę zmianę? Wróci oryginalny film."{% else %}data-back="{{ r.id }}"{% endif %}>{{ 'Przywróć cofnięte' if r.kind == 'undo' else 'Cofnij' }}</button>{% endif %}{% endif %}{% endif %}</div>
+      {% if r.preview and r.kind != 'undo' and r.title %}{{ watch('/change/' ~ r.id, r.app, r.file_id, _('Before and after'), not r.seen and r.kind in ('retime', 'manual', 'bazarr'), r.id) }}{% endif %}
+      {% if r.kind == 'strip_cc' %}<button class="btn pri" type="button" data-post="/api/changes/{{ r.id }}/drop-original" data-danger data-confirm="{{ _('Delete the original of this movie? This can\'t be undone.') }}" {% if dry_run %}disabled title="{{ _('Switch dry run off first') }}"{% endif %}>{{ _('Looks good, delete the original') }}</button>{% endif %}
+      {% if r.conflict %}<button class="btn warn" type="button" data-post="/api/changes/{{ r.id }}/restore" data-body='{"force":true}' data-back="{{ r.id }}">{{ _('Undo despite the changes') }}</button>
+      {% else %}<button class="btn" type="button" data-post="/api/changes/{{ r.id }}/restore" {% if r.kind == 'strip_cc' %}data-confirm="{{ _('Undo this change? The original video comes back.') }}"{% else %}data-back="{{ r.id }}"{% endif %}>{{ _('Bring back what was undone') if r.kind == 'undo' else _('Undo') }}</button>{% endif %}{% endif %}{% endif %}</div>
   </article>
   {% endfor %}
-  {% else %}<p>Napisync niczego jeszcze nie zmienił.</p>{% endfor %}
+  {% else %}<p>{{ _('Napisync hasn\'t changed anything yet.') }}</p>{% endfor %}
 </div>
 {% endblock %}

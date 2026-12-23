@@ -5,7 +5,7 @@ import re
 
 import httpx
 
-from . import db, settings
+from . import db, i18n, settings
 
 log = logging.getLogger("subarr.mediaserver")
 
@@ -96,7 +96,7 @@ def compare_paths(url, headers, mappings=None):
     theirs = {kind: {i["Path"] for i in r.json()["Items"] if isinstance(i, dict) and i.get("Type") == kind and i.get("Path")}
               for kind in KINDS.values()}
     if not any(theirs.values()):
-        return True, "Jellyfin nie ma jeszcze filmów ani odcinków, więc ścieżek nie da się porównać."
+        return True, i18n.t("Jellyfin has no movies or episodes yet, so the paths can't be compared.")
     known = total = 0
     strange = []
     for app, kind in KINDS.items():
@@ -106,34 +106,33 @@ def compare_paths(url, headers, mappings=None):
             names = {os.path.basename(p): p for p in ours}
             theirs_, ours_ = next(((p, names[os.path.basename(p)]) for p in sorted(theirs[kind]) if os.path.basename(p) in names),
                                   (min(theirs[kind]), min(ours)))
-            return False, (f"Jellyfin widzi pliki pod innymi ścieżkami. Napisync poda mu: {ours_}, a Jellyfin ma: {theirs_}. "
-                           "Popraw to w polu ścieżek „Jellyfin i Plex”.")
+            return False, (i18n.t("Jellyfin sees the files under other paths. Napisync will send it: {ours_}, but Jellyfin has: {theirs_}. Correct this in the “Jellyfin and Plex” paths field.", ours_=ours_, theirs_=theirs_))
         known, total = known + len(both), total + len(ours)
         strange += sorted(map(os.path.basename, ours - both))
-    which = f" Nie zna: {', '.join(strange)}. Nowy plik pojawi się po skanie biblioteki w Jellyfinie." if 0 < len(strange) <= 3 else ""
-    return True, f"Jellyfin zna {known} z {total} plików.{which}" if total else "Napisync nie ma jeszcze listy plików, więc ścieżek nie porównano."
+    which = i18n.t(" It doesn't know: {strange}. A new file shows up after a library scan in Jellyfin.", strange=', '.join(strange)) if 0 < len(strange) <= 3 else ""
+    return True, i18n.t("Jellyfin knows {known} of {total} files.{which}", known=known, total=total, which=which) if total else i18n.t("Napisync has no file list yet, so the paths weren't compared.")
 
 
 def test_jellyfin(url, key, mappings=None):
     """(works, what to tell you): with the beginning of a description, so that you see its language."""
     at, headers = _jellyfin_at(url, key)
     if not at:
-        return False, "Podaj adres i klucz API Jellyfina."
+        return False, i18n.t("Enter the address and the API key of Jellyfin.")
     try:
         found = {app: ask_descriptions(app, at, headers) for app in ("radarr", "sonarr")}
         agree, paths = compare_paths(at, headers, mappings)
     except httpx.HTTPStatusError as e:
         code = e.response.status_code
-        return False, "Jellyfin odrzucił klucz API." if code in (401, 403) else f"Jellyfin odpowiedział błędem {code}. Sprawdź adres."
+        return False, i18n.t("Jellyfin rejected the API key.") if code in (401, 403) else i18n.t("Jellyfin answered with error {code}. Check the address.", code=code)
     except httpx.HTTPError as e:
-        return False, f"Nie można połączyć się z Jellyfinem ({e.__class__.__name__}). Sprawdź adres."
+        return False, i18n.t("Can't connect to Jellyfin ({__name__}). Check the address.", __name__=e.__class__.__name__)
     except FAULTS:
-        return False, "To nie wygląda na odpowiedź Jellyfina. Sprawdź adres."
+        return False, i18n.t("This doesn't look like an answer from Jellyfin. Check the address.")
     if not agree:
         return False, paths
     films, series = (len(set(found[a].values())) for a in ("radarr", "sonarr"))
     example = next((t for x in found.values() for t in x.values()), "")
-    return True, f"opisy filmów: {films}, seriali: {series}" + (f". Na przykład: „{example[:80]}”" if example else "") + f". {paths}"
+    return True, i18n.t("descriptions of movies: {films}, series: {series}", films=films, series=series) + (i18n.t(". For example: “{example}”", example=example[:80]) if example else "") + f". {paths}"
 
 
 def description_of(described, it):

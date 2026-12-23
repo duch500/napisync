@@ -17,6 +17,7 @@ import time
 
 from . import (arr, asr, bazarr, cc, clips, content, db, features, generate, history, languages, library, media, notify, pathfind, peer, plex, report, results, settings, subs,
                sync, vocab, writer)
+from .words import say
 
 log = logging.getLogger("subarr.engine")
 DAY = 86400
@@ -67,23 +68,27 @@ def ep_label(eps):
     return lab
 
 
-JOB_NAMES = {"full_scan": "Synchronizacja biblioteki", "list_library": "Lista tytułów", "list_item": "Lista plików",
-             "hook_item": "Synchronizacja", "survey_now": "Sprawdzenie", "cleanup": "Usunięcie starych kopii",
-             "confirm_removal": "Usunięcie brakujących tytułów", "sync_item": "Synchronizacja", "survey_item": "Sprawdzenie",
-             "check": "Sprawdzenie", "check_once": "Sprawdzenie", "check_now": "Sprawdzenie", "fix_now": "Naprawa",
-             "generate": "Generowanie", "generate_now": "Generowanie", "bazarr_now": "Napisy z Bazarra", "bazarr": "Napisy z Bazarra",
-             "restore": "Przywrócenie", "clips": "Klipy", "clips_later": "Klipy", "adjust": "Przesunięcie",
-             "offers": "Lista napisów z Bazarra", "pick": "Wybrane napisy z Bazarra", "translate": "Tłumaczenie", "late": "Spóźnione napisy z Bazarra", "late_now": "Spóźnione napisy z Bazarra",
-             "set_aside": "Odłożenie pliku", "compare_judged": "Porównanie języków", "cc_item": "Szukanie CC", "cc_item_now": "Szukanie CC",
-             "cut_cc": "Wycinanie CC", "drop_original": "Usunięcie oryginału filmu", "tidy": "Porządkowanie napisów", "tidy_now": "Usunięcie innych napisów"}
+JOB_NAMES = {"full_scan": say("Library sync"), "list_library": say("List of titles"), "list_item": say("List of files"),
+             "hook_item": say("Syncing"), "survey_now": say("Checking"), "cleanup": say("Deleting old backups"),
+             "confirm_removal": say("Removing missing titles"), "sync_item": say("Syncing"), "survey_item": say("Checking"),
+             "check": say("Checking"), "check_once": say("Checking"), "check_now": say("Checking"), "fix_now": say("Fixing the timing"),
+             "generate": say("Generating"), "generate_now": say("Generating"), "bazarr_now": say("Subtitles from Bazarr"), "bazarr": say("Subtitles from Bazarr"),
+             "restore": say("Bringing back"), "clips": say("Clips"), "clips_later": say("Clips"), "adjust": say("Shifting"),
+             "offers": say("List of subtitles from Bazarr"), "pick": say("Chosen subtitles from Bazarr"), "translate": say("Translation"), "late": say("Late subtitles from Bazarr"), "late_now": say("Late subtitles from Bazarr"),
+             "set_aside": say("Putting a file aside"), "compare_judged": say("Comparing languages"), "cc_item": say("Looking for CC"), "cc_item_now": say("Looking for CC"),
+             "cut_cc": say("Cutting CC"), "drop_original": say("Deleting the original of a movie"), "tidy": say("Tidying subtitles"), "tidy_now": say("Removing other subtitles")}
 
 
-KIND_DONE = {"bazarr": "Replaced via Bazarr: ", "translate": "Przetłumaczono: "}
+KIND_DONE = {"bazarr": "Replaced via Bazarr: ", "translate": say("Translated: ")}
 
 
 def after_swap(text):
     """The measurement of a new file says "nothing was changed" of itself, but the files have just been changed."""
     return text.replace(", so nothing was changed.", ".")
+
+
+# how two stored sentences begin, in English and as they were
+AGREES, DISAGREE = ("Agrees with the subtitles", "Zgadza się z napisami"), ("Two measurements", "Dwa pomiary")      # from before 0.8.0
 
 
 def job_text(job):
@@ -313,9 +318,7 @@ class Engine:
         if root in self.offline:
             return
         self.offline[root] = now()
-        db.log("error", "Biblioteka niedostępna", f"Folder {root} nie istnieje, jest pusty albo nie odpowiada. Zadania "
-               "czekają, a wyniki zostają bez zmian. Sprawdź, czy NAS działa i jest zamontowany, albo popraw mapowanie "
-               "ścieżek w ustawieniach.")
+        db.log("error", say("Library unavailable"), say("The folder {root} doesn't exist, is empty or doesn't answer. Jobs are waiting, and the results stay as they are. Check that the storage is running and mounted, or correct the path mappings in Settings.", root=root))
 
     def back_online(self, root):
         """The folder answers again: carry on with what was waiting for it."""
@@ -324,7 +327,7 @@ class Engine:
         jobs, self.parked = [j for r, j in self.parked if r == root], [(r, j) for r, j in self.parked if r != root]
         for job in jobs:
             self.enqueue(*job)
-        db.log("info", "Biblioteka znowu dostępna", f"Folder {root} odpowiada. Zadania wracają do kolejki: {len(jobs)}.")
+        db.log("info", say("Library available again"), say("The folder {root} answers. Jobs go back to the queue: {jobs}.", root=root, jobs=len(jobs)))
 
     def retry_offline(self):
         for root in list(self.offline):
@@ -360,12 +363,12 @@ class Engine:
             db.log("info", "Stopped by you", job_text(job) + ". Anything it had already finished is kept.")
         except OutOfHours:
             self.put_first(job, self.lane)
-            db.log("info", "Koniec godzin pracy", f"{job_text(job)}: przerwane, dokończy się w następnym oknie.")
+            db.log("info", say("End of the working hours"), say("{job_text}: interrupted, it finishes in the next window.", job_text=job_text(job)))
         except library.LibraryOffline as e:
             self.went_offline(e.root)
             if self.lane == "urgent":
-                self.undo_queued_status(job, "Biblioteka jest niedostępna, nic nie zmieniono.")
-                db.log("info", "Biblioteka niedostępna", f"{job_text(job)}: spróbuj ponownie, gdy wróci.")
+                self.undo_queued_status(job, say("The library is unavailable, nothing was changed."))
+                db.log("info", say("Library unavailable"), say("{job_text}: try again when it's back.", job_text=job_text(job)))
             elif (e.root, job) not in self.parked:
                 self.parked.append((e.root, job))
         except settings.DryRun as e:
@@ -432,7 +435,7 @@ class Engine:
             db.backup()
         except (OSError, sqlite3.Error, db.BackupError) as e:
             log.warning("database copy failed: %s", e)
-            db.log("failed", "Nie powstała kopia bazy", f"{e}. Starsze kopie zostają. Następna próba za godzinę.")
+            db.log("failed", say("The database copy wasn't made"), say("{x}. Older copies stay. Next attempt in an hour.", x=e))
             return
         settings.set("last_backup", now())
         self.enqueue("cleanup")
@@ -554,8 +557,7 @@ class Engine:
         # your confirmation covers the number you were shown, not whatever is missing by now
         if self.looks_wrong(len(gone), len(known), len(listed)) and not (confirmed and len(gone) <= before.get("gone", 0)):
             if before.get("gone") != len(gone):
-                db.log("error", f"{app.title()} nie podaje części biblioteki", f"Brakuje {len(gone)} z {len(known)} "
-                       "pozycji. Nic nie usunięto z Napisync. Jeśli to celowe, potwierdź usunięcie na górze strony.")
+                db.log("error", say("{title} doesn't list part of the library", title=app.title()), say("{gone} of {known} items are missing. Nothing was removed from Napisync. If you meant that, confirm the removal at the top of the page.", gone=len(gone), known=len(known)))
             settings.set(f"_missing_{app}", {"gone": len(gone), "known": len(known)})
             return
         for iid in gone:
@@ -962,13 +964,12 @@ class Engine:
                 return hits[:1], ""
             if len(speech) == 1 and not speech[0]["lang"] and target == original:
                 return [{**speech[0], "check": {"text_only": True}}], ""   # the words will tell if it's the right track
-            have = ", ".join(sorted({languages.name(a["lang"]) if a["lang"] else "bez oznaczenia" for a in tracks}))
-            return [], (f"Brak pewnej ścieżki w języku oryginału ({languages.name(original)}); w pliku: {have}. "
-                        "Lektor lub dubbing nie nadaje się do pomiaru.")
+            have = ", ".join(sorted({languages.name(a["lang"]) if a["lang"] else say("no language tag") for a in tracks}))
+            return [], (say("No reliable track in the original language ({name}); in the file: {have}. A voice-over or a dub can't be used for measuring.", name=languages.name(original), have=have))
         # Sonarr/Radarr didn't say: the subtitle's own language first, then the main track, but never a voice-over
         sure = [a for a in speech if a["lang"] not in cls.VOICE_OVER and (a["lang"] or target not in cls.VOICE_OVER)]
         if not sure:
-            return [], "Nieznany język oryginału, a jedyna ścieżka może być lektorem."
+            return [], say("The original language is unknown, and the only track may be a voice-over.")
         order = [a for a in sure if a["lang"] == target][:1]
         main = next((a for a in sure if a["default"]), sure[0])
         return order + [main] * (main not in order), ""
@@ -977,17 +978,17 @@ class Engine:
     def not_applicable(cls, info, target, found, original):
         """Why this file's subtitles are none of our business ('' if they are). Only about your own language: a film you
         can listen to in Polish needs no subtitles."""
-        home = languages.HOME
+        home = languages.home()
         if home not in languages.wanted():
             return ""
         name = languages.name(home)
         if original == home:
-            return f"Produkcja w Twoim języku ({name}): napisy nie są sprawdzane."
+            return say("Made in your language ({name}): subtitles aren't checked.", name=name)
         speech = [a for a in info["audio"] if not cls.NOT_DIALOGUE.search(a.get("title") or "")] or info["audio"]
         if all(a["lang"] == home for a in speech):
-            return f"Film ma tylko dźwięk w Twoim języku ({name}): napisy nie są potrzebne."
+            return say("The video has audio only in your language ({name}): no subtitles needed.", name=name)
         if target == home and not found and any(a["lang"] == home for a in speech):
-            return f"Bez napisów, ale jest lektor lub dubbing ({name})."
+            return say("No subtitles, but there is a voice-over or a dub ({name}).", name=name)
         return ""
 
     @staticmethod
@@ -1061,7 +1062,7 @@ class Engine:
             langs = [c for c in langs if c not in judged]
         self.unsure = []      # results that need you: said at the end, when the other languages have had their say
         try:
-            for code in sorted(langs, key=lambda c: (c != original, c not in langs[:2], c == languages.HOME)):
+            for code in sorted(langs, key=lambda c: (c != original, c not in langs[:2], c == languages.home())):
                 if len(langs) > 1 and results.rows(app, file_id)[code]["status"] in self.HANDS_OFF:
                     continue
                 self.at(app, f, "check", lang=code)
@@ -1115,14 +1116,14 @@ class Engine:
         f = db.q1("SELECT * FROM files WHERE app=? AND file_id=?", (app, file_id))
         if not f:
             return
-        settings.guard_dry_run("wycinanie CC z filmu")
+        settings.guard_dry_run(say("cutting CC out of the video"))
         item = db.q1("SELECT * FROM items WHERE app=? AND item_id=?", (app, f["item_id"])) or {}
         self.require_library(item)
         name, at = f"{item.get('title', '?')} {f['label'] if app == 'sonarr' else ''}".strip(), (app, f["item_id"], file_id)
         self.look_for_cc(app, f)          # replaced since?
         f = db.q1("SELECT * FROM files WHERE app=? AND file_id=?", (app, file_id))
         if f["cc"] != 1:
-            db.log("info", f"Nie wycięto CC: {name}", f["cc_note"] or "W tym pliku nie znaleziono CC.", *at)
+            db.log("info", say("CC not cut out: {name}", name=name), f["cc_note"] or say("No CC was found in this file."), *at)
             return
         local = settings.map_path(f["path"])
         sig = local_sig(local)
@@ -1136,14 +1137,14 @@ class Engine:
         except (OSError, RuntimeError, peer.Busy, subprocess.TimeoutExpired) as e:
             self.require_library(item)       # gone in the meantime? then it isn't the film's fault
             why = writer.STALE if isinstance(e, writer.Changed) else (e.strerror or str(e)) if isinstance(e, OSError) else str(e)
-            self.set_cc(app, file_id, 1, f["cc_sig"], f"Nie wycięto, film zostaje bez zmian. {why}")
-            db.log("failed", f"Nie wycięto CC: {name}", f"Film zostaje bez zmian. {why}", *at)
+            self.set_cc(app, file_id, 1, f["cc_sig"], say("Not cut, the video stays as it is. {why}", why=why))
+            db.log("failed", say("CC not cut out: {name}", name=name), say("The video stays as it is. {why}", why=why), *at)
             return
         st = os.stat(local)
         results.resign(app, file_id, sig, local_sig(local))       # the subtitles still fit: the times didn't change
         self.set_cc(app, file_id, 0, f"{st.st_size}:{int(st.st_mtime)}")
         extra = db.jload((db.q1("SELECT extra FROM changes WHERE id=?", (cid,)) or {}).get("extra"), {}) or {}
-        db.log("fixed", f"Wycięto CC: {name}", f"{extra.get('detail', '')} Obejrzyj film. Oryginał zostaje, dopóki go nie usuniesz.", *at)
+        db.log("fixed", say("CC cut out: {name}", name=name), say("{detail} Watch the video. The original stays until you delete it.", detail=extra.get('detail', '')), *at)
         self.media_changed(app, f)
 
     def job_drop_original(self, change_id):
@@ -1153,11 +1154,10 @@ class Engine:
         try:
             size = writer.drop_original(change_id)
         except (writer.CantRestore, OSError) as e:
-            db.log("error", "Nie usunięto oryginału filmu", (e.strerror or str(e)) if isinstance(e, OSError) else str(e), *at)
+            db.log("error", say("The original of the movie wasn't deleted"), (e.strerror or str(e)) if isinstance(e, OSError) else str(e), *at)
             return
         db.x("UPDATE files SET updated_at=? WHERE app=? AND file_id=?", (now(), at[0], at[2]))
-        db.log("info", "Usunięto oryginał filmu", f"{os.path.basename(ch['path'])}: zwolniono {size / 1e9:.1f} GB. CC w tym filmie nie da się "
-               "już przywrócić.", *at)
+        db.log("info", say("The original of the movie was deleted"), say("{basename}: {size} GB freed. The CC in this video can't be brought back any more.", basename=os.path.basename(ch['path']), size=f"{size / 1000000000.0:.1f}"), *at)
 
     def judged(self, app, f, original):
         """Languages in which you said yourself that the subtitle fits. That stays until the files change. The other
@@ -1206,10 +1206,10 @@ class Engine:
         name = f"{item.get('title', '?')} {f['label'] if app == 'sonarr' else ''}".strip()
         for code, r in results.rows(app, file_id).items():
             v, src = db.jload(r["verdict"], None), db.jload(r["source"], None)
-            if r["status"] not in self.UNSETTLED or r["sig"] != sig or not v or not src or src.get("kind") == "image" or (r["detail"] or "").startswith("Dwa pomiary"):
+            if r["status"] not in self.UNSETTLED or r["sig"] != sig or not v or not src or src.get("kind") == "image" or (r["detail"] or "").startswith(DISAGREE):
                 continue
             proposed = r["status"] == "out_of_sync"
-            if proposed and (v["kind"] not in sync.FIXABLE or v.get("ref") or "Zgadza się z napisami" in v["detail"] or
+            if proposed and (v["kind"] not in sync.FIXABLE or v.get("ref") or any(x in v["detail"] for x in AGREES) or
                              db.q1("SELECT 1 FROM planned WHERE app=? AND file_id=? AND lang=?", (app, file_id, code))):
                 continue      # compared already, or you decided to have it changed
             self.at(app, f, "check", lang=code)
@@ -1275,12 +1275,11 @@ class Engine:
                              anime=self.is_anime(item))
             return self.refresh_item(app, f["item_id"])
         if not media.readable_name(src.get("path") or ""):
-            self._set(app, file_id, status="review", detail="Nic nie zmieniono: nazwa pliku napisów ma uszkodzone znaki. "
-                      "Zmień ją na zwykłą i sprawdź ponownie.", source=None, verdict=None, sig=sig, last_check=now())
+            self._set(app, file_id, status="review", detail=say("Nothing was changed: the name of the subtitle file has broken characters. Give it a plain name and check again."), source=None, verdict=None, sig=sig, last_check=now())
             return self.refresh_item(app, f["item_id"])
         anime = self.is_anime(item)
         if not (self.check_plan(ch, anime) if src["kind"] != "image" else ch["audio"]):
-            self._set(app, file_id, status="review", detail=ch["why"] or "Brak pewnej ścieżki dźwiękowej do porównania.",
+            self._set(app, file_id, status="review", detail=ch["why"] or say("There is no reliable audio track to compare with."),
                       source=json.dumps(src), verdict=None, sig=sig, last_check=now())
             return self.refresh_item(app, f["item_id"])
         if src["kind"] == "image":
@@ -1289,7 +1288,7 @@ class Engine:
         try:
             sub = self.load_sub(local, src)
         except subs.Unsure as e:
-            self._set(app, file_id, status="review", detail=f"Nic nie zmieniono: {e}.", source=json.dumps(src),
+            self._set(app, file_id, status="review", detail=say("Nothing was changed: {x}.", x=e), source=json.dumps(src),
                       verdict=None, sig=sig, last_check=now())
             return self.refresh_item(app, f["item_id"])
         except Exception as e:  # noqa: BLE001
@@ -1463,7 +1462,7 @@ class Engine:
         if v["kind"] != "in_sync":
             return None, None
         track, kw = self.check_plan(ch, anime)[0]
-        return {**v, "ref": code, "detail": f"Porównano z napisami: {languages.name(code)}. {v['detail']}"}, {**track, "kw": kw}
+        return {**v, "ref": code, "detail": say("Compared with the subtitles: {name}. {detail}", name=languages.name(code), detail=v['detail'])}, {**track, "kw": kw}
 
     OTHER = {"in_sync": "in_sync", "offset": "out_of_sync", "drift": "out_of_sync", "cut": "out_of_sync", "mismatch": "bad"}
 
@@ -1483,7 +1482,7 @@ class Engine:
                     w, _ = self.run_check(local, other, {**src, "path": path}, ch, duration, anime=anime)
                 status, detail = self.OTHER.get(w["kind"], "review"), w["detail"]
             except (subs.Unsure, OSError) as e:
-                status, detail = "review", f"Nie sprawdzono: {e}."
+                status, detail = "review", say("Not checked: {x}.", x=e)
             db.x("INSERT OR REPLACE INTO other_files (app, file_id, lang, path, status, detail, verdict, last_check) "
                  "VALUES (?,?,?,?,?,?,?,?)", (app, f["file_id"], lang, path, status, detail, json.dumps(w) if w else None, now()))
 
@@ -1500,18 +1499,17 @@ class Engine:
             if v["kind"] in ("review", "unclear"):
                 if decided:
                     w["ref"] = code
-                    w["detail"] = f"Dźwięk nie wystarczył, więc porównano z napisami: {other}. {w['detail']}"
+                    w["detail"] = say("The audio wasn't enough, so it was compared with the subtitles: {other}. {detail}", other=other, detail=w['detail'])
                     w["audio_windows"] = v["windows"]
                     return w
                 tried.append(other)
             elif sync.disagree(v, w) or (v["kind"] in sync.FIXABLE and w["kind"] == "in_sync"):
-                return {**v, "kind": "review", "detail": f"Dwa pomiary są sprzeczne. Według dźwięku: {v['detail']} "
-                        f"Według napisów ({other}): {w['detail']}"}
+                return {**v, "kind": "review", "detail": say("Two measurements disagree. By the audio: {detail} By the subtitles ({other}): {detail2}", detail=v['detail'], other=other, detail2=w['detail'])}
             elif decided and v["kind"] != "mismatch":      # one agreement says it all, however many languages there are
-                v["detail"] += f" Zgadza się z napisami: {other}."
+                v["detail"] += say(" Agrees with the subtitles: {other}.", other=other)
                 return v
         if tried:
-            v["detail"] += f" Porównanie z napisami ({', '.join(tried)}) też nie dało odpowiedzi."
+            v["detail"] += say(" Comparing with subtitles ({tried}) gave no answer either.", tried=', '.join(tried))
         return v
 
     def run_check(self, local, sub, src, ch, duration, anime=False):
@@ -1555,10 +1553,10 @@ class Engine:
                 self._set(app, file_id, status="out_of_sync", **store)
                 self.fix(app, f, item, name, local, src, sub, v, duration, manual, sig)
             elif dry or not (may or manual or force_fix):
-                why = ("Niepewny przypadek: automat go nie rusza, możesz użyć Fix." if settings.get("auto_fix") and
+                why = (say("Not certain enough to be fixed automatically, but you can press “Fix”.") if settings.get("auto_fix") and
                        not may and not dry else"Not monitored, so nothing was changed: press Fix to re-time it." if report else
                        "Dry run: would re-time it." if dry and (may or manual) else
-                       "Dry run: nic nie zmieniono." if dry else "Re-time it with the Fix button.")
+                       say("Dry run: nothing was changed.") if dry else "Re-time it with the Fix button.")
                 self._set(app, file_id, status="out_of_sync", detail=f"{v['detail']} {why}", **store)
             else:
                 self._set(app, file_id, **store)
@@ -1591,7 +1589,7 @@ class Engine:
         notify.send("review", f"Needs review: {name}", detail)
 
     # ------------------------------------------------------------- fixing
-    STALE = "Plik zmienił się w trakcie pomiaru, więc nic nie zapisano. Sprawdź ponownie."
+    STALE = say("The file changed while it was being measured, so nothing was saved. Check it again.")
 
     def fix(self, app, f, item, name, local, src, sub, v, duration, manual, sig=None):
         """Work out the corrected subtitle, confirm it, then write it (dry run: put it on the list instead)."""
@@ -1646,13 +1644,12 @@ class Engine:
             writer.same_text(was if was is not None else subs.read(path), new.dumps(), path, src["lang"])
         except writer.TextLost as e:
             self._set(app, file_id, status="review", detail=f"{detail} {e}")
-            db.log("review", f"Nie zapisano: {name}", str(e), app, f["item_id"], file_id)
+            db.log("review", say("Not saved: {name}", name=name), str(e), app, f["item_id"], file_id)
             return None
         if settings.get("dry_run"):
             history.plan(app, file_id, lang, path, detail, sub.sha or sig,
                          history.preview(sub.dumps(), new.dumps(), path, src["lang"]), args)
-            self._set(app, file_id, status="out_of_sync", detail=f"{detail} Poprawka jest gotowa i sprawdzona. "
-                      "Dry run: nic nie zapisano, czeka w Historii na liście „Do zastosowania”.")
+            self._set(app, file_id, status="out_of_sync", detail=say("{detail} The fix is ready and confirmed. Dry run: nothing was saved, it waits in History on the “To apply” list.", detail=detail))
             return None
         if not writer.writable(path):
             self._set(app, file_id, status="out_of_sync",
@@ -1672,9 +1669,9 @@ class Engine:
             return None
         except (OSError, RuntimeError) as e:      # disk full, no permission, a symbolic link, or the NAS went away
             self.require_library(item)
-            msg = f"Nie udało się zapisać poprawki ({getattr(e, 'strerror', None) or e}). Poprzednie napisy zostały na miejscu."
+            msg = say("Couldn't save the fix ({getattr}). The previous subtitles stayed in place.", getattr=getattr(e, 'strerror', None) or e)
             self._set(app, file_id, status="out_of_sync", detail=f"{detail} {msg}")
-            db.log("failed", f"Nie zapisano: {name}", msg, app, f["item_id"], file_id)
+            db.log("failed", say("Not saved: {name}", name=name), msg, app, f["item_id"], file_id)
             return None
         if settings.get("_media_writable") is not True:
             settings.set("_media_writable", True)
@@ -1701,7 +1698,7 @@ class Engine:
         try:
             st = os.stat(local)
         except OSError:
-            db.log("error", "Nie przygotowano klipów", self._missing_file_msg(f["path"]), app, f["item_id"], file_id)
+            db.log("error", say("Clips not made"), self._missing_file_msg(f["path"]), app, f["item_id"], file_id)
             return
         stamp, old = f"{st.st_size}:{int(st.st_mtime)}", clips.meta(app, file_id)
         if old and old["stamp"] != stamp:
@@ -1713,7 +1710,7 @@ class Engine:
             with languages.using(code):
                 ch, err = self.choose(local, self.dub_info(app, f), original)
             if err:
-                db.log("error", "Nie przygotowano klipów", err, app, f["item_id"], file_id)
+                db.log("error", say("Clips not made"), err, app, f["item_id"], file_id)
                 return
             duration = ch["info"]["duration"]
             track = track or next(iter(ch["audio"]), None) or ch["info"]["audio"][0]
@@ -1725,7 +1722,7 @@ class Engine:
             except (subs.Unsure, OSError, RuntimeError) as e:
                 log.warning("clips of %s: no %s lines: %s", local, code, e)
         if not found:
-            db.log("info", "Nie przygotowano klipów", "Nie ma napisów, które dałoby się pokazać.", app, f["item_id"], file_id)
+            db.log("info", say("Clips not made"), say("There are no subtitles that could be shown."), app, f["item_id"], file_id)
             return
         os.makedirs(clips.folder(app, file_id), exist_ok=True)
         if old and old.get("audio_n") == track["n"]:
@@ -1785,16 +1782,16 @@ class Engine:
             ch, err = self.choose(local, self.dub_info(app, f), self.original_language(item))
             src = (ch or {}).get("source")
             if err or not src or src["kind"] == "image":
-                self._set(app, file_id, status="error", detail=err or "Nie ma napisów, które dałoby się przesunąć.")
+                self._set(app, file_id, status="error", detail=err or say("There are no subtitles that could be shifted."))
                 return self.refresh_item(app, f["item_id"])
             try:
                 sub = self.load_sub(local, src)
                 st = os.stat(local)
             except (subs.Unsure, OSError) as e:
-                self._set(app, file_id, status="review", detail=f"Nic nie zmieniono: {e}.")
+                self._set(app, file_id, status="review", detail=say("Nothing was changed: {x}.", x=e))
                 return self.refresh_item(app, f["item_id"])
             if sha and sha != (sub.sha or f"{st.st_size}:{int(st.st_mtime)}"):
-                self._set(app, file_id, status="unchecked", detail="Napisy zmieniły się od czasu oceny, więc nic nie zapisano. Sprawdź ponownie.")
+                self._set(app, file_id, status="unchecked", detail=say("The subtitles have changed since they were rated, so nothing was saved. Check them again."))
                 return self.refresh_item(app, f["item_id"])
             slope = (b - a) / (t1 - t0) if t1 > t0 else 0.0
 
@@ -1804,7 +1801,7 @@ class Engine:
 
             def sec(x):
                 return f"{x:+.1f} s".replace(".", ",").replace("-", "−")
-            detail = "Przesunięte ręcznie: " + (sec(a) + "." if abs(a - b) < .05 else f"{sec(a)} na początku i {sec(b)} na końcu.")
+            detail = say("Shifted by hand: ") + (sec(a) + "." if abs(a - b) < .05 else say("{sec} at the start and {sec2} at the end.", sec=sec(a), sec2=sec(b)))
             new = sub.copy().retime(fn)
             self.batch = batch
             try:
@@ -1816,7 +1813,7 @@ class Engine:
                 results.resign(app, file_id, (results.file(app, file_id) or {}).get("sig"), local_sig(local))
                 self._set(app, file_id, status="fixed", detail=detail, sig=local_sig(local), verdict=None, last_check=now(),
                           source=json.dumps({**src, "written": done[0], "change": done[1]}))
-                db.log("fixed", f"Przesunięto: {name}", detail, app, f["item_id"], file_id)
+                db.log("fixed", say("Shifted: {name}", name=name), detail, app, f["item_id"], file_id)
                 self.media_changed(app, f)
             self.refresh_item(app, f["item_id"])
 
@@ -1834,10 +1831,10 @@ class Engine:
             path = src.get("path") if src.get("kind") == "sidecar" else None
         there = [s["path"] for s in media.sidecars(local) if s["lang"] in (lang, "")]
         if path not in there or len(there) < 2:
-            db.log("error", "Nie odłożono pliku", "To jedyny plik w tym języku albo już go nie ma.", app, f["item_id"], file_id)
+            db.log("error", say("The file wasn't put aside"), say("It's the only file in this language, or it's gone."), app, f["item_id"], file_id)
             return
-        writer.remove_sidecar(app, f["item_id"], file_id, path, "Odłożone na Twoje polecenie.", lang=lang)
-        db.log("info", "Odłożono plik napisów", os.path.basename(path), app, f["item_id"], file_id)
+        writer.remove_sidecar(app, f["item_id"], file_id, path, say("Put aside at your request."), lang=lang)
+        db.log("info", say("Subtitle file put aside"), os.path.basename(path), app, f["item_id"], file_id)
         self.media_changed(app, f)
         self.enqueue("check_now", app, file_id)
 
@@ -1845,7 +1842,7 @@ class Engine:
     @staticmethod
     def new_hint():
         """What you can do about a subtitle that re-timing can't save."""
-        return " Use Generate to make a new one." if features.GENERATE else " Wybierz inne napisy w Bazarrze."
+        return " Use Generate to make a new one." if features.GENERATE else say(" Choose other subtitles in Bazarr.")
 
     @staticmethod
     def bazarr_on():
@@ -1902,7 +1899,7 @@ class Engine:
         f = results.file(app, file_id)
         if not f or f["status"] not in ("bazarr_queued", "bazarr_wait"):
             return
-        settings.guard_dry_run("wymiana napisów przez Bazarra")
+        settings.guard_dry_run(say("replacing subtitles through Bazarr"))
         item = db.q1("SELECT * FROM items WHERE app=? AND item_id=?", (app, f["item_id"])) or {}
         name = f"{item.get('title', '?')} {f['label'] if app == 'sonarr' else ''}".strip()
         if not item.get("enabled") and not manual:
@@ -1952,7 +1949,7 @@ class Engine:
             return give_up(err)
         anime = self.is_anime(item)
         if not self.check_plan(ch, anime):
-            return give_up(ch["why"] or "brak pewnej ścieżki dźwiękowej do porównania")
+            return give_up(ch["why"] or say("no reliable audio track to compare with"))
         src = ch["source"]
         if src and src["kind"] == "sidecar":
             original = current = src["path"]
@@ -2042,8 +2039,7 @@ class Engine:
             raise
 
     # ------------------------------------------------------------- orders to Bazarr: it answers at once, the file comes later
-    AT_IT = ("Bazarr jeszcze pracuje nad napisami do tego pliku. Obecne napisy są w kopii. Gdy przyjdą nowe, Napisync je sprawdzi, "
-             "a zmianę cofniesz w Historii.")
+    AT_IT = (say("Bazarr is still working on the subtitles for this file. The current ones are in the backup. When new ones come, Napisync checks them, and you can undo the change in History."))
     WAIT = 20 * 60              # seconds for a download, with whatever Bazarr has to finish first
     WAIT_TRANSLATION = 60 * 60
 
@@ -2089,7 +2085,7 @@ class Engine:
         if order:
             done, why = b.wait(order, limit or self.WAIT, self.checkpoint, lambda ids: swap.ordered(order), self.on_spot)
             if not done:
-                raise bazarr.Late("Bazarr nie skończył na czas")
+                raise bazarr.Late(say("Bazarr didn't finish in time"))
         new = []
         for look in range(3):       # a network share may show a new file a moment later
             new = [p for p, m in there().items() if before.get(p) != m]
@@ -2131,13 +2127,12 @@ class Engine:
         with languages.using(ch["lang"]):
             if came:
                 name = f"{(item or {}).get('title', '?')} {f['label'] if ch['app'] == 'sonarr' else ''}".strip()
-                db.log("info", f"Spóźnione napisy z Bazarra: {name}", "Bazarr zapisał je, gdy Napisync już nie czekał. Poprzednie są w kopii, "
-                       "a zmianę cofniesz w Historii.", ch["app"], ch["item_id"], ch["file_id"])
+                db.log("info", say("Late subtitles from Bazarr: {name}", name=name), say("Bazarr saved them when Napisync was no longer waiting. The previous ones are in the backup, and you can undo the change in History."), ch["app"], ch["item_id"], ch["file_id"])
                 self.media_changed(ch["app"], f)
             else:
                 why = bazarr.Bazarr().outcome(order)
-                self.not_done(ch["app"], ch["file_id"], f"{(why or 'Bazarr nie zapisał napisów').rstrip('. ')}. Napisy zostają takie, jakie były.")
-            self._set(ch["app"], ch["file_id"], status="unchecked", detail="Czeka na sprawdzenie po odpowiedzi Bazarra.")
+                self.not_done(ch["app"], ch["file_id"], say("{rstrip}. The subtitles stay as they were.", rstrip=(why or say("Bazarr didn't save any subtitles")).rstrip('. ')))
+            self._set(ch["app"], ch["file_id"], status="unchecked", detail=say("Waits to be checked after Bazarr's answer."))
         self.refresh_item(ch["app"], ch["item_id"])
         self.enqueue("check_now", ch["app"], ch["file_id"])
 
@@ -2218,17 +2213,17 @@ class Engine:
         listed = self.offers.get((app, file_id, lang)) or {}
         with languages.using(lang):
             if listed.get("at") != at or not 0 <= n < len(listed["rows"]):
-                return self.not_done(app, file_id, "Lista napisów jest nieaktualna. Pobierz ją jeszcze raz.")
+                return self.not_done(app, file_id, say("The list of subtitles is out of date. Get it again."))
             c = listed["rows"][n]
             cap = int(settings.get("bazarr_daily_limit") or 20)
             if self.bazarr_downloads_today() >= cap:
-                return self.not_done(app, file_id, f"Dzienny limit pobrań ({cap}) jest wykorzystany. Zmienisz go w Ustawieniach.")
+                return self.not_done(app, file_id, say("The daily download limit ({cap}) is used up. You can change it in Settings.", cap=cap))
 
             def call(b, f, media_id):
                 db.x("INSERT INTO bazarr_tried (ts, app, file_id, key, what) VALUES (?,?,?,?,?)",
                      (now(), app, file_id, f"{c.get('provider')}:{c.get('url') or c.get('release_info')}", "picked"))
                 b.download(app, f["item_id"], media_id, c)
-            self.bring(app, file_id, "bazarr", f"Wybrane przez Ciebie: {c.get('provider')} (ocena {c.get('score')}%).", bazarr.DOWNLOAD, call,
+            self.bring(app, file_id, "bazarr", say("Chosen by you: {provider} (score {score}%).", provider=c.get('provider'), score=c.get('score')), bazarr.DOWNLOAD, call,
                        origin=self.origin_of(c))
 
     def job_translate(self, app, file_id, lang):
@@ -2239,7 +2234,7 @@ class Engine:
             def ready(f, item, sig):
                 self.references(app, f, self.original_language(item), sig)
                 if "eng" not in self.in_sync:
-                    return "Tłumaczenie bierze czasy z napisów angielskich, więc najpierw muszą być zgodne. Kliknij „Sprawdź”."
+                    return say("A translation takes its timing from the English subtitles, so they have to be in sync first. Press “Check”.")
                 with languages.using("eng"):
                     sources["eng"] = self.choose(settings.map_path(f["path"]), self.dub_info(app, f), self.original_language(item))[0]["source"]
                 return ""
@@ -2250,10 +2245,9 @@ class Engine:
                     b.scan_disk(app, f["item_id"])
                     sub = self.known_to_bazarr(b, app, media_id, sources["eng"])
                 if not sub:
-                    raise bazarr.BazarrError("Bazarr nie widzi tych napisów angielskich. Sprawdź w Bazarrze listę napisów tego tytułu.", 404)
+                    raise bazarr.BazarrError(say("Bazarr doesn't see these English subtitles. Look at this title's list of subtitles in Bazarr."), 404)
                 b.translate(app, media_id, sub, languages.file_code(lang))
-            self.bring(app, file_id, "translate", "Tłumaczenie automatyczne z angielskich napisów. Czasy są takie jak w angielskich, "
-                       "ale tekst może mieć błędy.", bazarr.TRANSLATE, call, ready, self.WAIT_TRANSLATION)
+            self.bring(app, file_id, "translate", say("Machine translation of the English subtitles. The timing is the same as in the English ones, but the text may have mistakes."), bazarr.TRANSLATE, call, ready, self.WAIT_TRANSLATION)
 
     @staticmethod
     def origin_of(offer):
@@ -2274,14 +2268,14 @@ class Engine:
         f = db.q1("SELECT f.item_id, f.label, i.title FROM files f JOIN items i ON i.app=f.app AND i.item_id=f.item_id WHERE f.app=? AND f.file_id=?",
                   (app, file_id)) or {}
         results.order_failed(app, file_id, languages.primary(), why)
-        db.log("failed", f"Nie zmieniono napisów: {f.get('title', '?')} {f.get('label') if app == 'sonarr' else ''}".strip(), why, app, f.get("item_id"), file_id)
+        db.log("failed", say("Subtitles not changed: {title} {x}", title=f.get('title', '?'), x=f.get('label') if app == 'sonarr' else '').strip(), why, app, f.get("item_id"), file_id)
 
     def bring(self, app, file_id, kind, what, names, call, ready=None, limit=None, origin=None):
         """One order to Bazarr that you gave yourself: copies first, then the order, the measurement and a change to undo."""
         f = results.file(app, file_id)
         if not f:
             return
-        settings.guard_dry_run("napisy z Bazarra")
+        settings.guard_dry_run(say("subtitles from Bazarr"))
         item = db.q1("SELECT * FROM items WHERE app=? AND item_id=?", (app, f["item_id"])) or {}
         self.require_library(item)
         if self.still_waiting(app, file_id):
@@ -2308,7 +2302,7 @@ class Engine:
         try:
             new, why = self.order(b, swap, names, there, lambda: call(b, f, media_id), limit)
             if not new:
-                raise bazarr.BazarrError(why or "Bazarr nie zapisał napisów. Powód będzie w Bazarr → System → Logs.")
+                raise bazarr.BazarrError(why or say("Bazarr didn't save any subtitles. The reason should be in Bazarr → System → Logs."))
             for p in self.subtitle_files(local, "eng") if target != "eng" else ():
                 swap.drop(p)         # the English track, taken out of the video only to be translated
             path = max(new, key=os.path.getmtime)
@@ -2319,7 +2313,7 @@ class Engine:
                 src |= {"check_kw": track["kw"], "audio_n": track["n"], "audio_lang": track["lang"]}
             else:
                 sub = self.load_sub(local, src)
-                v = {"kind": "review", "detail": ch["why"] or "Brak pewnej ścieżki dźwiękowej do porównania.", "windows": [],
+                v = {"kind": "review", "detail": ch["why"] or say("There is no reliable audio track to compare with."), "windows": [],
                      "content": content.notes(sub.speech_cues(), target)}
             good = v["kind"] == "in_sync" or bool(text)
             v["detail"] = after_swap(v["detail"])
@@ -2327,7 +2321,7 @@ class Engine:
             cid = swap.finish(path, text, [used] if used else [], {"picked": what, "detail": detail, "lang": target, "origin": origin})
         except (bazarr.BazarrError, subs.Unsure, OSError) as e:
             if self.let_go(b, swap, all_there):
-                return self.not_done(app, file_id, f"{str(e).rstrip('. ')}. Napisy zostają takie, jakie były.")
+                return self.not_done(app, file_id, say("{rstrip}. The subtitles stay as they were.", rstrip=str(e).rstrip('. ')))
             self._set(app, file_id, status="review", detail=self.AT_IT)
             return self.refresh_item(app, f["item_id"])
         except BaseException:
@@ -2578,9 +2572,9 @@ class Engine:
         f = results.file(app, file_id)
         if not f or f["status"] != "gen_queued":
             return
-        settings.guard_dry_run("generowanie napisów")
+        settings.guard_dry_run(say("generating subtitles"))
         if not features.GENERATE:
-            return self.undo_queued_status(("generate", app, file_id), "Generowanie napisów jest wyłączone.")
+            return self.undo_queued_status(("generate", app, file_id), say("Generating subtitles is switched off."))
         it = db.q1("SELECT enabled FROM items WHERE app=? AND item_id=?", (app, f["item_id"])) or {}
         if not it.get("enabled") and not manual:
             self._set(app, file_id, status="bad" if f["verdict"] else "missing")
@@ -2721,7 +2715,7 @@ class Engine:
                 writer.restore(change_id, force, batch)
         except (writer.CantRestore, writer.Changed, OSError) as e:
             why = writer.STALE if isinstance(e, writer.Changed) else (e.strerror or str(e)) if isinstance(e, OSError) else str(e)
-            db.log("error", "Nie cofnięto zmiany", f"{os.path.basename(ch.get('path') or '')}: {why}", *at)
+            db.log("error", say("The change wasn't undone"), f"{os.path.basename(ch.get('path') or '')}: {why}", *at)
             return
         if ch["kind"] == "strip_cc":      # the film is back as it was, its subtitles never changed
             if f:
@@ -2729,7 +2723,7 @@ class Engine:
                 results.resign(at[0], at[2], sig, local_sig(local))
                 self.set_cc(at[0], at[2], 1, f"{st.st_size}:{int(st.st_mtime)}")
                 self.media_changed(at[0], f)
-            db.log("info", "Przywrócono oryginał filmu", f"{os.path.basename(ch['path'])}: CC znowu jest w obrazie.", *at)
+            db.log("info", say("The original video was brought back"), say("{basename}: the CC are in the picture again.", basename=os.path.basename(ch['path'])), *at)
             return
         # undone twice: the correction is back; or a file put aside is back. Either way it has to be looked at again
         again = ch["kind"] in ("undo", "remove_sidecar")
@@ -2738,13 +2732,13 @@ class Engine:
             results.resign(at[0], at[2], sig, local_sig(local))       # the other language isn't touched by this
             results.change(at[0], at[2], lang if lang in languages.wanted() else None, status="unchecked" if again else "ignored",
                            sig=local_sig(local), updated_at=now(), verdict="{}",
-                           detail="Przywrócono plik, czeka na sprawdzenie." if again else
+                           detail=say("The file was brought back and waits to be checked.") if again else
                            "Restored the original. Napisync leaves this file alone until you press Check.")
             self.refresh_item(at[0], f["item_id"])
             self.media_changed(at[0], f)
             if again:
                 self.enqueue("check_now", at[0], at[2])
-        db.log("info", "Przywrócono plik" if again else "Restored original subtitle", ch["path"], *at)
+        db.log("info", say("File brought back") if again else "Restored original subtitle", ch["path"], *at)
 
 
 engine = Engine()

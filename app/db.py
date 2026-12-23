@@ -5,6 +5,8 @@ import sqlite3
 import threading
 import time
 
+from .words import say
+
 CONFIG_DIR = os.environ.get("SUBARR_CONFIG", "/config")
 DB_PATH = os.path.join(CONFIG_DIR, "subarr.db")
 
@@ -131,15 +133,14 @@ def _copy_before_migration(c, version):
     finally:
         b.close()
     if ok != "ok":
-        raise MigrationError(f"Kopia bazy {dest} jest uszkodzona ({ok}).")
+        raise MigrationError(say("The database copy {dest} is damaged ({ok}).", dest=dest, ok=ok))
     return dest
 
 
 def _migrate(c):
     version = c.execute("PRAGMA user_version").fetchone()[0]
     if version > len(MIGRATIONS):
-        raise MigrationError(f"Baza ma wersję {version}, a ten Napisync zna najwyżej {len(MIGRATIONS)}. Uruchom nowszą "
-                             "wersję albo przywróć kopię bazy sprzed aktualizacji.")
+        raise MigrationError(say("The database has version {version}, but this Napisync knows only up to {x}. Start a newer version, or bring back the copy of the database from before the update.", version=version, x=len(MIGRATIONS)))
     if version == len(MIGRATIONS):
         return
     used = c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='files'").fetchone()
@@ -153,8 +154,8 @@ def _migrate(c):
             c.execute("COMMIT")
         except Exception as e:
             c.execute("ROLLBACK")
-            raise MigrationError(f"Migracja bazy nr {n} nie powiodła się i została wycofana: {e}. "
-                                 + (f"Kopia sprzed migracji: {copy}" if copy else "")) from e
+            raise MigrationError(say("Database migration {x} failed and was rolled back: {x2}. ", x=n, x2=e)
+                                 + (say("The copy from before the migration: {copy}", copy=copy) if copy else "")) from e
 
 
 def conn():
@@ -247,7 +248,7 @@ def backup():
         finally:
             b.close()
         if ok != "ok":
-            raise BackupError(f"kopia jest uszkodzona ({str(ok)[:200]})")
+            raise BackupError(say("the copy is damaged ({ok})", ok=str(ok)[:200]))
         os.replace(tmp, dest)
     finally:
         _drop(leftovers)

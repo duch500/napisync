@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% block title %}Logi{% endblock %}
+{% block title %}{{ _('Logs') }}{% endblock %}
 {% block content %}
-<div class="row"><h1>Logi</h1>
-<form method="get" class="row push" data-auto><select name="level" aria-label="Poziom"><option value="">Wszystko</option><option value="WARNING" {{ 'selected' if level }}>Ostrzeżenia i błędy</option></select>
-<button class="btn" type="button" data-copy-text="#log">Kopiuj</button></form></div>
-<p class="mut">Klucze, hasła, tokeny i adresy powiadomień są ukryte, zanim linia trafi tutaj. Wpisy od startu programu, najnowsze na górze: {{ rows|length }}. Całość jest w Dockerze: <span class="mono">docker logs napisync</span>.</p>
-<div class="card log" id="log">{% for r in rows %}<p><span>{{ r.ts|clocktime }}</span> <b class="{{ r.level[0] if r.level[0] in 'WE' else 'E' if r.level == 'CRITICAL' else 'I' }}">{{ {'INFO':'Informacja','WARNING':'Ostrzeżenie','ERROR':'Błąd','CRITICAL':'Błąd','DEBUG':'Szczegóły'}.get(r.level, r.level) }}</b> <span>{{ r.name }}: {{ r.text }}</span></p>
-{% else %}<p>{{ 'Żadnych ostrzeżeń ani błędów.' if level else 'Pusto.' }}</p>{% endfor %}</div>
+<div class="row"><h1>{{ _('Logs') }}</h1>
+<form method="get" class="row push" data-auto><select name="level" aria-label="{{ _('Level') }}"><option value="">{{ _('Everything') }}</option><option value="WARNING" {{ 'selected' if level }}>{{ _('Warnings and errors') }}</option></select>
+<button class="btn" type="button" data-copy-text="#log">{{ _('Copy') }}</button></form></div>
+<p class="mut">{{ _('Keys, passwords, tokens and notification addresses are hidden before a line gets here. Entries since the program started, newest first: {rows}. Docker has all of it:', rows=(rows|length)) }} <span class="mono">docker logs napisync</span>.</p>
+<div class="card log" id="log">{% for r in rows %}<p><span>{{ r.ts|clocktime }}</span> <b class="{{ r.level[0] if r.level[0] in 'WE' else 'E' if r.level == 'CRITICAL' else 'I' }}">{{ {'INFO':_('Info'),'WARNING':_('Warning'),'ERROR':_('Error'),'CRITICAL':_('Error'),'DEBUG':_('Debug')}.get(r.level, r.level) }}</b> <span>{{ r.name }}: {{ r.text }}</span></p>
+{% else %}<p>{{ _('No warnings or errors.') if level else _('Nothing here.') }}</p>{% endfor %}</div>
 {% endblock %}

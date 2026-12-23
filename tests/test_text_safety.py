@@ -101,7 +101,7 @@ for dry in (False, True):
     E.sync.apply_fix = loses_a_line
     s = fix(3)
     E.sync.apply_fix = real
-    check(s["status"] == "review" and "tekst" in s["detail"] and T.sums() == before, f"B31 a fix that lost a line is refused, dry run {dry} -> {s['status']}: {s['detail'][-120:]}")
+    check(s["status"] == "review" and "tekst" in T.shown(s["detail"]) and T.sums() == before, f"B31 a fix that lost a line is refused, dry run {dry} -> {s['status']}: {s['detail'][-120:]}")
 settings.set("dry_run", False)
 lost = getattr(writer, "TextLost", None)
 for old, new, same in ((f"1\n{A}\n<i>One</i> \\Ntwo\n", f"1\n{B}\n<i>One</i>\ntwo\n", True), (f"1\n{A}\nOne two\n", f"1\n{A}\nOne\n", False),
@@ -155,7 +155,7 @@ if os.name == "posix":
     film(14, {".pl.\udcb1le.srt": fixtures.srt(LATE)})
     before = T.sums()
     s = fix(14)
-    check(s["status"] == "review" and "nazw" in s["detail"].lower() and T.sums() == before, f"...and as the only file it's explained -> {s['status']}: {s['detail']}")
+    check(s["status"] == "review" and "nazw" in T.shown(s["detail"]).lower() and T.sums() == before, f"...and as the only file it's explained -> {s['status']}: {s['detail']}")
 
 # ------------------------------------------------------------------ B35: size and slow patterns
 N = 60_000
@@ -182,13 +182,13 @@ for n, (end, data) in enumerate({**odd, ".ssa": head.format("") + "Dialogue: 0,0
     film(n, {".pl" + end: data})
     before = T.sums()
     s = fix(n)
-    check(s["status"] == "review" and "czas" in s["detail"] and T.sums() == before, f"B36 {end} -> {s['status']}: {s['detail'][:120]}")
+    check(s["status"] == "review" and "czas" in T.shown(s["detail"]) and T.sums() == before, f"B36 {end} -> {s['status']}: {s['detail'][:120]}")
 b = blocks()
 b[9] = b[9].replace("-->", "--> x")
 folder = film(24, {".pl.srt": "\n\n".join(b)})
 before = T.sums()
 s = fix(24)
-check(s["status"] == "review" and "czas" in s["detail"] and T.sums() == before, f"...one unreadable time: measured, but not rewritten -> {s['status']}: {s['detail'][-140:]}")
+check(s["status"] == "review" and "czas" in T.shown(s["detail"]) and T.sums() == before, f"...one unreadable time: measured, but not rewritten -> {s['status']}: {s['detail'][-140:]}")
 
 # ------------------------------------------------------------------ hostile text stays text
 bad = ["<script>alert(1)</script>", "<img src=x onerror=alert(1)>", "'; DROP TABLE files; --", "{{7*7}}", "\u202eabc", "a\x07b"]

@@ -1,13 +1,13 @@
 {% extends "base.html" %}{% from "_macros.html" import ic, badge, player, cliplist, noclips %}
-{% block title %}Ocena: {{ f.title }}{% endblock %}
+{% block title %}{{ _('Review: {title}', title=f.title) }}{% endblock %}
 {% set name = f.title ~ (' ' ~ f.label if f.app == 'sonarr' and f.label else '') %}
 {% set short = lang|langshort %}
 {% set body = '{"app":"' ~ f.app ~ '","ids":[' ~ f.file_id ~ '],"lang":"' ~ lang ~ '"}' %}
 {% set after = '/rate/%s/%s/%s'|format(*next) if next else '/queue?tab=review' %}
 {% block content %}
-<p><a href="/queue?tab=review">Do oceny</a></p>
-<h1>Czy napisy pasują do mowy?</h1>
-<p class="mut"><a href="/item/{{ f.app }}/{{ f.item_id }}">{{ name }}</a>, napisy {{ short }}.{% if place %} Plik {{ place }} z {{ waiting }}.{% endif %}</p>
+<p><a href="/queue?tab=review">{{ _('Needs review') }}</a></p>
+<h1>{{ _('Do the subtitles match the speech?') }}</h1>
+<p class="mut"><a href="/item/{{ f.app }}/{{ f.item_id }}">{{ name }}</a>{{ _(', {short} subtitles.', short=short) }}{% if place %} {{ _('File {place} of {waiting}.', place=place, waiting=waiting) }}{% endif %}</p>
 <div class="row">{{ badge(r.status) }}<span>{{ (r.detail or '')|pl }}</span></div>
 {% set ready = clip and lang in clip.subs %}
 {% if not ready %}{{ noclips(f.app, f.file_id) }}
@@ -17,21 +17,21 @@
 <script type="application/json" id="clipdata">{{ {'clip': clip, 'tracks': [lang, second] if second else [lang], 'max': max_shift, 'app': f.app, 'file': f.file_id, 'lang': lang, 'dry': dry_run}|tojson }}</script>
 <div class="rate" id="rate" data-next="{{ after }}">
   <div class="card">{{ player([short, second|langshort] if second else [short]) }}
-    <h2>Napisy nie trafiają w mowę? Przesuń je</h2>
-    {% if clip.times|length > 1 %}<div class="seg" role="group" aria-label="Która część">{% for k, n in (('all', 'Cały film'), ('a', 'Początek'), ('b', 'Koniec')) %}<button type="button" data-part="{{ k }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ n }}</button>{% endfor %}</div>{% endif %}
+    <h2>{{ _('Are the subtitles off? Shift them') }}</h2>
+    {% if clip.times|length > 1 %}<div class="seg" role="group" aria-label="{{ _('Which part') }}">{% for k, n in (('all', _('Whole movie')), ('a', _('Start')), ('b', _('End'))) %}<button type="button" data-part="{{ k }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ n }}</button>{% endfor %}</div>{% endif %}
     <div class="nudge">{% for x in (-0.5, -0.1, 0.1, 0.5) %}<button class="btn" type="button" data-n="{{ x }}">{{ x|secs(1) }}</button>{% endfor %}</div>
-    <div class="ends"><span>Wcześniej</span><span>Później</span></div>
-    <p class="row"><b id="sum" class="num" role="status">Bez korekty</b><button class="btn sm" type="button" id="zero" hidden>Wyzeruj</button></p></div>
+    <div class="ends"><span>{{ _('Earlier') }}</span><span>{{ _('Later') }}</span></div>
+    <p class="row"><b id="sum" class="num" role="status">{{ _('No correction') }}</b><button class="btn sm" type="button" id="zero" hidden>{{ _('Reset') }}</button></p></div>
   <div style="display:grid;gap:18px">
-    <div class="card first"><h2>Klipy po 10 s</h2>{{ cliplist(clip) }}<small>Sprawdź kilka. Jeśli rozjeżdża się tylko koniec, wybierz „Koniec” i popraw go osobno.</small></div>
-    <div class="card"><h2>Twoja decyzja</h2><div class="ask">
-      <button class="btn pri" type="button" id="okb">{{ ic('ok') }}<span id="okt">Napisy pasują</span><small id="oks">Nic nie zmieniam. Plik znika z listy „Do oceny”, a „Sprawdź” nie nadpisze Twojej oceny.</small></button>
-      <button class="btn" type="button" id="wrongb" aria-expanded="false" aria-controls="wrong">{{ ic('x') }}<span>To nie są napisy do tego filmu</span><small>Mówią co innego, niż jest w napisach. Pokaż, co można zrobić.</small></button>
+    <div class="card first"><h2>{{ _('10-second clips') }}</h2>{{ cliplist(clip) }}<small>{{ _('Check a few. If only the end is off, choose “End” and correct it separately.') }}</small></div>
+    <div class="card"><h2>{{ _('Your decision') }}</h2><div class="ask">
+      <button class="btn pri" type="button" id="okb">{{ ic('ok') }}<span id="okt">{{ _('The subtitles match') }}</span><small id="oks">{{ _('I change nothing. The file leaves “Needs review”, and “Check” won\'t override your verdict.') }}</small></button>
+      <button class="btn" type="button" id="wrongb" aria-expanded="false" aria-controls="wrong">{{ ic('x') }}<span>{{ _('These subtitles are not for this movie') }}</span><small>{{ _('People say something else than the subtitles do. Show me what can be done.') }}</small></button>
       <div class="ask in" id="wrong" hidden>
-        <button class="btn" type="button" data-post="/api/files/bazarr" data-body='{{ body }}' data-then="{{ after }}" data-confirm="Szukać innych napisów w Bazarrze? Obecne napisy, jeśli pobrał je Bazarr, trafią na jego czarną listę i Bazarr już ich nie wybierze." {{ 'disabled' if not bazarr_on or dry_run }}>{{ ic('ser') }}<span>Znajdź inne napisy</span><small>Bazarr poszuka innych, a Napisync je sprawdzi.{% if not bazarr_on %} Najpierw połącz Bazarra w Ustawieniach.{% elif dry_run %} Najpierw wyłącz dry run.{% endif %}</small></button>
-        {% if bazarr_on %}<a class="btn" href="/offers/{{ f.app }}/{{ f.file_id }}/{{ lang }}">{{ ic('task') }}<span>Wybierz z listy</span><small>Pokazuje, co ma Bazarr, albo tłumaczy z angielskiego.</small></a>{% endif %}
-        <button class="btn" type="button" data-post="/api/files/ignore" data-body='{{ body }}' data-then="{{ after }}">{{ ic('na') }}<span>Zostaw jak jest</span><small>Znika z listy „Do oceny”. Napisync nie będzie więcej sprawdzać tego pliku.</small></button></div>
-      <a class="btn" href="{{ after }}">{{ ic('run') }}<span>Zdecyduję później</span><small>Nic się nie zmienia. {{ 'Przechodzisz do następnego pliku.' if next else 'Wracasz do listy.' }}</small></a>
+        <button class="btn" type="button" data-post="/api/files/bazarr" data-body='{{ body }}' data-then="{{ after }}" data-confirm="{{ _('Look for other subtitles in Bazarr? If Bazarr downloaded the current ones, they go on its blacklist and Bazarr won\'t pick them again.') }}" {{ 'disabled' if not bazarr_on or dry_run }}>{{ ic('ser') }}<span>{{ _('Find other subtitles') }}</span><small>{{ _('Bazarr looks for others and Napisync checks them.') }}{% if not bazarr_on %} {{ _('First connect Bazarr in Settings.') }}{% elif dry_run %} {{ _('Switch dry run off first.') }}{% endif %}</small></button>
+        {% if bazarr_on %}<a class="btn" href="/offers/{{ f.app }}/{{ f.file_id }}/{{ lang }}">{{ ic('task') }}<span>{{ _('Choose from a list') }}</span><small>{{ _('Shows what Bazarr has, or translates from English.') }}</small></a>{% endif %}
+        <button class="btn" type="button" data-post="/api/files/ignore" data-body='{{ body }}' data-then="{{ after }}">{{ ic('na') }}<span>{{ _('Leave it as it is') }}</span><small>{{ _('It leaves “Needs review”. Napisync won\'t check this file any more.') }}</small></button></div>
+      <a class="btn" href="{{ after }}">{{ ic('run') }}<span>{{ _('I\'ll decide later') }}</span><small>{{ _('Nothing changes. {x}', x=(_('You go on to the next file.') if next else _('You go back to the list.'))) }}</small></a>
     </div></div>
   </div>
 </div>{% endif %}

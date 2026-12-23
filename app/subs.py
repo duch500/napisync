@@ -7,6 +7,8 @@ import os
 import re
 from dataclasses import dataclass, field
 
+from .words import say
+
 MUSIC = re.compile(r"[♪♫#¶]")
 # an opening sign ends the search for the closing one, or a line full of them would take minutes
 TAG = re.compile(r"<[^<>]+>|\{[^{}]*\}")
@@ -168,10 +170,10 @@ def decode(data, lang=None):
         if data.startswith(bom):
             text = _strict(data, enc)
             if text is None:
-                raise UnsureEncoding("uszkodzony plik (niepoprawne znaki mimo oznaczenia kodowania)")
+                raise UnsureEncoding(say("damaged file (invalid characters despite its encoding mark)"))
             return text
     if b"\0" in data[:4000]:
-        raise UnsureEncoding("plik wygląda na UTF-16 bez oznaczenia kodowania albo nie jest tekstem")
+        raise UnsureEncoding(say("the file looks like UTF-16 without an encoding mark, or isn't text"))
     text = _strict(data, "utf-8")
     if text is not None:
         return text
@@ -182,7 +184,7 @@ def decode(data, lang=None):
     elif lang in ("eng", "spa", "por", "fre", "ger", "ita", "dut", "swe", "nor", "dan", "fin"):
         letters, pages = _WEST, ("cp1252",)
     else:
-        raise UnsureEncoding(f"nieobsługiwane stare kodowanie dla języka {lang}")
+        raise UnsureEncoding(say("unsupported old encoding for language {lang}", lang=lang))
     ranked = []
     for enc in pages:
         text = _strict(data, enc)
@@ -196,7 +198,7 @@ def decode(data, lang=None):
         # a stray sign is fine in a file full of the right letters, as long as the other page is clearly worse
         if (bad == 0 or bad * 50 <= good) and (rival is None or rival[0] >= bad + max(1, 2 * bad)):
             return text
-    raise UnsureEncoding("nie da się pewnie rozpoznać kodowania (Windows-1250, ISO-8859-2 czy inne)")
+    raise UnsureEncoding(say("the encoding can't be recognised for certain (Windows-1250, ISO-8859-2 or another)"))
 
 
 def fmt_of(path):
@@ -210,7 +212,7 @@ def fmt_of(path):
 
 def check_size(size):
     if size > MAX_BYTES:
-        raise Unsure(f"plik ma {size / 1024 / 1024:.0f} MB, to za dużo jak na napisy (najwyżej {MAX_BYTES // 1024 // 1024} MB)")
+        raise Unsure(say("the file is {size} MB, too much for subtitles (at most {x} MB)", size=f"{size / 1024 / 1024:.0f}", x=MAX_BYTES // 1024 // 1024))
 
 
 def read(path):
@@ -227,7 +229,7 @@ def load(path, lang=None):
 def parse(text, fmt="srt"):
     sub = _parse(text, fmt)
     if sub.unread and not sub.cues:
-        raise Unsure("nie da się odczytać żadnego czasu w pliku")
+        raise Unsure(say("no time in the file can be read"))
     return sub
 
 

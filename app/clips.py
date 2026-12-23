@@ -10,6 +10,7 @@ import shutil
 import time
 
 from . import db, kept, media, settings, subs
+from .words import say
 
 LENGTH = 10      # seconds
 COUNT = 5
@@ -78,7 +79,7 @@ def cut(video, audio_n, t, dest):
                    "-preset", "veryfast", "-crf", "27", "-c:a", "aac", "-ac", "2", "-b:a", "96k", "-movflags", "+faststart",
                    "-f", "mp4", "-y", tmp], timeout=600)
     if r.returncode != 0 or not os.path.isfile(tmp) or not os.path.getsize(tmp):
-        raise RuntimeError("Nie udało się wyciąć klipu: " + r.stderr.decode(errors="replace")[-200:])
+        raise RuntimeError(say("Couldn't cut out the clip: ") + r.stderr.decode(errors="replace")[-200:])
     os.replace(tmp, dest)
 
 

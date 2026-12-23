@@ -74,7 +74,7 @@ with TestClient(app, base_url="http://localhost") as c:
     post(f"/api/changes/{a}/restore")
     check(read(paths[1]) == first[1], "and it can be undone once more")
     post(f"/api/changes/{a}/restore")
-    check(read(paths[1]) == first[1] and "już cofnięta" in db.q1("SELECT message FROM activity ORDER BY id DESC")["message"],
+    check(read(paths[1]) == first[1] and "już cofnięta" in T.shown(db.q1("SELECT message FROM activity ORDER BY id DESC")["message"]),
           "a second click changes nothing and says why")
     settings.set("dry_run", False)
 
@@ -112,7 +112,7 @@ with TestClient(app, base_url="http://localhost") as c:
     with open(copy, "ab") as f:
         f.write(b"!")
     post(f"/api/changes/{z}/restore")
-    check(read(p) == b"three\n" and "uszkodzona" in db.q1("SELECT message FROM activity ORDER BY id DESC")["message"],
+    check(read(p) == b"three\n" and "uszkodzona" in T.shown(db.q1("SELECT message FROM activity ORDER BY id DESC")["message"]),
           "a damaged copy is never put back")
 
     # -------------------------------------------------------------- Fix all: one batch

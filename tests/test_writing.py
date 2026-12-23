@@ -201,7 +201,7 @@ for k, (what, error, when) in enumerate((
     undo = fails("_write_through", error, when)
     f = fix(n)
     undo()
-    check(read(p) == first and f["status"] == "out_of_sync" and "zostały na miejscu" in f["detail"] and
+    check(read(p) == first and f["status"] == "out_of_sync" and "zostały na miejscu" in T.shown(f["detail"]) and
           len(db.q("SELECT 1 FROM changes")) == count and os.listdir(f"{MEDIA}/{n}").count("F.en.srt") == 1,
           f"{what}: the old subtitle stays -> {f['detail']}")
 
@@ -252,6 +252,6 @@ p = film(22, cues=None)
 target = T.write(f"{T.CFG}/real.en.srt", LATE)
 os.symlink(target, p)
 f = fix(22)
-check(os.path.islink(p) and "dowiązaniem" in f["detail"], f"a symbolic link isn't replaced -> {f['detail']}")
+check(os.path.islink(p) and "dowiązaniem" in T.shown(f["detail"]), f"a symbolic link isn't replaced -> {f['detail']}")
 
 T.done()

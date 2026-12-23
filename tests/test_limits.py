@@ -7,7 +7,7 @@ from tests.helpers import check, fixtures
 
 import numpy as np
 
-from app import polish, subs, sync
+from app import i18n, subs, sync
 
 SAID = T.talk(1500)
 CFG = sync.Config()
@@ -84,7 +84,7 @@ near = {2617: 0.37, 2336: 0.26, 2471: 0.21, 2548: 0.23}
 bee = jumps([0.10, -0.17, 0.33, 0.48, 0.20], lambda t: near[min(near, key=lambda s: abs(s - t))], at=[782, 2020, 3191, 4441, 5568])
 check(bee["kind"] == "review" and "-0.17" in bee["detail"] and "+0.48" in bee["detail"] and "one spot" not in bee["detail"],
       f"B41: a step of 0.4s is no other cut -> {bee['kind']}: {bee['detail']}")
-check(polish.tr(bee["detail"]).startswith("Różnice wahają się od −0,17 s do +0,48 s"), f"...said in Polish -> {polish.tr(bee['detail'])}")
+check(i18n.tr(bee["detail"]).startswith("Różnice wahają się od −0,17 s do +0,48 s"), f"...said in Polish -> {i18n.tr(bee['detail'])}")
 v = jumps([0.0, 0.0, 45.0, 45.4, 45.0])
 check(v["kind"] == "cut" and len(v["segments"]) == 2, f"B41: a real jump isn't lost because one spot after it is 0.4s off -> {v['kind']}: {v['detail']}")
 v = jumps([0.0, 0.55, 0.0, -0.5, 0.0])

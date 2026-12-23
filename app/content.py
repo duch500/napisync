@@ -1,6 +1,8 @@
 """Things in a subtitle's text worth a look. Only pointed out: nothing is ever changed because of them."""
 import re
 
+from .words import say
+
 BROKEN = re.compile("\ufffd|Ã.|Å[‚›º¼„]|Ä[…™‡]|â€")
 GAP = 600         # seconds without a line in the middle of a film
 _ENGLISH = {"the", "and", "you", "are", "what", "this", "that", "have", "with", "your", "is", "it", "was", "not", "we", "they", "of"}
@@ -21,11 +23,11 @@ def notes(cues, lang):
     out = []
     n = sum(1 for c in cues if BROKEN.search(c.plain))
     if n:
-        out.append(f"Linie z uszkodzonymi znakami: {n}.")
+        out.append(say("Lines with broken characters: {x}.", x=n))
     if lang == "pol":
         n = sum(1 for c in cues if _english(c.plain))
         if n >= 3:
-            out.append(f"Linie, które wyglądają na nieprzetłumaczone: {n}.")
+            out.append(say("Lines that look untranslated: {x}.", x=n))
     gaps = [(a.end, b.start) for a, b in zip(cues, cues[1:]) if b.start - a.end > GAP]
-    out += [f"Długa przerwa bez napisów: {_clock(a)}-{_clock(b)}." for a, b in gaps[:3]]
+    out += [say("A long stretch without subtitles: {_clock}-{_clock2}.", _clock=_clock(a), _clock2=_clock(b)) for a, b in gaps[:3]]
     return out

@@ -128,7 +128,7 @@ was, b.delay, b.offers = raw(path), 1.0, [offer("good")]
 engine.WAIT = .7
 ask(i)
 left = changes(i, "pending")
-check(len(left) == 1 and "jeszcze pracuje" in pol(i)["detail"], f"already running: the copies stay and the page says why -> {say(i)}")
+check(len(left) == 1 and "jeszcze pracuje" in T.shown(pol(i)["detail"]), f"already running: the copies stay and the page says why -> {say(i)}")
 writer.recover()
 check(len(changes(i, "pending")) == 1, "tidying up after a crash leaves it alone while Bazarr may still write")
 calls = len(b.changes())
@@ -179,7 +179,7 @@ was, b.offers = raw(path), [offer("good")]
 b.down = True
 t = time.time()
 ask(i)
-check(raw(path) == was and not changes(i, "pending") and time.time() - t < 10 and "nie odpowiada" in __import__("app.polish").polish.tr(pol(i)["detail"]),
+check(raw(path) == was and not changes(i, "pending") and time.time() - t < 10 and "nie odpowiada" in T.shown(pol(i)["detail"]),
       f"Bazarr is off: said so at once -> {say(i)}")
 
 # ------------------------------------------------------------------ the sound tells nothing: compare with the other language
@@ -187,7 +187,7 @@ i, path, b = film(en=EN, quiet=True)
 results.put("radarr", i, "eng", status="in_sync", detail=results.JUDGED, sig=T.engine_mod.local_sig(path.replace(".pl.srt", ".mkv")))
 b.offers = [offer("good")]
 ask(i)
-check(pol(i)["status"] == "replaced" and "Dźwięk nie wystarczył" in pol(i)["detail"], f"a candidate is compared with English -> {say(i)}")
+check(pol(i)["status"] == "replaced" and "Dźwięk nie wystarczył" in T.shown(pol(i)["detail"]), f"a candidate is compared with English -> {say(i)}")
 eng = results.rows("radarr", i)["eng"]
 check(eng["sig"] == pol(i)["sig"] and results.judged(eng), "the English result stays valid")
 i, path, b = film(en=EN, quiet=True)
@@ -264,7 +264,7 @@ post("translate", i)
 form = next(x for m, p, x in b.calls if (m, p) == ("PATCH", "subtitles"))
 check(form["action"] == "translate" and form["path"] == eng_path and form["language"] == "pl" and form["type"] == "movie" and form["id"] == i,
       f"Bazarr is asked as it wants to be -> {form}")
-check(pol(i)["status"] == "replaced" and "Tłumaczenie automatyczne" in pol(i)["detail"], f"translated, and it says so -> {say(i)}")
+check(pol(i)["status"] == "replaced" and "Tłumaczenie automatyczne" in T.shown(pol(i)["detail"]), f"translated, and it says so -> {say(i)}")
 check(raw(eng_path) == eng_was, "your English file stays as it was")
 check(changes(i)[-1]["kind"] == "translate" and "Tłumaczenie z Bazarra" in c.get("/history").text, "it's in the history")
 undo(i)

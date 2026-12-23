@@ -4,6 +4,7 @@ import re
 import sqlite3
 
 from . import db, settings
+from .words import say
 
 HIDDEN = "[ukryte]"
 _PARAM = re.compile(r"(?i)\b(api_?key|x-[a-z-]*(?:key|token)|token|password)(\"?'?\s*[=:]\s*\"?'?)[^&\s\"',;}]+")
@@ -28,8 +29,7 @@ def clean_database():
         return
     settings.set("_keys_cleaned", True)
     if n:
-        db.log("info", "Usunięto klucze API z dawnych wpisów", f"Wpisy: {n}. Klucz był w komunikacie z Bazarra. Utwórz nowy klucz, "
-               "wpisz go w Bazarrze i usuń stary.")
+        db.log("info", say("API keys removed from old entries"), say("Entries: {x}. The key was in a message from Bazarr. Create a new key, enter it in Bazarr and delete the old one.", x=n))
 
 
 def _clean():

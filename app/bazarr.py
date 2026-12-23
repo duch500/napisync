@@ -20,6 +20,7 @@ import time
 import httpx
 
 from . import redact, settings
+from .words import say
 
 log = logging.getLogger("subarr.bazarr")
 
@@ -45,11 +46,11 @@ class Late(BazarrError):
 def explain(message):
     """What Bazarr said, for people: without addresses, which may have an API key in them (Gemini's do)."""
     text = str(message or "")
-    who = "serwer Google" if re.search(r"(?i)googleapis|gemini", text) else "serwis, z którego korzysta Bazarr,"
+    who = "serwer Google" if re.search(r"(?i)googleapis|gemini", text) else say("the service Bazarr uses,")
     if re.search(r"\b503\b", text):
-        return f"{who[0].upper()}{who[1:]} jest przeciążony (503). Spróbuj później."
+        return say("{upper}{who} is overloaded (503). Try again later.", upper=who[0].upper(), who=who[1:])
     if re.search(r"\b429\b", text):
-        return "Limit zapytań wyczerpany (429). Spróbuj później."
+        return say("The request limit is used up (429). Try again later.")
     text = re.sub(r"(?i)\s*(?:\b(?:for )?url:?\s*)?\bhttps?:/\S*", "", text)
     return redact.redact(text).strip()[:200]
 
@@ -153,7 +154,7 @@ class Bazarr:
                         tell(at.get("progress_value") or 0, at["progress_max"])
                 elif mine and len(mine) == len(order["ids"]):
                     failed = [j for j in mine.values() if j["status"] != "completed"]
-                    return True, (_said(failed[0]) or "zadanie w Bazarrze się nie udało") if failed else self._last_words(mine)
+                    return True, (_said(failed[0]) or say("the job in Bazarr failed")) if failed else self._last_words(mine)
                 else:
                     quiet += 1
                     if quiet >= QUIET:
@@ -166,7 +167,7 @@ class Bazarr:
     def _last_words(jobs):
         """A job without a file can still be "completed": then this is all there is to go by."""
         said = next(filter(None, map(_said, jobs.values())), "")
-        return f"Bazarr nie zapisał napisów. Jego ostatni komunikat: {said}" if said else ""
+        return say("Bazarr didn't save any subtitles. Its last message: {said}", said=said) if said else ""
 
     def outcome(self, order):
         """Why a finished order brought nothing, if Bazarr still knows."""

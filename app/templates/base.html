@@ -1,5 +1,5 @@
 {% from "_macros.html" import ic, st, prog %}<!doctype html>
-<html lang="pl"{% if theme %} data-theme="{{ theme }}"{% endif %}>
+<html lang="{{ ui() }}"{% if theme %} data-theme="{{ theme }}"{% endif %}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -13,37 +13,37 @@
 <header class="top">
   <button type="button" class="ham" id="menu-btn" aria-label="Menu" aria-controls="side" aria-expanded="false">{{ ic('men') }}</button>
   <a class="brand" href="/">{{ ic('logo') }}<b>Napisync</b></a>
-  <a class="now" href="/tasks" id="now" title="Co jest robione i co czeka">{{ now }}</a>
-  <a class="live st {{ 'bad' if dry_run else 'ok' }}" id="mode" href="/settings#pol" title="{{ 'Nic nie jest zapisywane' if dry_run else 'Napisync może zapisywać poprawki' }}">{{ ic('bad' if dry_run else 'ok') }}{{ 'Dry run' if dry_run else 'Live' }}</a>
+  <a class="now" href="/tasks" id="now" title="{{ _('What is being done and what is waiting') }}">{{ now }}</a>
+  <a class="live st {{ 'bad' if dry_run else 'ok' }}" id="mode" href="/settings#pol" title="{{ _('Nothing is written') if dry_run else _('Napisync may save fixes') }}">{{ ic('bad' if dry_run else 'ok') }}{{ 'Dry run' if dry_run else 'Live' }}</a>
 </header>
 <div class="scrim" id="scrim"></div>
 <div class="wrap">
   <nav id="side" aria-label="Menu">
     <div class="menu" data-live="menu">
-      {{ nav('/series', 'Seriale', 'ser', counts.series, path.startswith('/series') or path.startswith('/item/sonarr')) }}
-      {{ nav('/movies', 'Filmy', 'mov', counts.movies, path.startswith('/movies') or path.startswith('/item/radarr')) }}
+      {{ nav('/series', _('Series'), 'ser', counts.series, path.startswith('/series') or path.startswith('/item/sonarr')) }}
+      {{ nav('/movies', _('Movies'), 'mov', counts.movies, path.startswith('/movies') or path.startswith('/item/radarr')) }}
       {% set on_tab = tab if path.startswith('/queue') else 'review' if path.startswith('/rate') else '' %}
-      {{ nav('/queue?tab=out_of_sync', 'Rozjechane', 'bad', counts.tab_out_of_sync, on_tab == 'out_of_sync') }}
-      {{ nav('/queue?tab=missing', 'Brak napisów', '', counts.tab_missing, on_tab == 'missing') }}
-      {{ nav('/queue?tab=review', 'Do oceny', '', counts.tab_review, on_tab == 'review') }}
-      {{ nav('/queue?tab=generating', 'W trakcie podmiany', '', counts.tab_generating, on_tab == 'generating') }}
-      {{ nav('/queue?tab=fixed', 'Naprawione', '', counts.tab_fixed, on_tab == 'fixed') }}
-      {{ nav('/tasks', 'Zadania', 'task', working, path.startswith('/tasks')) }}
-      {{ nav('/history', 'Historia', 'his', planned, path.startswith('/history') or path.startswith('/change'), 'Do zastosowania: ' ~ planned if planned) }}
-      {{ nav('/activity', 'Aktywność', 'act', 0, path.startswith('/activity')) }}
-      {{ nav('/settings', 'Ustawienia', 'set', 0, path.startswith('/settings')) }}
-      {{ nav('/logs', 'Logi', 'log', 0, path.startswith('/logs')) }}
+      {{ nav('/queue?tab=out_of_sync', _('Out of sync'), 'bad', counts.tab_out_of_sync, on_tab == 'out_of_sync') }}
+      {{ nav('/queue?tab=missing', _('No subtitles'), '', counts.tab_missing, on_tab == 'missing') }}
+      {{ nav('/queue?tab=review', _('Needs review'), '', counts.tab_review, on_tab == 'review') }}
+      {{ nav('/queue?tab=generating', _('Being replaced'), '', counts.tab_generating, on_tab == 'generating') }}
+      {{ nav('/queue?tab=fixed', _('Fixed'), '', counts.tab_fixed, on_tab == 'fixed') }}
+      {{ nav('/tasks', _('Tasks'), 'task', working, path.startswith('/tasks')) }}
+      {{ nav('/history', _('History'), 'his', planned, path.startswith('/history') or path.startswith('/change'), _('To apply: ') ~ planned if planned) }}
+      {{ nav('/activity', _('Activity'), 'act', 0, path.startswith('/activity')) }}
+      {{ nav('/settings', _('Settings'), 'set', 0, path.startswith('/settings')) }}
+      {{ nav('/logs', _('Logs'), 'log', 0, path.startswith('/logs')) }}
     </div>
     <div class="stat" data-live="stat">
-      {% macro conn(name, on) %}<div><span>{{ name }}</span>{% if on %}<span class="g">● Połączono</span>{% else %}<a href="/settings#con">Skonfiguruj</a>{% endif %}</div>{% endmacro %}
+      {% macro conn(name, on) %}<div><span>{{ name }}</span>{% if on %}<span class="g">{{ _('● Connected') }}</span>{% else %}<a href="/settings#con">{{ _('Set up') }}</a>{% endif %}</div>{% endmacro %}
       {{ conn('Sonarr', apps.sonarr) }}{{ conn('Radarr', apps.radarr) }}{% if features.DUBBARR %}{{ conn('Dubbarr', dubbarr_on) }}{% endif %}{{ conn('Bazarr', bazarr_on) }}{{ conn('Jellyfin', jellyfin_on) }}
-      <div><span>Języki</span><span title="{{ target }}">{{ plural(langs|length, 'język', 'języki', 'języków') if langs|length > 3 else target }}</span></div>
-      <div><span>Następny skan</span><span>{{ next_scan|ago if next_scan else 'wkrótce' }}</span></div>
-      <div><span>Praca w tle</span><span>{{ 'Wstrzymana' if paused else 'Działa' }}</span></div>
+      <div><span>{{ _('Languages') }}</span><span title="{{ target }}">{{ plural(langs|length, 'language') if langs|length > 3 else target }}</span></div>
+      <div><span>{{ _('Next scan') }}</span><span>{{ next_scan|ago if next_scan else _('soon') }}</span></div>
+      <div><span>{{ _('Background work') }}</span><span>{{ _('Paused') if paused else _('Running') }}</span></div>
       {% set leave = auth_method == 'forms' and user not in ('local', 'external', 'api') %}
-      <div class="acts"><button class="btn" type="button" data-post="/api/pause" data-body='{"paused": {{ 'false' if paused else 'true' }}}' title="{{ PAUSE }}">{{ 'Wznów' if paused else 'Wstrzymaj' }} pracę w tle</button>
-      {% if leave %}<form method="post" action="/logout" style="display:grid"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">Wyloguj</button></form>{% endif %}</div>
-      <span><a href="/settings#about">Napisync {{ version }}</a>, autor: <a href="https://github.com/duch500" rel="noopener">duch500</a></span>
+      <div class="acts"><button class="btn" type="button" data-post="/api/pause" data-body='{"paused": {{ 'false' if paused else 'true' }}}' title="{{ PAUSE|t }}">{{ _('{x} background work', x=(_('Resume') if paused else _('Pause'))) }}</button>
+      {% if leave %}<form method="post" action="/logout" style="display:grid"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">{{ _('Log out') }}</button></form>{% endif %}</div>
+      <span><a href="/settings#about">Napisync {{ version }}</a>{{ _(', author:') }} <a href="https://github.com/duch500" rel="noopener">duch500</a></span>
     </div>
   </nav>
   <main id="main" class="enter {% block wide %}{% endblock %}">
@@ -51,15 +51,16 @@
     {% block content %}{% endblock %}
   </main>
 </div>
-<div class="tabs" role="navigation" aria-label="Skróty" data-live="tabs">
+<div class="tabs" role="navigation" aria-label="{{ _('Shortcuts') }}" data-live="tabs">
   {% macro tabl(href, name, icon, n, on) %}<a href="{{ href }}"{% if on %} aria-current="page"{% endif %}>{{ ic(icon) }}<span>{{ name }}</span>{% if n %}<em>{{ n }}</em>{% endif %}</a>{% endmacro %}
-  {{ tabl('/series', 'Seriale', 'ser', 0, path.startswith('/series') or path.startswith('/item/sonarr')) }}
-  {{ tabl('/movies', 'Filmy', 'mov', 0, path.startswith('/movies') or path.startswith('/item/radarr')) }}
-  {{ tabl('/queue?tab=review', 'Do oceny', 'rev', counts.tab_review, on_tab == 'review') }}
-  {{ tabl('/tasks', 'Zadania', 'task', working, path.startswith('/tasks')) }}
+  {{ tabl('/series', _('Series'), 'ser', 0, path.startswith('/series') or path.startswith('/item/sonarr')) }}
+  {{ tabl('/movies', _('Movies'), 'mov', 0, path.startswith('/movies') or path.startswith('/item/radarr')) }}
+  {{ tabl('/queue?tab=review', _('Needs review'), 'rev', counts.tab_review, on_tab == 'review') }}
+  {{ tabl('/tasks', _('Tasks'), 'task', working, path.startswith('/tasks')) }}
   <button type="button" data-menu>{{ ic('men') }}<span>Menu</span></button>
 </div>
 <div class="toast" role="status" id="toast"></div>
+{% if js_texts() %}<script type="application/json" id="texts">{{ js_texts()|tojson }}</script>{% endif %}
 <script src="/static/app.js?v={{ version }}"></script>
 {% block script %}{% endblock %}
 </body>

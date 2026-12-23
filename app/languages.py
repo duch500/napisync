@@ -126,13 +126,17 @@ def polish(code):
 
 
 _working_on = ContextVar("language", default=None)
-HOME = "pol"    # films with only this audio need no subtitles
 
 
 def wanted():
     """The languages whose subtitles are checked, the most important first."""
     codes = [settings.get("subtitle_language"), settings.get("second_language"), *(settings.get("more_languages") or [])]
     return list(dict.fromkeys(c for c in codes if c in LANGS)) or ["eng"]
+
+
+def home():
+    """Videos with audio only in this language need no subtitles. '': there is no such language."""
+    return settings.get("home_language") or ""
 
 
 def primary():

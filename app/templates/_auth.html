@@ -1,5 +1,5 @@
 {% from "_macros.html" import ic %}<!doctype html>
-<html lang="pl"{% if theme %} data-theme="{{ theme }}"{% endif %}>
+<html lang="{{ ui() }}"{% if theme %} data-theme="{{ theme }}"{% endif %}>
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}{% endblock %} · Napisync</title><link rel="icon" href="/static/logo.svg"><link rel="stylesheet" href="/static/style.css?v={{ version }}"></head>
-<body class="auth {{ 'still' if still }}">{% block box %}{% endblock %}</body></html>
+<body class="auth {{ 'still' if still }}">{% block box %}{% endblock %}{% block langs %}{% endblock %}</body></html>

@@ -81,7 +81,7 @@ before = T.sums()
 engine.enqueue("fix_now", "radarr", 4)
 T.drain()
 engine.clean_codes("radarr", 4)
-check(state(4)["status"] == "review" and "kodowania" in state(4)["detail"], f"unsure encoding goes to review -> {state(4)['detail']}")
+check(state(4)["status"] == "review" and "kodowania" in T.shown(state(4)["detail"]), f"unsure encoding goes to review -> {state(4)['detail']}")
 check(T.sums() == before and not os.path.exists(f"{MEDIA}/4/.subarr-backup"), "...and the file isn't touched")
 
 T.done()

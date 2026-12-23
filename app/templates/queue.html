@@ -1,18 +1,18 @@
 {% extends "base.html" %}{% from "_macros.html" import badge, watch, prog %}
-{% block title %}{{ TABS[tab][0] }}{% endblock %}
+{% block title %}{{ TABS[tab][0]|t }}{% endblock %}
 {% block content %}
-<h1>{{ TABS[tab][0] }}</h1>
-<div class="row">{% for k, v in TABS.items() %}<a href="?tab={{ k }}" class="btn{{ ' on' if k == tab }}"{% if k == tab %} aria-current="page"{% endif %}>{{ v[0] }} {{ counts['tab_' ~ k] }}</a>{% endfor %}</div>
+<h1>{{ TABS[tab][0]|t }}</h1>
+<div class="row">{% for k, v in TABS.items() %}<a href="?tab={{ k }}" class="btn{{ ' on' if k == tab }}"{% if k == tab %} aria-current="page"{% endif %}>{{ v[0]|t }} {{ counts['tab_' ~ k] }}</a>{% endfor %}</div>
 <div class="card">
 {% for r in rows %}
 {% set body = '{"app":"' ~ r.app ~ '","ids":[' ~ r.file_id ~ '],"lang":"' ~ r.lang ~ '"}' %}
 <article class="ep"><div><h2><a href="/item/{{ r.app }}/{{ r.item_id }}">{{ r.title }}{% if r.app == 'sonarr' and r.label %} {{ r.label }}{% endif %}</a></h2>
 <div class="ln"><span class="lang" title="{{ r.lang|langname }}">{{ r.lang|langshort }}</span>{{ badge(r.status) }}{{ prog(None, file=r.app ~ '-' ~ r.file_id, lang=r.lang, hide=True) }}<p>{{ (r.detail or '')|pl }} <small>{{ r.updated_at|ago }}</small></p></div></div>
 <div class="acts">
-{% if r.status == 'out_of_sync' %}<button class="btn pri" type="button" data-post="/api/files/fix" data-body='{{ body }}'>Napraw</button>{% endif %}
-{% if r.status in ('review', 'bad', 'out_of_sync') %}{{ watch('/rate/' ~ r.app ~ '/' ~ r.file_id ~ '/' ~ r.lang, r.app, r.file_id, 'Oceń', r.status == 'review') }}
-{% elif r.change %}{{ watch('/change/' ~ r.change.id, r.app, r.file_id, 'Przed i po', not r.change.seen, r.change.id) }}
-{% else %}<button class="btn" type="button" data-post="/api/files/check" data-body='{{ body }}'>Sprawdź</button>{% endif %}</div></article>
-{% else %}<p>{{ {'out_of_sync':'Pusto. Wszystkie sprawdzone napisy są zgodne albo czekają na ocenę.','missing':'Pusto. Każdy sprawdzony plik ma napisy.','review':'Pusto. Nie ma niczego do oceny.','generating':'Pusto. Trafiają tu pliki, dla których Bazarr szuka innych napisów.','fixed':'Pusto. Napisync niczego jeszcze nie naprawił.'}[tab] }}</p>{% endfor %}
+{% if r.status == 'out_of_sync' %}<button class="btn pri" type="button" data-post="/api/files/fix" data-body='{{ body }}'>{{ _('Fix') }}</button>{% endif %}
+{% if r.status in ('review', 'bad', 'out_of_sync') %}{{ watch('/rate/' ~ r.app ~ '/' ~ r.file_id ~ '/' ~ r.lang, r.app, r.file_id, _('Review'), r.status == 'review') }}
+{% elif r.change %}{{ watch('/change/' ~ r.change.id, r.app, r.file_id, _('Before and after'), not r.change.seen, r.change.id) }}
+{% else %}<button class="btn" type="button" data-post="/api/files/check" data-body='{{ body }}'>{{ _('Check') }}</button>{% endif %}</div></article>
+{% else %}<p>{{ {'out_of_sync':_('Nothing here. All checked subtitles are in sync or wait for review.'),'missing':_('Nothing here. Every checked file has subtitles.'),'review':_('Nothing here. There is nothing to review.'),'generating':_('Nothing here. Files for which Bazarr is looking for other subtitles show up here.'),'fixed':_('Nothing here. Napisync hasn\'t fixed anything yet.')}[tab] }}</p>{% endfor %}
 </div>
 {% endblock %}

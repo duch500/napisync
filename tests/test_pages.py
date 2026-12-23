@@ -12,7 +12,7 @@ from tests.helpers import MEDIA, check, db, engine, movie, settings
 
 from fastapi.testclient import TestClient
 
-from app import features, history, languages, main, polish, results
+from app import features, history, i18n, languages, main, results
 
 SAID = T.talk(600)
 SPEECH = T.Speech(SAID).install(600)
@@ -74,14 +74,14 @@ only 1 line(s) matched
 Whisper heard no speech""".splitlines()
 WORDS = re.compile(r"\b(the|and|with|was|were|is|are|this|that|not|no|of|for|from|in|at|on|by|you|your|to|subtitles?|check(ed|ing)?|spots?|late|early|"
                    r"line|lines|file|files|settings|search|save|cancel|restore|english|polish|japanese|never|ago|queued?|connected|monitored|error)\b", re.I)
-left = {s: polish.tr(s) for s in SENTENCES if any(m[0].lower() not in ("to", "no", "on", "by") for m in WORDS.finditer(polish.tr(s)))}
+left = {s: i18n.tr(s) for s in SENTENCES if any(m[0].lower() not in ("to", "no", "on", "by") for m in WORDS.finditer(i18n.tr(s)))}
 check(not left, f"every sentence of the engine has a Polish one -> {left}")
-check(polish.tr(SENTENCES[0]) == "Najwyżej 0,15 s różnicy w 5 miejscach.", f"...with Polish numbers -> {polish.tr(SENTENCES[0])}")
-check(polish.tr("Ted S01E02 1.5s") == "Ted S01E02 1,5 s" and polish.tr("Zupełnie coś innego...") == "Zupełnie coś innego...", "anything unknown stays as it is")
+check(i18n.tr(SENTENCES[0]) == "Najwyżej 0,15 s różnicy w 5 miejscach.", f"...with Polish numbers -> {i18n.tr(SENTENCES[0])}")
+check(i18n.tr("Ted S01E02 1.5s") == "Ted S01E02 1,5 s" and i18n.tr("Zupełnie coś innego...") == "Zupełnie coś innego...", "anything unknown stays as it is")
 started = time.thread_time()        # its own work, not the wait for a processor busy with the other tests
-polish.tr("(" * 3000 + "napisami: A" * 2000 + "Bazarr had nothing better (" * 500)
+i18n.tr("(" * 3000 + "napisami: A" * 2000 + "Bazarr had nothing better (" * 500)
 check(time.thread_time() - started < 3, f"a strange text doesn't hold a page up -> {time.thread_time() - started:.2f} s")
-check([polish.plural(n, "plik", "pliki", "plików") for n in (1, 2, 5, 12, 22)] == ["1 plik", "2 pliki", "5 plików", "12 plików", "22 pliki"], "plurals")
+check([i18n.plural(n, "file") for n in (1, 2, 5, 12, 22)] == ["1 plik", "2 pliki", "5 plików", "12 plików", "22 pliki"], "plurals")
 
 
 def film(n, files, title=None):
@@ -104,7 +104,7 @@ def visible(html):
 
 # names of other programs' buttons and of things that have no other name
 OTHERS = ("Settings → Connect → Webhook", "On Import", "On Upgrade", "Settings → General → Security", "Show Advanced", "Headers",
-          "docker logs", "Dry run", "Live", "Harry Potter and the", NASTY)
+          "docker logs", "Dry run", "Live", "English", "Harry Potter and the", NASTY)
 
 film(1, {"pl": SAID, "en": SAID}, "Aaa")
 film(2, {"pl": T.shifted(SAID, 1.2), "en": SAID}, "Bbb")

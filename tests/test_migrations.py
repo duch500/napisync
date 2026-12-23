@@ -66,6 +66,7 @@ p = fresh("old")
 old_database(p)
 was = dump(p)
 rows = {r["file_id"]: r for r in db.q("SELECT * FROM results")}
+settings.keep_polish()        # what the start of the program does next
 check(len(copies()) == 1 and copies()[0].startswith("przed-migracja-v0-"), f"a copy was made first -> {copies()}")
 check(dump(os.path.join(db.CONFIG_DIR, "backups", copies()[0])) == was, "the copy holds exactly the old database")
 check({n: (r["lang"], r["status"]) for n, r in rows.items()} == {1: ("pol", "in_sync"), 2: ("pol", "ignored"), 4: ("eng", "out_of_sync")},
@@ -124,6 +125,7 @@ check(r["sig"] == "s" and r["detail"] == "zażółć" and db.q1("SELECT kind, se
 
 p = fresh("eng")
 old_database(p, "eng")
+settings.keep_polish()
 check(languages.wanted() == ["pol", "eng"], "English was the single choice: now it's Polish and English too")
 
 # ------------------------------------------------------------------ something goes wrong
@@ -142,7 +144,7 @@ try:
     db.q("SELECT 1")
     check(False, "a failed migration went unnoticed")
 except db.MigrationError as e:
-    check("Kopia sprzed migracji" in str(e), f"a failed migration stops the start -> {e}")
+    check("copy from before the migration" in str(e), f"a failed migration stops the start -> {e}")
 c = sqlite3.connect(p)
 check(not c.execute("SELECT 1 FROM sqlite_master WHERE name='results'").fetchone() and
       c.execute("SELECT COUNT(*) FROM files").fetchone()[0] == 4, "...and leaves nothing half done")
@@ -158,6 +160,6 @@ try:
     db.q("SELECT 1")
     check(False, "a newer database was opened")
 except db.MigrationError as e:
-    check("nowszą" in str(e), f"a database from a newer version isn't touched -> {e}")
+    check("newer version" in str(e), f"a database from a newer version isn't touched -> {e}")
 
 T.done()

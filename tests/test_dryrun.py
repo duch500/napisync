@@ -130,7 +130,7 @@ swap.cancel([f"{MEDIA}/f2/F.pl.srt"])
 check(T.sums() == before and not db.q("SELECT 1 FROM changes WHERE status='pending'"), "cancelling leaves nothing behind")
 
 # ------------------------------------------------------------------ Fix in dry run: only a list of what would be done
-check(history.planned() and history.planned()[0]["file_id"] == 3 and "Do zastosowania" in state(3)["detail"],
+check(history.planned() and history.planned()[0]["file_id"] == 3 and "Do zastosowania" in T.shown(state(3)["detail"]),
       f"Fix in dry run puts the confirmed correction on a list -> {state(3)['detail']}")
 view = db.jload(history.planned()[0]["preview"])
 check(view and all(abs((a[0] - b[0]) - 3) < 0.2 and a[2] == b[2] for a, b in view), "...with the lines before and after")

@@ -17,7 +17,7 @@ os.environ.update(SUBARR_CONFIG=CFG, SUBARR_NO_WORKER="1", SUBARR_SEARCH_ROOTS=C
 
 import numpy as np  # noqa: E402
 
-from app import asr, db, settings  # noqa: E402
+from app import asr, db, i18n, settings  # noqa: E402
 from app import engine as engine_mod  # noqa: E402
 from app.engine import engine  # noqa: E402
 from tests import fixtures  # noqa: E402
@@ -143,6 +143,11 @@ def state(n):
     return db.q1("SELECT * FROM files WHERE app='radarr' AND file_id=?", (n,))
 
 
+def shown(text):
+    """A sentence from the database as the (Polish) pages show it."""
+    return i18n.tr(text)
+
+
 def sums(folder=MEDIA):
     """{path: SHA-256} of every file under a folder."""
     out = {}
@@ -174,6 +179,10 @@ def login(client):
 
 
 settings.ensure_bootstrap()
+settings.set("ui_language", "pl")     # most tests read the Polish pages; test_i18n checks the English ones
+settings.set("subtitle_language", "pol")
+settings.set("second_language", "eng")
+settings.set("home_language", "pol")
 settings.set("check_hours", "")      # tests run at any time of day; test_window sets its own hours
 settings.set("quiet_hours", "")
 settings.set("second_language", "")   # test_languages checks two

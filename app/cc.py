@@ -12,6 +12,7 @@ import subprocess
 import zlib
 
 from . import media
+from .words import say
 
 MARK = b"\xb5\x00\x31GA94\x03"       # ITU-T T.35, United States, ATSC, caption data
 OTHER = b"\xb5\x00\x31XA94\x03"
@@ -60,10 +61,10 @@ def find(path, duration, every=False, step=lambda: None):
 def why_not(path):
     """Why the captions of this film can't be taken out, or None."""
     if not path.lower().endswith(".mkv"):
-        return "Napisync wycina CC tylko z plików MKV."
+        return say("Napisync cuts CC only out of MKV files.")
     out = media.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name", "-of", "csv=p=0", path], timeout=120)
     codec = (out.stdout or b"").decode("ascii", "replace").strip().strip(",")
-    return None if codec == "h264" else f"Napisync wycina CC tylko z obrazu H.264, a ten film ma {codec or 'nieznany kodek'}."
+    return None if codec == "h264" else say("Napisync cuts CC only out of H.264 video, and this one is {codec}.", codec=codec or 'nieznany kodek')
 
 
 def pictures(path, t, n=12):
@@ -79,15 +80,15 @@ def _head(f):
     """One Matroska element: (its header as it is, id, size or None when it isn't known)."""
     a = f.read(1)
     if not a or not a[0]:
-        raise NotSupported("plik MKV ma uszkodzoną budowę")
+        raise NotSupported(say("the MKV file has a damaged structure"))
     ident = a + f.read(8 - a[0].bit_length())
     b = f.read(1)
     if not b or not b[0]:
-        raise NotSupported("plik MKV ma uszkodzoną budowę")
+        raise NotSupported(say("the MKV file has a damaged structure"))
     n = 8 - b[0].bit_length()
     size = b + f.read(n)
     if len(size) != n + 1:
-        raise NotSupported("plik MKV jest ucięty")
+        raise NotSupported(say("the MKV file is cut short"))
     v = int.from_bytes(size, "big") & ((1 << 7 * (n + 1)) - 1)
     return ident + size, ident, None if v == (1 << 7 * (n + 1)) - 1 else v
 
@@ -96,7 +97,7 @@ def _some(f, n):
     while n > 0:
         data = f.read(min(CHUNK, n))
         if not data:
-            raise NotSupported("plik MKV jest ucięty")
+            raise NotSupported(say("the MKV file is cut short"))
         n -= len(data)
         yield data, 0
 
@@ -116,28 +117,28 @@ def without(f, size):
     """The film in pieces, exactly as long as it was: (bytes, markers renamed in them)."""
     raw, ident, n = _head(f)
     if ident != EBML or n is None:
-        raise NotSupported("to nie jest plik MKV")
+        raise NotSupported(say("this is not an MKV file"))
     yield raw, 0
     yield from _some(f, n)
     raw, ident, n = _head(f)
     if ident != SEGMENT:
-        raise NotSupported("plik MKV ma nietypową budowę")
+        raise NotSupported(say("the MKV file has an unusual structure"))
     yield raw, 0
     end = size if n is None else f.tell() + n
     if end > size:
-        raise NotSupported("plik MKV jest ucięty")
+        raise NotSupported(say("the MKV file is cut short"))
     while f.tell() < end:
         raw, ident, n = _head(f)
         if n is None or f.tell() + n > end:
-            raise NotSupported("plik MKV ma nietypową budowę")
+            raise NotSupported(say("the MKV file has an unusual structure"))
         yield raw, 0
         if ident != CLUSTER:
             yield from _some(f, n)
         elif n > MAX_CLUSTER:
-            raise NotSupported("plik MKV ma nietypowo duże bloki")
+            raise NotSupported(say("the MKV file has unusually large blocks"))
         else:
             data = f.read(n)
             if len(data) != n:
-                raise NotSupported("plik MKV jest ucięty")
+                raise NotSupported(say("the MKV file is cut short"))
             yield renamed(data)
     yield from _some(f, size - f.tell())

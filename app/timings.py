@@ -8,7 +8,7 @@ has, and the last results. Reads the whole film once, so it takes a few minutes.
 import json
 import sys
 
-from . import asr, db, languages, media, results, settings, subs
+from . import asr, db, i18n, languages, media, results, settings, subs
 from .engine import engine
 
 CHUNK = 300     # seconds of audio at a time
@@ -29,7 +29,7 @@ def one(f, item):
     path = settings.map_path(f["path"])
     info = media.probe(path)
     if not info:
-        raise RuntimeError("nie można odczytać pliku filmu")
+        raise RuntimeError(i18n.t("the video file can't be read"))
     original = engine.original_language(item)
     out = {"duration": info["duration"], "original": original, "audio": [a["lang"] for a in info["audio"]], "subtitles": {}}
     track = None
@@ -63,7 +63,7 @@ def one(f, item):
 def main(title):
     items = [i for i in db.q("SELECT * FROM items") if title.lower() == (i["title"] or "").lower()]
     if not items:
-        raise SystemExit(f"Nie ma tytułu „{title}” w Napisync. Wpisz go dokładnie tak, jak na liście.")
+        raise SystemExit(i18n.t("There is no title “{title}” in Napisync. Type it exactly as on the list.", title=title))
     out = []
     for item in items:
         for f in db.q("SELECT * FROM files WHERE app=? AND item_id=? ORDER BY season, episode", (item["app"], item["item_id"])):
@@ -75,5 +75,5 @@ def main(title):
 
 if __name__ == "__main__":
     if len(sys.argv) != 2:
-        raise SystemExit('Użycie: python -m app.timings "Tytuł"')
+        raise SystemExit(i18n.t("Usage: python -m app.timings \"Title\""))
     main(sys.argv[1])

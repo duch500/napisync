@@ -1,15 +1,16 @@
-{% extends "_auth.html" %}{% from "_macros.html" import ic %}{% block title %}Pierwsze uruchomienie{% endblock %}
+{% extends "_auth.html" %}{% from "_macros.html" import ic %}{% block title %}{{ _('First start') }}{% endblock %}
 {% block box %}<form class="card" method="post" action="/setup">
   <h1 class="brand">{{ ic('logo') }} Napisync</h1>
-  <p class="mut">Najpierw utwórz konto. Bez niego Napisync nie działa, żeby nikt obcy z sieci nie zmieniał plików.</p>
+  <p class="mut">{{ _('Create an account first. Napisync doesn\'t work without one, so that no stranger on the network can change your files.') }}</p>
   {% if error %}<div class="msg" role="alert">{{ error }}</div>{% endif %}
   <input type="hidden" name="csrf" value="{{ csrf }}">
-  <label class="field">Sposób logowania
-    <select name="auth_method"><option value="forms">Formularz</option><option value="basic">Okno przeglądarki (Basic)</option></select></label>
-  <label class="field">Wymagaj logowania
-    <select name="auth_required"><option value="enabled">Zawsze</option><option value="disabled_for_local">Poza siecią lokalną</option></select></label>
-  <label class="field">Użytkownik<input name="username" autocomplete="username" autocapitalize="none" required></label>
-  <label class="field">Hasło, co najmniej 8 znaków<input type="password" name="password" autocomplete="new-password" minlength="8" required></label>
-  <label class="field">Powtórz hasło<input type="password" name="password2" autocomplete="new-password" minlength="8" required></label>
-  <button class="btn pri">Zapisz i przejdź dalej</button>
+  <label class="field">{{ _('Login method') }}
+    <select name="auth_method"><option value="forms">{{ _('Form') }}</option><option value="basic">{{ _('Browser window (Basic)') }}</option></select></label>
+  <label class="field">{{ _('Require login') }}
+    <select name="auth_required"><option value="enabled">{{ _('Always') }}</option><option value="disabled_for_local">{{ _('Outside the local network') }}</option></select></label>
+  <label class="field">{{ _('Username') }}<input name="username" autocomplete="username" autocapitalize="none" required></label>
+  <label class="field">{{ _('Password, at least 8 characters') }}<input type="password" name="password" autocomplete="new-password" minlength="8" required></label>
+  <label class="field">{{ _('Repeat the password') }}<input type="password" name="password2" autocomplete="new-password" minlength="8" required></label>
+  <button class="btn pri">{{ _('Save and continue') }}</button>
 </form>{% endblock %}
+{% block langs %}<nav class="langs" aria-label="{{ _('Language') }}">{% for k, n in UI.items() %}<a href="?lang={{ k }}" lang="{{ k }}"{% if k == ui() %} aria-current="true"{% endif %}>{{ n }}</a>{% endfor %}</nav>{% endblock %}

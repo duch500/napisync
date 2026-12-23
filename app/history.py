@@ -6,6 +6,7 @@ import json
 import time
 
 from . import db, settings, subs
+from .words import say
 
 LINES = 3        # shown from the start, the middle and the end
 SECRET = settings.SECRET_KEYS | {"notify_urls"}     # Apprise puts tokens in its URLs
@@ -108,8 +109,8 @@ def _full(r):
     return r
 
 
-MADE = {"translate": "Tłumaczenie automatyczne z angielskich napisów", "retime": "Napisy z poprawionymi czasami", "manual": "Napisy przesunięte przez Ciebie",
-        "bazarr": "Napisy z Bazarra", "clean": "Napisy bez śmieciowych kodów", "remove_sidecar": "Bez tego pliku, jest odłożony"}
+MADE = {"translate": say("Machine translation of the English subtitles"), "retime": say("Subtitles with corrected timing"), "manual": say("Subtitles shifted by you"),
+        "bazarr": say("Subtitles from Bazarr"), "clean": say("Subtitles without junk codes"), "remove_sidecar": say("Without this file, it is put aside")}
 
 
 def _made(c, rows):
@@ -121,13 +122,13 @@ def _made(c, rows):
         base = _version(was, rows, c["id"]) if was else {"ts": None}
         return {"title": MADE[c["kind"]], "note": f"{base['title']}{': ' + base['note'] if base['note'] else ''}" if base["ts"] else "", "ts": c["ts"]}
     note = ", ".join(filter(None, (o.get("provider"), o.get("release")))) or (x.get("picked") if c["kind"] == "bazarr" else "")
-    return {"title": MADE.get(c["kind"], "Napisy zmienione przez Napisync"), "note": note or "", "ts": c["ts"]}
+    return {"title": MADE.get(c["kind"], say("Subtitles changed by Napisync")), "note": note or "", "ts": c["ts"]}
 
 
 def _version(checksum, rows, until):
     """The version with this checksum: made by the last of `rows` (all changes of a file) before the one numbered `until`."""
     if checksum is None:
-        return {"title": "Bez osobnego pliku napisów", "note": "", "ts": None}
+        return {"title": say("Without a separate subtitle file"), "note": "", "ts": None}
     for c in reversed(rows):
         if c["id"] < until and c["kind"] != "undo" and any(f[3] == checksum for f in c["files"]):
             return _made(c, rows)
@@ -135,8 +136,8 @@ def _version(checksum, rows, until):
     if first:
         paths = {f[0] for f in first["files"] if f[2] == checksum}
         if any(c["id"] < first["id"] and any(f[0] in paths for f in c["files"]) for c in rows):
-            return {"title": "Napisy zapisane poza Napisync", "note": "", "ts": None}
-    return {"title": "Napisy sprzed zmian w Napisync", "note": "", "ts": None}
+            return {"title": say("Subtitles saved outside Napisync"), "note": "", "ts": None}
+    return {"title": say("Subtitles from before Napisync's changes"), "note": "", "ts": None}
 
 
 def back(cid):
@@ -153,8 +154,8 @@ def back(cid):
     after, before = (next((f[i] for f in main if f[i]), None) for i in (3, 2))
     now = _version(after, rows, cid) if ch["kind"] == "undo" else _made(ch, rows)
     if x.get("conflict"):
-        now = {"title": "Plik zmieniony poza Napisync", "note": "", "ts": None}
-    then = _version(before, rows, cid) if main else {"title": "Poprzednia wersja pliku", "note": "", "ts": None}
+        now = {"title": say("File changed outside Napisync"), "note": "", "ts": None}
+    then = _version(before, rows, cid) if main else {"title": say("Previous version of the file"), "note": "", "ts": None}
     blocked = False         # writer.restore() would refuse: something newer is in force
     for path, _, _, mine in ch["files"]:
         last = next((f for r in reversed(rows) if r["status"] == "active" for f in r["files"] if f[0] == path), None)

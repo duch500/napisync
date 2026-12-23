@@ -147,7 +147,7 @@ def failing(what, where, name, by, says=""):
         said = cut(1)
     finally:
         setattr(where, name, real)
-    check(T.sums() == before and not leftovers() and not db.q("SELECT 1 FROM changes") and state(1)["cc"] == 1 and says in said["message"] + said["title"],
+    check(T.sums() == before and not leftovers() and not db.q("SELECT 1 FROM changes") and state(1)["cc"] == 1 and says in T.shown(said["message"]) + T.shown(said["title"]),
           f"{what}: the original stays -> {said['title']}. {said['message'][:130]}")
 
 
@@ -225,7 +225,7 @@ writer._check_copy = real
 os.link(OPEN, f"{MEDIA}/seed.mkv")
 check("hardlink" in cut(1)["message"], "a film that is still being seeded is refused")
 os.remove(f"{MEDIA}/seed.mkv")
-check("MKV" in cut(5)["message"] and "nie znaleziono CC" in cut(3)["message"] and T.sums() == before, "MP4, or no captions: nothing to do")
+check("MKV" in cut(5)["message"] and "nie znaleziono CC" in T.shown(cut(3)["message"]) and T.sums() == before, "MP4, or no captions: nothing to do")
 
 
 # ------------------------------------------------------------------ the power goes: recover() sorts it out
@@ -273,7 +273,7 @@ mode = os.stat(OPEN).st_mode
 said = cut(1)
 ch = db.q1("SELECT * FROM changes")
 f = state(1)
-check(said["title"] == "Wycięto CC: Film 1" and ch["status"] == "active" and f["cc"] == 0 and cc.find(OPEN, long, every=True) is False, f"cut -> {said['message']}")
+check(T.shown(said["title"]) == "Wycięto CC: Film 1" and ch["status"] == "active" and f["cc"] == 0 and cc.find(OPEN, long, every=True) is False, f"cut -> {said['message']}")
 check(media.probe(OPEN) == media.probe(LATE) and os.stat(OPEN).st_mode == mode and os.stat(OPEN).st_nlink == 1, "same tracks, same length, same rights")
 check(f["status"] == "in_sync" and f["sig"] == T.engine_mod.local_sig(OPEN), "its subtitles needn't be measured again")
 bak = db.jload(ch["extra"])["original"]

@@ -1,9 +1,9 @@
-// The player on "Oceń" and "Przed i po": a short clip, its lines drawn over it, and the same lines on a time axis.
+// The player on "Review" and "Before and after": a short clip, its lines drawn over it, and the same lines on a time axis.
 (function () {
   "use strict";
   const $ = (s, el) => (el || document).querySelector(s);
   const $$ = (s, el) => Array.from((el || document).querySelectorAll(s));
-  const { api, toast } = window.Napisync;
+  const { api, toast, tx, num } = window.Napisync;
 
   // ---------------------------------------------------------- waiting for the clips
   const box = $("#noclips");
@@ -14,14 +14,14 @@
     const waiting = () => {
       btn.disabled = true;
       bar.dataset.keep = "1"; bar.hidden = false;
-      if (!$(".ptext", bar).textContent) $(".ptext", bar).textContent = "Czekają w kolejce";
+      if (!$(".ptext", bar).textContent) $(".ptext", bar).textContent = tx("They wait in the queue");
     };
     async function look() {
       const s = await (await fetch(url, { credentials: "same-origin" })).json();
       if (s.working) { quiet = 0; waiting(); } else if (s.ready) return location.reload();
       else if (++quiet > 2) {
         btn.disabled = false; bar.hidden = true;
-        toast("Nie udało się przygotować klipów. Powód jest w Aktywności.", true);
+        toast(tx("Couldn't make the clips. The reason is in Activity."), true);
         return;
       }
       setTimeout(() => look().catch(() => setTimeout(look, 4000)), 1500);
@@ -40,7 +40,7 @@
   const video = $("#video"), seek = $("#seek"), play = $("#play"), head = $("#hd");
   let n = 0, shift = [0, 0], part = "all", version = 1;
 
-  const pn = (x, d) => (x > 0 ? "+" : x < 0 ? "−" : "") + Math.abs(x).toFixed(d == null ? 1 : d).replace(".", ",") + " s";
+  const pn = (x, d) => (x > 0 ? "+" : x < 0 ? "−" : "") + num(Math.abs(x).toFixed(d == null ? 1 : d)) + " s";
   const t0 = times[0], t1 = times[times.length - 1];
   const move = (t) => (t1 > t0 ? shift[0] + (shift[1] - shift[0]) * (t - t0) / (t1 - t0) : shift[0]);
 
@@ -79,12 +79,12 @@
   const ICON = { play: "M7 4l13 8-13 8z", stop: "M7 5v14M17 5v14" };
   function label() {
     $("path", play).setAttribute("d", video.paused ? ICON.play : ICON.stop);
-    $("span", play).textContent = video.paused ? "Odtwórz" : "Zatrzymaj";
+    $("span", play).textContent = video.paused ? tx("Play") : tx("Stop");
   }
   function toggle() {
     if (!video.paused) return video.pause();
     if (video.ended || video.currentTime > len - .2) video.currentTime = 0;
-    video.play().catch(() => toast("Przeglądarka nie odtworzyła klipu", true));
+    video.play().catch(() => toast(tx("The browser couldn't play the clip"), true));
   }
   function clip(i, start) {
     n = i;
@@ -100,7 +100,7 @@
   video.addEventListener("play", () => { label(); requestAnimationFrame(frame); });
   ["pause", "ended"].forEach((e) => video.addEventListener(e, label));
   video.addEventListener("seeked", captions);
-  video.addEventListener("error", () => toast("Nie udało się wczytać klipu. Odśwież stronę.", true));
+  video.addEventListener("error", () => toast(tx("Couldn't load the clip. Reload the page."), true));
   seek.max = len;
   seek.addEventListener("input", () => { video.currentTime = +seek.value; captions(); });
   $$(".tr div").forEach((e) => e.addEventListener("click", (ev) => {
@@ -114,12 +114,12 @@
   function summary() {
     if (!sum) return;
     const [a, b] = shift, moved = a || b;
-    sum.textContent = !moved ? "Bez korekty" : Math.abs(a - b) < .05 ? "Cały film: " + pn(a) : "Początek: " + pn(a) + ", koniec: " + pn(b) + ", pomiędzy płynnie";
+    sum.textContent = !moved ? tx("No correction") : Math.abs(a - b) < .05 ? tx("Whole movie: {shift}", { shift: pn(a) }) : tx("Start: {a}, end: {b}, gradual in between", { a: pn(a), b: pn(b) });
     $("#zero").hidden = !moved;
-    $("#okt").textContent = moved ? "Zapisz to przesunięcie" : "Napisy pasują";
-    $("#oks").textContent = !moved ? "Nic nie zmieniam. Plik znika z listy „Do oceny”, a „Sprawdź” nie nadpisze Twojej oceny." : D.dry
-      ? sum.textContent + ". Dry run jest włączony, więc poprawka trafi na listę w Historii."
-      : sum.textContent + ". Oryginał zostaje w kopii, można to cofnąć.";
+    $("#okt").textContent = moved ? tx("Save this shift") : tx("The subtitles match");
+    $("#oks").textContent = !moved ? tx("I change nothing. The file leaves “Needs review”, and “Check” won't override your verdict.") : D.dry
+      ? tx("{shift}. Dry run is on, so the fix goes to the list in History.", { shift: sum.textContent })
+      : tx("{shift}. The original stays in the backup, and this can be undone.", { shift: sum.textContent });
   }
   document.addEventListener("click", async (e) => {
     const b = e.target.closest("button");
@@ -134,7 +134,7 @@
       const s = shift.slice(), x = +d.n;
       if (part !== "b") s[0] = +(s[0] + x).toFixed(2);
       if (part !== "a") s[1] = +(s[1] + x).toFixed(2);
-      if (Math.max(Math.abs(s[0]), Math.abs(s[1])) > max || Math.abs(s[1] - s[0]) > limit) return toast("Dalej się nie da: najwyżej " + max + " s", true);
+      if (Math.max(Math.abs(s[0]), Math.abs(s[1])) > max || Math.abs(s[1] - s[0]) > limit) return toast(tx("No further: {max} s at most", { max: max }), true);
       shift = s;
       tracks(); summary();
     } else if (b.id === "zero") { shift = [0, 0]; tracks(); summary(); } else if (d.b) {
@@ -150,7 +150,7 @@
       b.disabled = true;
       try {
         const j = await api("/api/rate/" + (moved ? "shift" : "good"), moved ? { ...at, start: shift[0], end: shift[1] } : at);
-        toast(!moved ? "Napisy oznaczone jako dobre" : j.planned ? "Poprawka trafi na listę w Historii" : "Zapisuję przesunięcie");
+        toast(!moved ? tx("Subtitles marked as good") : j.planned ? tx("The fix goes to the list in History") : tx("Saving the shift"));
         setTimeout(() => { location.href = $("#rate").dataset.next; }, 900);
       } catch (err) { b.disabled = false; toast(err.message, true); }
     }

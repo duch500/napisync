@@ -2,12 +2,12 @@
 
     docker exec napisync python -m app.calibration
 
-Reads only the database: no film is opened and nothing changes. Your verdicts are "Napisy pasują" and shifts set by hand.
+Reads only the database: no film is opened and nothing changes. Your verdicts are "The subtitles match" and shifts set by hand.
 """
-from . import db, polish, results, sync
+from . import db, i18n, results, sync
 
-KINDS = {"in_sync": "zgodne", "offset": "stałe przesunięcie", "drift": "narastający rozjazd", "cut": "inna wersja filmu",
-         "mismatch": "inne napisy", "review": "do oceny", "unclear": "do oceny"}
+KINDS = {"in_sync": "zgodne", "offset": i18n.t("constant shift"), "drift": i18n.t("growing drift"), "cut": i18n.t("a different cut"),
+         "mismatch": i18n.t("other subtitles"), "review": i18n.t("needs review"), "unclear": i18n.t("needs review")}
 
 CLOSE = 0.5     # seconds: closer than this, a fix worked out by Napisync and your own shift are the same
 
@@ -33,16 +33,16 @@ def moved(v, t):
 def judge(v, args):
     """What comparing the two says. args: your shift, None when the subtitles fit as they are."""
     if not v:
-        return "brak pomiaru"
+        return i18n.t("no measurement")
     auto = sync.auto_ok(v)
     if args is None:
-        return "ŹLE: automat zmieniłby dobre napisy" if auto else "zgodnie" if v["kind"] == "in_sync" else "bez zmian"
+        return i18n.t("WRONG: it would change good subtitles") if auto else "zgodnie" if v["kind"] == "in_sync" else i18n.t("no change")
     t0, a, t1, b = args[:4]
     if v["kind"] == "in_sync":
-        return "ŹLE: przesunięte, a wynik to zgodne"
+        return i18n.t("WRONG: shifted, yet the result is in sync")
     if not auto:
-        return "bez zmian"
-    return "zgodnie" if all(abs(moved(v, t) - x) <= CLOSE for t, x in ((t0, a), (t1, b))) else "ŹLE: automat przesunąłby inaczej"
+        return i18n.t("no change")
+    return "zgodnie" if all(abs(moved(v, t) - x) <= CLOSE for t, x in ((t0, a), (t1, b))) else i18n.t("WRONG: it would shift them differently")
 
 
 def table():
@@ -57,10 +57,10 @@ def table():
                 continue
             args, v = hand or (None, db.jload(r.get("verdict"), None))
             out.append({"title": f"{f['title']} {f['label'] if f['app'] == 'sonarr' else ''}".strip(), "lang": lang.upper(),
-                        "you": f"przesunięte o {args[1]:+.1f} s / {args[3]:+.1f} s" if args else "pasują",
+                        "you": i18n.t("shifted by {args} s / {args2} s", args=f"{args[1]:+.1f}", args2=f"{args[3]:+.1f}") if args else i18n.t("they match"),
                         "kind": KINDS.get(v["kind"], v["kind"]) if v else "-",
                         "spots": sum(w.get("status") == "ok" for w in v.get("windows") or []) if v else 0,
-                        "detail": polish.tr(v["detail"]) if v else "", "auto": bool(v and sync.auto_ok(v)), "says": judge(v, args)})
+                        "detail": i18n.tr(v["detail"]) if v else "", "auto": bool(v and sync.auto_ok(v)), "says": judge(v, args)})
     return out, rest
 
 
@@ -68,11 +68,10 @@ def main():
     rows, rest = table()
     for r in rows:
         print(f"{r['title']} [{r['lang']}]\n  Ty: {r['you']} | automat: {r['kind']}, miejsc: {r['spots']} | "
-              f"auto-naprawa: {'zmieniłaby' if r['auto'] else 'nie rusza'} | {r['says']}\n  {r['detail']}")
-    bad = sum(r["says"].startswith("ŹLE") for r in rows)
-    good = [r for r in rows if r["you"] == "pasują" and r["kind"] != "-"]
-    print(f"\nOcenione: {len(rows)}, w tym pasujące z pomiarem: {len(good)}. Błędy automatu: {bad}. "
-          f"Dobre napisy, które auto-naprawa by zmieniła: {sum(r['auto'] for r in good)}. Wyniki bez Twojej oceny: {rest}.")
+              f"auto-naprawa: {i18n.t("would change") if r['auto'] else i18n.t("leaves alone")} | {r['says']}\n  {r['detail']}")
+    bad = sum(r["says"].startswith(i18n.t("WRONG")) for r in rows)
+    good = [r for r in rows if r["you"] == i18n.t("they match") and r["kind"] != "-"]
+    print(i18n.t("'\\nRated: {rows}, of them matching the measurement: {good}. Mistakes: {bad}. Good subtitles that auto-fix would change: {sum}. Results you haven't rated: {rest}.'", rows=len(rows), good=len(good), bad=bad, sum=sum(r['auto'] for r in good), rest=rest))
 
 
 if __name__ == "__main__":

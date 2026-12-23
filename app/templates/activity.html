@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% block title %}Aktywność{% endblock %}
+{% block title %}{{ _('Activity') }}{% endblock %}
 {% block content %}
-<h1>Aktywność</h1>
+<h1>{{ _('Activity') }}</h1>
 <div class="card">
 {% for r in rows %}
 <article class="ep"><div><h2>{{ r.title|pl }}</h2>{% if r.message %}<p>{{ r.message|pl }}</p>{% endif %}
 <small>{{ r.ts|dt }}{% if r.item_title %} · <a href="/item/{{ r.app }}/{{ r.item_id }}">{{ r.item_title }}</a>{% endif %}</small></div></article>
-{% else %}<p>Nic się jeszcze nie wydarzyło.</p>{% endfor %}
+{% else %}<p>{{ _('Nothing has happened yet.') }}</p>{% endfor %}
 </div>
 {% endblock %}
