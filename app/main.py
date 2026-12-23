@@ -1,4 +1,5 @@
 """Subarr web app."""
+import asyncio
 import json
 import logging
 import os
@@ -14,10 +15,10 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import arr, asr, auth, bazarr, clips, db, features, history, languages, logs, notify, peer, polish, redact, results, settings, vocab, writer
+from . import arr, asr, auth, bazarr, clips, db, features, history, languages, logs, notify, peer, plex, polish, redact, results, settings, vocab, writer
 from .engine import JOB_NAMES, engine, job_text
 
-__version__ = "0.4.3"
+__version__ = "0.4.4"
 UPSTREAM = "Subarr 0.18.1"
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
@@ -203,6 +204,7 @@ def render(request, name, **ctx):
         "apps": {a: arr.client(a).configured for a in ("sonarr", "radarr")},
         "bazarr_on": bazarr.Bazarr().configured,
         "dubbarr_on": peer.configured(),
+        "jellyfin_on": plex.jellyfin_on(),
         "next_scan": engine.next_full_scan,
         "busy": engine.current is not None,
         "current": job_label(engine.current),
@@ -1198,6 +1200,8 @@ def settings_changed(before):
     if {"sonarr_url", "sonarr_api_key", "radarr_url", "radarr_api_key"} & set(diff):
         engine.enqueue("list_library")
         engine.enqueue("full_scan")
+    elif {"jellyfin_url", "jellyfin_api_key"} & set(diff):
+        engine.enqueue("list_library")       # the descriptions come from there
 
 
 @app.post("/api/settings/changes/{cid}/restore")
@@ -1250,6 +1254,11 @@ async def api_test(request: Request, app_name: str):
             return {"ok": True, "version": st.get("bazarr_version", "?")}
         except bazarr.BazarrError as e:
             return JSONResponse({"ok": False, "error": polish.tr(str(e))}, 400)
+    if app_name == "jellyfin":
+        data = await body(request)
+        key = data.get("api_key")
+        ok, text = await asyncio.to_thread(plex.test_jellyfin, str(data.get("url") or ""), None if not key or str(key).startswith("•") else str(key))
+        return {"ok": True, "version": text} if ok else JSONResponse({"ok": False, "error": text}, 400)
     if app_name not in ("sonarr", "radarr"):
         return JSONResponse({"error": "bad app"}, 400)
     data = await body(request)

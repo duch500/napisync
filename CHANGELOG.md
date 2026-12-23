@@ -1,5 +1,13 @@
 # Changelog
 
+## Napisync 0.4.4
+
+Baza i ustawienia bez zmian.
+
+- Stan połączenia z Jellyfinem w lewym dolnym rogu
+- Przycisk „Test” przy Jellyfinie pokazuje liczbę opisów i przykład, więc widać też ich język
+- Po zapisaniu połączenia z Jellyfinem opisy pobierają się same
+
 ## Napisync 0.4.3
 
 Baza i ustawienia bez zmian.

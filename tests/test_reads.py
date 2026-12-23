@@ -64,6 +64,8 @@ settings.set("radarr_api_key", "k")
 
 
 class Radarr:
+    configured = True
+
     def tags(self):
         return []
 
@@ -116,4 +118,28 @@ asked.clear()
 answer["is"] = {}
 plex.refresh("/data/x/f.srt")
 check(asked[0][0] == "POST" and asked[0][2]["headers"]["Authorization"].endswith('Token="secret-key"'), "telling Jellyfin about new subtitles: the same login")
+
+# ------------------------------------------------------------------ is Jellyfin connected? It has to show
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app import main  # noqa: E402
+
+with TestClient(main.app) as c:
+    H = T.login(c)
+    side = lambda: c.get("/movies").text.split('class="stat"')[1].split("</nav>")[0]      # noqa: E731
+    check("Jellyfin" in side() and side().count("Połączono") == 3, "the corner says that Jellyfin is connected, next to Radarr")
+    settings.set("jellyfin_url", "")
+    check("Jellyfin" in side() and side().count("Połączono") == 2, "...or that it isn't")
+    answer.update({"is": {"Items": [{"Type": "Movie", "Overview": "Były zabójca wraca.", "ProviderIds": {"Tmdb": "1"}}]}})
+    r = c.post("/api/settings/test/jellyfin", json={"url": "http://jellyfin.test", "api_key": "••••"}, headers=H)
+    check(r.status_code == 200 and "Były zabójca" in r.json()["version"] and asked[-1][2]["headers"]["Authorization"].endswith('"secret-key"'),
+          f"Test shows a description, so you see the language -> {r.text}")
+    for code, word in ((401, "klucz"), (404, "404"), (200, "")):
+        answer.update({"is": {} if code != 200 else httpx.ConnectError("x"), "code": code})
+        r = c.post("/api/settings/test/jellyfin", json={"url": "http://jellyfin.test", "api_key": "k2"}, headers=H)
+        check(r.status_code == 400 and word in r.json()["error"] and "k2" not in r.text, f"...or what's wrong -> {r.json()['error']}")
+    queued = []
+    engine.enqueue = lambda *job: queued.append(job)
+    c.post("/api/settings", json={"jellyfin_url": "http://jellyfin.test"}, headers=H)
+    check(("list_library",) in queued, "after connecting the descriptions come by themselves")
 T.done()

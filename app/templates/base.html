@@ -36,7 +36,7 @@
     </div>
     <div class="stat" data-live="stat">
       {% macro conn(name, on) %}<div><span>{{ name }}</span>{% if on %}<span class="g">● Połączono</span>{% else %}<a href="/settings#con">Skonfiguruj</a>{% endif %}</div>{% endmacro %}
-      {{ conn('Sonarr', apps.sonarr) }}{{ conn('Radarr', apps.radarr) }}{% if features.DUBBARR %}{{ conn('Dubbarr', dubbarr_on) }}{% endif %}{{ conn('Bazarr', bazarr_on) }}
+      {{ conn('Sonarr', apps.sonarr) }}{{ conn('Radarr', apps.radarr) }}{% if features.DUBBARR %}{{ conn('Dubbarr', dubbarr_on) }}{% endif %}{{ conn('Bazarr', bazarr_on) }}{{ conn('Jellyfin', jellyfin_on) }}
       <div><span>Języki</span><span title="{{ target }}">{{ plural(langs|length, 'język', 'języki', 'języków') if langs|length > 3 else target }}</span></div>
       <div><span>Następny skan</span><span>{{ next_scan|ago if next_scan else 'wkrótce' }}</span></div>
       <div><span>Praca w tle</span><span>{{ 'Wstrzymana' if paused else 'Działa' }}</span></div>
