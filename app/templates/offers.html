@@ -1,0 +1,30 @@
+{% extends "base.html" %}{% from "_macros.html" import ic, badge, prog %}
+{% block title %}Inne napisy: {{ f.title }}{% endblock %}
+{% set name = f.title ~ (' ' ~ f.label if f.app == 'sonarr' and f.label else '') %}
+{% macro body(n=None) %}{"app":"{{ f.app }}","file_id":{{ f.file_id }},"lang":"{{ lang }}"{% if n is not none %},"at":{{ offers.at|tojson }},"n":{{ n }}{% endif %}}{% endmacro %}
+{% block content %}
+<p><a href="/item/{{ f.app }}/{{ f.item_id }}">{{ f.title }}</a></p>
+<h1>Inne napisy</h1>
+<p class="mut">{{ name }}, napisy {{ lang|langshort }}.</p>
+<div class="card ln"><div class="row">{{ badge(r.status) }}{{ prog(None, file=f.app ~ '-' ~ f.file_id, hide=True) }}<span>{{ (r.detail or '')|pl }}</span></div></div>
+{% if not bazarr_on %}<div class="flash">Najpierw połącz Bazarra w <a href="/settings#con">Ustawieniach</a>.</div>
+{% else %}
+{% if dry_run %}<div class="flash info">Dry run jest włączony. Listę możesz obejrzeć, ale żeby wybrać napisy, najpierw go wyłącz.</div>{% endif %}
+<div class="card"><h2>Lista z Bazarra</h2>
+  {% if asking %}<p role="status">Bazarr pyta serwisy z napisami. To może potrwać kilka minut, lista pojawi się tu sama.</p>
+  {% elif not offers %}<p>Bazarr zapyta wszystkie swoje serwisy z napisami. Nic się przy tym nie zmienia, ale może to obudzić dyski NAS-a.</p>
+  <button class="btn pri" type="button" data-post="/api/bazarr/offers" data-body='{{ body() }}'>Pobierz listę</button>
+  {% else %}
+  {% if offers.error %}<p>{{ offers.error|pl }}</p>
+  {% elif not offers.rows %}<p>Bazarr nie znalazł napisów w tym języku.</p>
+  {% else %}<p class="mut">Po wybraniu Napisync zmierzy nowe napisy. Obecne trafią do kopii i można je przywrócić. Jeśli pomiar nie da odpowiedzi, plik trafi do oceny.</p>
+  {% for o in offers.rows %}<article class="ep"><div><b>{{ (o.release_info or [])|first or 'Bez nazwy wydania' }}</b>
+    <p class="mut">{{ o.provider }}, ocena {{ o.score }}%{% if o.hearing_impaired == 'True' %}, dla niesłyszących{% endif %}{% if o.uploader %}, dodał(a): {{ o.uploader }}{% endif %}</p></div>
+    <div class="acts"><button class="btn" type="button" data-post="/api/bazarr/pick" data-body='{{ body(loop.index0) }}' data-confirm="Pobrać te napisy i użyć ich zamiast obecnych? Poprzednie trafią do kopii." {{ 'disabled' if dry_run }} aria-label="Wybierz napisy {{ loop.index }}: {{ (o.release_info or [])|first or o.provider }}">Wybierz</button></div></article>{% endfor %}{% endif %}
+  <p><button class="btn" type="button" data-post="/api/bazarr/offers" data-body='{{ body() }}'>Pobierz listę jeszcze raz</button> <small>Stan: {{ offers.at|ago }}</small></p>
+  {% endif %}</div>
+{% if lang != 'eng' %}<div class="card"><h2>Tłumaczenie z angielskiego</h2>
+  <p>Bazarr przetłumaczy napisy angielskie z tego filmu. Muszą być zgodne, bo tłumaczenie przejmuje ich czasy. Tekst jest tłumaczony automatycznie i może mieć błędy.</p>
+  <button class="btn" type="button" data-post="/api/bazarr/translate" data-body='{{ body() }}' data-confirm="Przetłumaczyć angielskie napisy w Bazarrze? To tłumaczenie automatyczne, więc tekst może mieć błędy. Obecne napisy trafią do kopii i można je przywrócić. Może to potrwać kilka minut albo dłużej." {{ 'disabled title="Najpierw wyłącz dry run"' if dry_run }}>Przetłumacz</button></div>{% endif %}
+{% endif %}
+{% endblock %}

@@ -25,6 +25,7 @@ BACKUP_DIR = ".subarr-backup"
 MAX_BYTES = 200 * 1024 * 1024      # nothing bigger is read into memory
 FIXED = "Poprawione Napisync"      # in the name of a file made from a track inside the video
 _undo = threading.local()
+LATE_LIMIT = 24 * 3600     # seconds after which an order to Bazarr is taken for dead
 SAME_TEXT = ("retime", "clean", "manual")      # changes that mustn't add or lose a single word
 
 
@@ -287,6 +288,8 @@ def recover():
     for ch in db.q("SELECT * FROM changes WHERE status='pending' ORDER BY id DESC"):
         extra = db.jload(ch["extra"], {}) or {}
         rows = extra.get("files") or []
+        if extra.get("order"):
+            continue          # Bazarr may still bring its file: see settle_late()
         try:
             if ch["kind"] == "strip_cc":
                 with undoing():
@@ -334,14 +337,31 @@ class Swap:
 
     def __init__(self, app, item_id, file_id, kind, paths, lang=None):
         guard("wymiana napisów")
+        self.order = None      # what Bazarr was asked for and hasn't finished yet
+        self.new = []          # files that came from it
         self.before = {p: _read(p) for p in paths}
         self.cid = _open_change(app, item_id, file_id, kind, next(iter(paths), None), lang)
         try:
             self.copies = _keep(self.cid, self.before)
-            _describe(self.cid, [[p, self.copies[p], sha(d), "?"] for p, d in self.before.items()])
+            self._note()
         except BaseException:
             _forget(self.cid)
             raise
+
+    def _note(self):
+        _describe(self.cid, [[p, self.copies[p], sha(d), "?"] for p, d in self.before.items()] + [[p, None, None, "?"] for p in self.new],
+                  {"order": self.order} if self.order else None)
+
+    def ordered(self, order):
+        """Written down before Bazarr is asked: whatever happens to Napisync, the copies stay until the file is accounted for."""
+        self.order = order
+        self._note()
+
+    def arrived(self, new=()):
+        """Bazarr is done. new: the files it wrote."""
+        self.order = None
+        self.new = list(dict.fromkeys([*(p for p in self.new if os.path.isfile(p)), *(p for p in new if p not in self.before)]))
+        self._note()
 
     def drop(self, path):
         """A candidate that's no good. What was there before stays until something better is in place."""
@@ -359,7 +379,7 @@ class Swap:
             if p != path and os.path.isfile(p):
                 os.remove(p)
         rows = []
-        for p in dict.fromkeys([*self.before, path]):
+        for p in dict.fromkeys([*self.before, path, *self.new]):
             old, new = self.before.get(p), _read(p)
             if old != new:
                 rows.append([p, self.copies.get(p), sha(old), sha(new)])
@@ -384,6 +404,31 @@ class Swap:
                 _forget(self.cid)
             except (OSError, RuntimeError) as e:
                 log.warning("change %s stays unfinished: %s", self.cid, e)
+
+
+def settle_late(ch, there):
+    """What an order to Bazarr came to that nobody waited for any longer. there: the files there now that it could have
+    written. A file that came makes a change like any other, which can be undone. Returns the files that came."""
+    extra = db.jload(ch["extra"], {}) or {}
+    extra.pop("order", None)
+    rows = [[p, bak, was, sha(_read(p))] for p, bak, was, _ in extra.get("files") or []]
+    known = {p for p, *_ in rows}
+    rows += [[p, None, None, sha(_read(p))] for p in there if p not in known]
+    rows = [r for r in rows if r[2] != r[3]]
+    if not rows:
+        _forget(ch["id"])
+        return []
+    path = next((p for p, _, _, after in rows if after), rows[0][0])
+    row = next(r for r in rows if r[0] == path)
+    old = _kept(row[1], row[2]) if row[1] else None
+    _describe(ch["id"], rows, {**extra, "preview": history.preview(old, _read(path), path, ch["lang"])})
+    db.x("UPDATE changes SET status='active', path=? WHERE id=?", (path, ch["id"]))
+    return [p for p, _, _, after in rows if after]
+
+
+def waiting_orders():
+    """Changes that wait for a file from Bazarr."""
+    return [ch for ch in db.q("SELECT * FROM changes WHERE status='pending'") if (db.jload(ch["extra"], {}) or {}).get("order")]
 
 
 def rename(old, new):

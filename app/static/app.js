@@ -342,7 +342,7 @@
   toggleLabels();
 
   // ---------------------------------------------------------- live status
-  const live = $("#mode"), refreshable = /^\/(series|movies|queue|activity|history|item|tasks)/.test(location.pathname);
+  const live = $("#mode"), refreshable = /^\/(series|movies|queue|activity|history|item|tasks|offers)/.test(location.pathname);
   const onTasks = location.pathname.startsWith("/tasks");
   let last = null, step = null;
 

@@ -5,10 +5,16 @@ Subarr uses Bazarr to replace a bad subtitle with a better human-made one before
   - download:    POST /api/providers/episodes               (one candidate, by its search-result ID)
   - history:     GET  /api/episodes/history?episodeid=      (who downloaded which file: provider + subs_id)
   - blacklist:   POST /api/episodes/blacklist               (Bazarr deletes the file, never picks it again,
-                                                             and immediately searches for another one itself)
+                                                             and searches for another one itself)
+  - translation: PATCH /api/subtitles                       (one subtitle file, or a track inside the video)
+  - its queue:   GET  /api/system/jobs
+
+A download, the search after a blacklisting and a translation only join Bazarr's queue: the answer comes at once, the file
+later. So whoever orders one of them has to wait() for it.
 """
 import logging
 import os
+import time
 
 import httpx
 
@@ -17,10 +23,26 @@ from . import settings
 log = logging.getLogger("subarr.bazarr")
 
 
+POLL = 2.0        # seconds between looks at Bazarr's queue
+AWAY = 180        # seconds without an answer after which nobody waits any longer
+QUIET = 4         # looks in a row without a trace of our job: between two of its lists for a moment, or done and forgotten
+DOWNLOAD = ("Manually download",)                               # what Bazarr calls these jobs
+SEARCH = ("Downloading missing subtitles",)
+TRANSLATE = ("Translating from", "Extracting and translating")
+
+
 class BazarrError(Exception):
     def __init__(self, msg, status=None):
         super().__init__(msg)
         self.status = status
+
+
+class Late(BazarrError):
+    """Bazarr is still at it. Its file may come at any time."""
+
+
+def _active(job):
+    return job.get("status") in ("pending", "running")
 
 
 class Bazarr:
@@ -40,8 +62,9 @@ class Bazarr:
         try:
             r = httpx.request(method, f"{self.url}/api/{path}", headers={"X-API-KEY": self.api_key},
                               timeout=timeout, **kw)
-        except httpx.HTTPError as e:
-            raise BazarrError(f"Bazarr unreachable: {e.__class__.__name__}") from None
+        except httpx.HTTPError as e:      # status 0: it never heard us; None: it may have, but didn't answer
+            raise BazarrError(f"Bazarr unreachable: {e.__class__.__name__}",
+                              0 if isinstance(e, (httpx.ConnectError, httpx.ConnectTimeout)) else None) from None
         if r.status_code == 401:
             raise BazarrError("Bazarr rejected the API key")
         if r.status_code >= 400:
@@ -56,6 +79,79 @@ class Bazarr:
 
     def status(self):
         return (self._req("GET", "system/status") or {}).get("data", {})
+
+    # -------------------------------------------------------------- its queue
+    def jobs(self):
+        """{id: job} of Bazarr's queue; None: an old version without one, which does the work before it answers."""
+        try:
+            data = self._req("GET", "system/jobs") or {}
+        except BazarrError as e:
+            if e.status == 404:
+                return None
+            raise
+        return {j["job_id"]: j for j in data.get("data") or [] if isinstance(j, dict) and isinstance(j.get("job_id"), int)}
+
+    def newest(self):
+        """The number of the last job so far: ours will have a higher one."""
+        jobs = self.jobs()
+        return None if jobs is None else max(jobs, default=0)
+
+    @staticmethod
+    def _ours(jobs, order):
+        """The jobs an order {"since", "names", "ids"} stands for. Known ones by number: Bazarr renames them on the way."""
+        if order.get("ids"):
+            return {i: jobs[i] for i in order["ids"] if i in jobs}
+        return {i: j for i, j in jobs.items() if i > order["since"] and str(j.get("job_name") or "").startswith(tuple(order["names"]))}
+
+    def wait(self, order, limit, step=lambda: None, found=lambda ids: None):
+        """Until Bazarr has done it: (True, "" or why it failed). (False, ""): still at it after `limit` seconds."""
+        quiet, end = 0, time.monotonic() + limit
+        heard = time.monotonic()
+        while True:
+            step()
+            try:
+                jobs = self.jobs() or {}
+            except BazarrError:       # restarting? The limit counts on
+                jobs = None
+            if jobs is not None:
+                heard = time.monotonic()
+                mine = self._ours(jobs, order)
+                if mine and not order.get("ids"):
+                    order["ids"] = sorted(mine)
+                    found(order["ids"])
+                if any(map(_active, mine.values())):
+                    quiet = 0
+                elif mine and len(mine) == len(order["ids"]):
+                    failed = [j for j in mine.values() if j["status"] != "completed"]
+                    return True, (str(failed[0].get("progress_message") or "")[:200] or "zadanie w Bazarrze się nie udało") if failed else ""
+                else:
+                    quiet += 1
+                    if quiet >= QUIET:
+                        return True, ""
+            if time.monotonic() > min(end, heard + AWAY):
+                return False, ""
+            time.sleep(POLL)
+
+    def working(self, order):
+        """Might this order still bring a file? Yes too when Bazarr doesn't answer."""
+        try:
+            for look in range(QUIET):
+                if any(map(_active, self._ours(self.jobs() or {}, order).values())):
+                    return True
+                time.sleep(POLL if look < QUIET - 1 else 0)
+        except BazarrError:
+            return True
+        return False
+
+    def withdraw(self, order):
+        """Take the order back if it hasn't been started. True: nothing will come of it any more."""
+        try:
+            for i, j in self._ours(self.jobs() or {}, order).items():
+                if j.get("status") == "pending":
+                    self._req("DELETE", "system/jobs", params={"id": i})
+        except (BazarrError, settings.DryRun) as e:
+            log.info("couldn't take the order back: %s", e)
+        return not self.working(order)
 
     # -------------------------------------------------------------- episodes & movies, same shape
     @staticmethod
@@ -157,6 +253,19 @@ class Bazarr:
         else:
             form.update(radarrid=media_id)
         self._req("POST", f"providers/{kind}", data=form, timeout=300)
+
+    def subtitles(self, app, media_id):
+        """The subtitles Bazarr knows of for this episode/movie: files (path) and tracks in the video (embedded_track_id)."""
+        kind, key = self._kind(app)
+        rows = (self._req("GET", kind, params={f"{key}[]": media_id}) or {}).get("data") or []
+        return [s for s in (rows[0].get("subtitles") if rows else None) or [] if isinstance(s, dict)]
+
+    def translate(self, app, media_id, sub, code2):
+        """Have one of subtitles() translated. The result is saved under the usual name, over whatever is there."""
+        form = {"action": "translate", "language": code2, "type": "episode" if app == "sonarr" else "movie", "id": media_id,
+                "forced": "False", "hi": "False", "original_format": "False"}
+        form |= {"path": sub["path"]} if sub.get("path") else {"subtitles_id": sub["id"]}
+        self._req("PATCH", "subtitles", data=form, timeout=300)
 
     def history(self, app, media_id):
         kind, key = self._kind(app)

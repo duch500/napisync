@@ -64,6 +64,7 @@ def request(method, url, **_kw):
 
 
 bazarr.httpx.request = request
+bazarr.POLL = .01
 peer_calls = []
 settings.set("bazarr_url", "http://bazarr.test")
 settings.set("bazarr_api_key", "key")

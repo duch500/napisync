@@ -497,8 +497,10 @@ def item_page(request: Request, app_name: str, item_id: int):
         others = results.others(app_name, f["file_id"])
         for r in f["results"]:
             r["lang"] = r.get("lang") or languages.wanted()[0]
+        for r in f["results"]:
             r["others"] = others.get(r["lang"], [])
             r["good"] = r["status"] in (*GOODS, "na", "ignored") and not r["others"] and not (r["v"].get("content"))
+            r["translate"] = r["lang"] != "eng" and any(x["lang"] == "eng" and x["status"] in ("in_sync", "fixed", "replaced") for x in f["results"])
             r["watch"] = bool(r["change"] and r["change"]["kind"] in history.TIMES)
         many = len(f["results"]) > 3
         f["shown"] = [r for n, r in enumerate(f["results"]) if not many or n < 2 or not r["good"] or r["watch"]]
@@ -551,7 +553,7 @@ def logs_page(request: Request):
     return render(request, "logs.html", rows=logs.listed(level), level=level)
 
 
-KINDS = {"retime": "Poprawione czasy", "manual": "Przesunięte ręcznie", "bazarr": "Podmiana przez Bazarra", "undo": "Cofnięcie", "settings": "Ustawienia",
+KINDS = {"retime": "Poprawione czasy", "manual": "Przesunięte ręcznie", "bazarr": "Podmiana przez Bazarra", "translate": "Tłumaczenie z Bazarra", "undo": "Cofnięcie", "settings": "Ustawienia",
          "clean": "Usunięte kody formatowania", "remove_sidecar": "Odłożone napisy", "remove_embedded": "Usunięta ścieżka",
          "generate": "Wygenerowane napisy", "realign": "Poprawione linia po linii", "recase": "Poprawione wielkie litery", "strip_cc": "CC wycięte z filmu"}
 CHANGE_STATUS = {"active": "obowiązuje", "restored": "cofnięte", "done": "obowiązuje", "expired": "kopia usunięta"}
@@ -593,6 +595,18 @@ def rate_page(request: Request, app_name: str, file_id: int, lang: str):
     return render(request, "rate.html", f=f, r=r, lang=lang, place=here + 1, waiting=len(waiting), next=rest[0] if rest else None,
                   clip=clip_state(app_name, file_id, r["sig"]), max_shift=MAX_SHIFT,
                   other=next((c for c in languages.wanted() if c != lang), ""))
+
+
+@app.get("/offers/{app_name}/{file_id}/{lang}", response_class=HTMLResponse)
+def offers_page(request: Request, app_name: str, file_id: int, lang: str):
+    at = one_file({"app": app_name, "file_id": file_id, "lang": lang})
+    if not at:
+        return RedirectResponse("/", 303)
+    f = db.q1("SELECT f.*, i.title FROM files f JOIN items i ON i.app=f.app AND i.item_id=f.item_id WHERE f.app=? AND f.file_id=?", (app_name, file_id))
+    if not f:
+        return RedirectResponse("/", 303)
+    return render(request, "offers.html", f=f, r=results.rows(app_name, file_id)[lang], lang=lang, offers=engine.offers.get(at),
+                  asking=engine.offers_wanted(*at))
 
 
 @app.get("/change/{cid}", response_class=HTMLResponse)
@@ -721,6 +735,8 @@ def progress():
         return None
     if p["what"] == "clips":
         text = f"Przygotowuję klipy, {p['n']} z {p['of']}" if p["of"] else "Przygotowuję klipy"
+    elif p["what"] == "bazarr":
+        text = "Czekam na Bazarra"
     elif p["what"] == "cc":
         text = "Szukam CC w obrazie"
     elif p["what"] == "cut":
@@ -935,6 +951,35 @@ async def api_set_aside(request: Request):
     if settings.get("dry_run"):
         return JSONResponse({"error": "Dry run jest włączony, więc pliki zostają na miejscu."}, 400)
     engine.enqueue("set_aside", *at, other)
+    return {"ok": True}
+
+
+@app.post("/api/bazarr/{action}")
+async def api_bazarr(request: Request, action: str):
+    """For one subtitle: the list of what Bazarr has, one from that list (by its number: what it is stays here), a translation."""
+    data = await body(request)
+    at = one_file(data)
+    if not at:
+        return JSONResponse({"error": "Niczego nie wybrano."}, 400)
+    if not bazarr.Bazarr().configured:
+        return JSONResponse({"error": "Najpierw połącz Bazarra w Ustawieniach."}, 400)
+    if action == "offers":
+        engine.offers.pop(at, None)
+        engine.enqueue("offers", *at)
+        return {"ok": True}
+    if action not in ("pick", "translate"):
+        return JSONResponse({"error": "Nieznane działanie."}, 400)
+    if settings.get("dry_run"):
+        return JSONResponse({"error": "Dry run jest włączony, więc pliki zostają bez zmian. Wyłączysz go w Ustawieniach."}, 400)
+    if action == "translate":
+        if at[2] == "eng":
+            return JSONResponse({"error": "Tłumaczyć można tylko z angielskiego na inny język."}, 400)
+        engine.enqueue("translate", *at)
+        return {"ok": True}
+    listed, n = engine.offers.get(at) or {"rows": []}, data.get("n")
+    if type(n) is not int or not 0 <= n < len(listed["rows"]) or data.get("at") != listed["at"]:
+        return JSONResponse({"error": "Lista napisów jest nieaktualna. Pobierz ją jeszcze raz."}, 400)
+    engine.enqueue("pick", *at, listed["at"], n)
     return {"ok": True}
 
 

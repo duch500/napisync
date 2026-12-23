@@ -85,7 +85,7 @@ def setting_change(cid):
 
 # ------------------------------------------------------------------ the page
 
-TIMES = ("retime", "manual", "bazarr", "realign")      # changes worth watching afterwards
+TIMES = ("retime", "manual", "bazarr", "translate", "realign")      # changes worth watching afterwards
 
 
 def unseen(app=None):
