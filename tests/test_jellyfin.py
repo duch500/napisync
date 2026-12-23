@@ -65,6 +65,9 @@ check(not ok and "/filmy/Drugi/D.mkv" in text and "/media/movies/Drugi/D.mkv" in
 if ok is False and "/filmy" in text:
     ok, text = plex.test_jellyfin(None, None, "/data/media/movies=/filmy")
     check(ok and "2 z 2" in text, f"a mapping not saved yet can be tried -> {text}")
+answer["items"] = [item("/media/movies/Film/F.mkv")]
+ok, text = plex.test_jellyfin(None, None)
+check(ok and "1 z 2" in text and "Nie zna: D.mkv" in text, f"the odd one out is named -> {text}")
 answer["items"] = []
 ok, text = plex.test_jellyfin(None, None)
 check(ok and "nie ma jeszcze" in text, f"an empty Jellyfin: nothing to compare -> {text}")

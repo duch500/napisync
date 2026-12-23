@@ -98,6 +98,7 @@ def compare_paths(url, headers, mappings=None):
     if not any(theirs.values()):
         return True, "Jellyfin nie ma jeszcze filmów ani odcinków, więc ścieżek nie da się porównać."
     known = total = 0
+    strange = []
     for app, kind in KINDS.items():
         ours = {settings.map_path(f["path"], "plex_path_mappings", mappings) for f in db.q("SELECT path FROM files WHERE app=?", (app,)) if f["path"]}
         both = ours & theirs[kind]
@@ -108,7 +109,9 @@ def compare_paths(url, headers, mappings=None):
             return False, (f"Jellyfin widzi pliki pod innymi ścieżkami. Napisync poda mu: {ours_}, a Jellyfin ma: {theirs_}. "
                            "Popraw to w polu ścieżek „Jellyfin i Plex”.")
         known, total = known + len(both), total + len(ours)
-    return True, f"Jellyfin zna {known} z {total} plików." if total else "Napisync nie ma jeszcze listy plików, więc ścieżek nie porównano."
+        strange += sorted(map(os.path.basename, ours - both))
+    which = f" Nie zna: {', '.join(strange)}. Nowy plik pojawi się po skanie biblioteki w Jellyfinie." if 0 < len(strange) <= 3 else ""
+    return True, f"Jellyfin zna {known} z {total} plików.{which}" if total else "Napisync nie ma jeszcze listy plików, więc ścieżek nie porównano."
 
 
 def test_jellyfin(url, key, mappings=None):
