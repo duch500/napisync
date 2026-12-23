@@ -1,5 +1,17 @@
 # Changelog
 
+## Napisync 0.7.2
+
+Struktura bazy bez zmian. Nowych zmiennych w `.env` nie ma.
+
+- Potwierdzenia pokazują się w oknie Napisync, a nie przeglądarki. Usuwanie jest wyróżnione, a na telefonie okno wysuwa się od dołu
+- Cofnięcie pojedynczej zmiany napisów nie pyta o potwierdzenie, bo można je odwrócić w Historii
+- Kliknięte szukanie w Bazarrze nie trafia do kolejki drugi raz
+- „Inne napisy” mówią, że lista czeka w kolejce, gdy Bazarr zajmuje się czymś innym
+- Po cofnięciu zmiany znowu widać, z jakiego wydania są napisy, a pomiar cofniętej wersji znika
+- „Szczegóły pomiaru” zwijają pominięte miejsca
+- Sekcja „Anime” pokazuje się tylko przy animacjach, tytułach japońskich i tam, gdzie ustawiono ją ręcznie
+
 ## Napisync 0.7.1
 
 Struktura bazy bez zmian. Nowych zmiennych w `.env` nie ma.
