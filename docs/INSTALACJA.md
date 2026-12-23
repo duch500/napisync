@@ -67,7 +67,7 @@ Na początku biblioteka jest tylko do odczytu, a dry run włączony. Do zapisu p
 
 ## 7. Bazarr, Jellyfin i raport
 
-- **Bazarr:** adres i klucz API w ustawieniach. „Inne napisy” i „Przetłumacz z angielskiego” działają tylko po kliknięciu i po wyłączeniu dry run. Tłumacza wybierasz w Bazarrze. Darmowy Tłumacz Google blokuje zbyt częste zapytania, więc przy całym filmie może odmówić.
+- **Bazarr:** adres i klucz API w ustawieniach. „Inne napisy” i „Przetłumacz z angielskiego” działają tylko po kliknięciu i po wyłączeniu dry run. Tłumacza wybierasz w Bazarrze. Darmowy Tłumacz Google blokuje zbyt częste zapytania, więc przy całym filmie może odmówić. Gemini liczy zapytania na klucz: jeśli ten sam klucz ma inny program albo skrypt, limit jest wspólny.
 - **Jellyfin:** nowe napisy widać po około minucie. „Test” sprawdza też, czy Jellyfin zna pliki pod tymi samymi ścieżkami.
 - **Raport:** podaj adres Apprise w Powiadomieniach (Discord: `discord://id/token` z adresu webhooka). Raport przychodzi w sobotę o 19:00.
 

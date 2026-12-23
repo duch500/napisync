@@ -1,5 +1,18 @@
 # Changelog
 
+## Napisync 0.7.1
+
+Struktura bazy bez zmian. Nowych zmiennych w `.env` nie ma.
+
+- Klucz API tłumacza nie trafia już do Aktywności ani Logów. Bazarr podaje go w komunikacie o błędzie Gemini. Przy pierwszym starcie Napisync usuwa klucze z dawnych wpisów w bazie
+- Gdy spóźnione tłumaczenie się nie uda, a Bazarr skasował przy tym plik, poprzednie napisy wracają same
+- „Spóźnione napisy z Bazarra” pojawiają się w kolejce dopiero, gdy Bazarr skończył. Te zlecone kliknięciem nie czekają na godziny pracy
+- Lista „Inne napisy” pokazuje się sama od razu po pobraniu
+- Powód nieudanej podmiany albo tłumaczenia widać przy pliku, na przykład „Serwer Google jest przeciążony (503)”
+- „Inne napisy” mówią, którego języka dotyczą, i mają przełącznik języków. Przy napisach z Bazarra widać serwis i nazwę wydania
+- Góra strony osobno liczy zadania w kolejce i te, które czekają na godziny pracy. Przy tłumaczeniu widać procent i czas
+- „Test” Jellyfina podaje nazwy plików, których Jellyfin nie zna, gdy jest ich najwyżej 3
+
 ## Napisync 0.7.0
 
 Struktura bazy bez zmian. Nowych zmiennych w `.env` nie ma.
