@@ -61,9 +61,9 @@
 {% if features.DUBBARR %}<div class="card" data-sec="con"><h2>Dubbarr</h2><p class="mut">Napisync korzysta z tego, co Dubbarr usłyszał na ścieżkach dźwiękowych, i pokazuje stan dubbingu.</p>
   {{ inp('dubbarr_url', 'Adres', ph='http://192.168.1.10:6363') }}
   {{ inp('dubbarr_api_key', 'Klucz API', 'password', test='dubbarr') }}</div>{% endif %}
-<div class="card" data-sec="con"><h2>Jellyfin i Plex</h2><p class="mut">Nowe napisy widać od razu, bez czekania na skan biblioteki. Po połączeniu z Jellyfinem opisy filmów i seriali są w tym samym języku co w nim (pobiorą się same po zapisaniu).</p>
+<div class="card" data-sec="con"><h2>Jellyfin i Plex</h2><p class="mut">Nowe napisy pojawiają się bez czekania na skan biblioteki. W Jellyfinie trwa to około minuty, bo tyle odczekuje przed odświeżeniem. Po połączeniu z Jellyfinem opisy filmów i seriali są w tym samym języku co w nim (pobiorą się same po zapisaniu).</p>
   {{ inp('jellyfin_url', 'Adres Jellyfina', ph='http://192.168.1.10:8096') }}
-  {{ inp('jellyfin_api_key', 'Klucz API Jellyfina', 'password', 'W Jellyfinie: Panel sterowania → Klucze API.', test='jellyfin') }}
+  {{ inp('jellyfin_api_key', 'Klucz API Jellyfina', 'password', 'W Jellyfinie: Panel sterowania → Klucze API. Test porównuje też ścieżki plików.', test='jellyfin') }}
   {{ inp('plex_url', 'Adres Plexa', ph='http://192.168.1.10:32400') }}
   {{ inp('plex_token', 'Token Plexa', 'password') }}</div>
 <div class="card" data-sec="con"><h2>Ścieżki</h2><p class="mut">Potrzebne tylko, gdy programy widzą bibliotekę pod różnymi ścieżkami.</p>
@@ -113,9 +113,12 @@
   {% call act('Usuń wszystkie kopie', 'Żadnej dotychczasowej zmiany nie da się już cofnąć.') %}<button class="btn warn" type="button" data-post="/api/backups/clear" data-body='{"what":"all"}' data-confirm="Usunąć WSZYSTKIE kopie oryginałów? Żadnej dotychczasowej zmiany napisów nie da się już cofnąć, a poprzednich wersji nie będzie skąd odzyskać. Tego nie można cofnąć.">Usuń wszystkie</button>{% endcall %}</div>
 
 <div class="card" data-sec="not"><h2>Dokąd wysyłać</h2>
-  {{ area('notify_urls', 'Adresy Apprise', 'Jeden na linię: Discord, Pushover, ntfy, Telegram, e-mail. Zawierają tokeny, więc nie trafiają do logów ani historii.', 'discord://…') }}
+  {{ area('notify_urls', 'Adresy Apprise', 'Jeden na linię: Discord, Pushover, ntfy, Telegram, e-mail. Zawierają tokeny, więc po zapisaniu widać tylko ich końcówki. Kolejny adres dopisz w nowej linii.', 'discord://…') }}
   {% call act('Próbna wiadomość', 'Najpierw zapisuje ustawienia.') %}<button type="button" class="btn" id="test-notify">Wyślij</button>{% endcall %}</div>
-<div class="card" data-sec="not"><h2>O czym powiadamiać</h2>{% for k, n in events.items() if k != 'digest' and (k != 'generated' or features.GENERATE) %}
+<div class="card" data-sec="not"><h2>Raport tygodniowy</h2>
+  {{ tog('weekly_report', 'Wysyłaj raport', 'W sobotę o 19:00: co naprawiono, co czeka na ocenę, czego brakuje. Gdy serwer był wtedy wyłączony, raport przyjdzie po starcie, najpóźniej w niedzielę.') }}
+  {% call act('Raport na teraz', 'Wysyła bieżący stan na zapisane adresy.') %}<button type="button" class="btn" data-post="/api/settings/send-report">Wyślij raport teraz</button>{% endcall %}</div>
+<div class="card" data-sec="not"><h2>Wiadomości o pojedynczych plikach</h2>{% for k, n in events.items() if k != 'digest' and (k != 'generated' or features.GENERATE) %}
   <div class="f t"><div><label for="ev-{{ k }}">{{ n }}</label></div><span class="sw"><input type="checkbox" id="ev-{{ k }}" name="notify_events" value="{{ k }}" {{ 'checked' if k in s.notify_events }}><i></i></span></div>{% endfor %}</div>
 
 <div class="card" data-sec="sec"><h2>Logowanie</h2>

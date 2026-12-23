@@ -10,11 +10,12 @@ import os
 import collections
 import itertools
 import re
+import sqlite3
 import subprocess
 import threading
 import time
 
-from . import (arr, asr, bazarr, cc, clips, content, db, features, generate, history, languages, library, media, notify, pathfind, peer, plex, results, settings, subs,
+from . import (arr, asr, bazarr, cc, clips, content, db, features, generate, history, languages, library, media, notify, pathfind, peer, plex, report, results, settings, subs,
                sync, vocab, writer)
 
 log = logging.getLogger("subarr.engine")
@@ -123,6 +124,7 @@ class Engine:
         self.stopping = False
         self.started = False
         self.next_full_scan = 0
+        self.next_copy = 0
         self.paused = False
         self.unsure = None
         self.will_need = (None, [])     # (film, its embedded subtitles in the languages that are checked)
@@ -383,15 +385,27 @@ class Engine:
                 if now() >= self.next_full_scan:
                     self.next_full_scan = now() + interval
                     self.enqueue("full_scan")
-                if now() - float(settings.get("last_backup") or 0) > DAY:
-                    db.backup()
-                    settings.set("last_backup", now())
-                    self.enqueue("cleanup")
+                self.look_after_copy()
+                report.tick()
                 if self.offline and settings.checks_allowed(settings.local_now()):
                     self.retry_offline()
             except Exception:  # noqa: BLE001
                 log.exception("scheduler tick failed")
             time.sleep(60)
+
+    def look_after_copy(self):
+        """The daily copy of the database. One that failed is tried again in an hour."""
+        if now() - float(settings.get("last_backup") or 0) <= DAY or now() < self.next_copy:
+            return
+        self.next_copy = now() + 3600
+        try:
+            db.backup()
+        except (OSError, sqlite3.Error, db.BackupError) as e:
+            log.warning("database copy failed: %s", e)
+            db.log("failed", "Nie powstała kopia bazy", f"{e}. Starsze kopie zostają. Następna próba za godzinę.")
+            return
+        settings.set("last_backup", now())
+        self.enqueue("cleanup")
 
     # ------------------------------------------------------------- library
     def job_cleanup(self):

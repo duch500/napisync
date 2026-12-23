@@ -48,7 +48,7 @@ SETTINGS = {
     "accept_early": "Dopuszczalne wyprzedzenie", "sync_tolerance": "Zgodność punktów", "whisper_device": "Urządzenie Whispera",
     "check_model": "Model do sprawdzania", "cpu_threads": "Wątki procesora", "whisper_idle_minutes": "Zwalnianie pamięci",
     "clips_auto": "Klipy z wyprzedzeniem", "clip_max_mb": "Miejsce na klipy", "clip_max_days": "Klipy trzymane przez",
-    "notify_events": "Powiadomienia o", "notify_urls": "Adresy powiadomień", "auth_method": "Sposób logowania",
+    "weekly_report": "Raport tygodniowy", "notify_events": "Powiadomienia o", "notify_urls": "Adresy powiadomień", "auth_method": "Sposób logowania",
     "auth_required": "Wymagane logowanie", "path_mappings": "Ścieżki", "plex_path_mappings": "Ścieżki Jellyfina i Plexa",
     "sonarr_url": "Adres Sonarra", "radarr_url": "Adres Radarra", "bazarr_url": "Adres Bazarra", "jellyfin_url": "Adres Jellyfina",
     "plex_url": "Adres Plexa", "sonarr_api_key": "Klucz Sonarra", "radarr_api_key": "Klucz Radarra", "bazarr_api_key": "Klucz Bazarra",

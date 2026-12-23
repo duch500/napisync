@@ -250,7 +250,7 @@
     });
     $$("[data-test]").forEach((b) => b.addEventListener("click", async () => {
       const a = b.dataset.test, d = collect();
-      try { const j = await api("/api/settings/test/" + a, { url: d[a + "_url"], api_key: d[a + "_api_key"] }); toast("Połączono: " + a + " " + j.version); }
+      try { const j = await api("/api/settings/test/" + a, { url: d[a + "_url"], api_key: d[a + "_api_key"], mappings: d.plex_path_mappings }); toast("Połączono: " + a + " " + j.version); }
       catch (err) { toast(err.message, true); }
     }));
     const rk = $("#regen-key");
