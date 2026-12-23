@@ -16,7 +16,7 @@ Napisync sprawdza, czy napisy w bibliotece Sonarra i Radarra pasują do dźwięk
 - Dry run blokuje zapis w jednym miejscu, także dla zadań, które już czekały w kolejce.
 - Przed każdą zmianą powstaje kopia oryginału poza biblioteką. Każdą zmianę napisów można cofnąć, bajt w bajt.
 - Praca w tle odbywa się tylko w wybranych godzinach, żeby nie budzić dysków.
-- Plik wideo nie jest zmieniany. Usuwanie ścieżek i generowanie napisów Whisperem są wyłączone.
+- Plik wideo zmienia się tylko w jednym przypadku: gdy klikniesz „Wytnij CC”. Oryginał zostaje obok filmu, dopóki go nie usuniesz. Usuwanie ścieżek i generowanie napisów Whisperem są wyłączone.
 
 ## Instalacja
 
