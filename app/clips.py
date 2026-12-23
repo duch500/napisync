@@ -9,7 +9,7 @@ import re
 import shutil
 import time
 
-from . import db, media, settings, subs
+from . import db, kept, media, settings, subs
 
 LENGTH = 10      # seconds
 COUNT = 5
@@ -96,6 +96,7 @@ def usage():
 
 def prune(keep=None):
     """Too old, too many, or of a file that's gone. keep: the folder just made stays."""
+    kept.prune(float(settings.get("clip_max_days") or 14))
     if not os.path.isdir(root()):
         return
     there = []

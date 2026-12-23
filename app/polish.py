@@ -77,6 +77,8 @@ RULES = [(re.compile(a), b) for a, b in (
     (r"looks like a (.+?) framerate mismatch", r"zła liczba klatek: \1"),
     (r"([+-][\d.]+)s per hour, no known framerate mismatch", r"\1s na godzinę, nieznana przyczyna"),
     (r"Subtitles were timed for a different cut: (\d+) parts \((.*?)\)\.", r"Zrobione do innej wersji filmu: \1 części (\2)."),
+    (r"The gap jumps \(from ([+-][\d.]+)s to ([+-][\d.]+)s\), but a part of the film was measured at one spot only, so it isn't certain\.",
+     r"Różnica skacze (od \1s do \2s), ale część filmu zmierzono tylko w jednym miejscu, więc to nic pewnego."),
     (r"The gaps don't follow a pattern that can be fixed by shifting or stretching\.",
      "Różnice nie układają się w nic, co da się naprawić przesunięciem albo rozciągnięciem."),
     (r"The gap changes slowly, from ([+-][\d.]+)s to ([+-][\d.]+)s, but no framerate mix-up does that\.",

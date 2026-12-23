@@ -1,5 +1,14 @@
 # Changelog
 
+## Napisync 0.4.2
+
+Baza i ustawienia bez zmian.
+
+- Opisy filmów i seriali w języku z Jellyfina, jeśli jest połączony. Bez niego zostają opisy z Sonarra i Radarra
+- Napisy wbudowane w film są czytane raz dla wszystkich języków i zapamiętywane, więc sprawdzanie i klipy dużych filmów trwają krócej
+- Jedno odbiegające miejsce nie oznacza już „innej wersji filmu”: taki wynik trafia do oceny
+- Połączenie z Jellyfinem działa też wtedy, gdy ma on wyłączony stary sposób logowania
+
 ## Napisync 0.4.1
 
 Poprawki wyglądu. Baza i ustawienia bez zmian.

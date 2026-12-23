@@ -8,7 +8,7 @@ import tempfile
 
 import numpy as np
 
-from . import languages
+from . import kept, languages
 
 log = logging.getLogger("subarr.media")
 
@@ -142,16 +142,41 @@ def audio(path, audio_n=0, start=None, length=None):
 
 # ------------------------------------------------------------------ embedded subtitles
 
-def extract_sub(path, sub_n, fmt):
-    """Text of an embedded text subtitle track, converted to fmt ('srt' or 'ass'). None on failure."""
+def _read_subs(path, tracks):
+    """{(n, fmt): bytes} of these tracks, all in one pass."""
     with tempfile.TemporaryDirectory(dir=TMP_DIR) as tmp:
-        out = os.path.join(tmp, "s." + fmt)
-        r = run(["ffmpeg", "-nostdin", "-v", "error", "-i", path, "-map", f"0:s:{sub_n}", "-y", out], timeout=600)
-        if r.returncode != 0 or not os.path.isfile(out):
-            log.warning("subtitle extract failed (%s s:%s): %s", path, sub_n, r.stderr.decode(errors="replace")[-300:])
-            return None
-        with open(out, "rb") as f:
-            return f.read()
+        cmd = ["ffmpeg", "-nostdin", "-v", "error", "-i", path]
+        outs = {(n, fmt): os.path.join(tmp, f"{n}.{fmt}") for n, fmt in tracks}
+        for (n, _), out in outs.items():
+            cmd += ["-map", f"0:s:{n}", "-y", out]
+        r = run(cmd, timeout=1800)
+        if r.returncode != 0:
+            log.warning("subtitle extract failed (%s s:%s): %s", path, tracks, r.stderr.decode(errors="replace")[-300:])
+            return {}
+        got = {}
+        for k, out in outs.items():
+            if os.path.isfile(out):
+                with open(out, "rb") as f:
+                    got[k] = f.read()
+        return got
+
+
+def extract_sub(path, sub_n, fmt, also=()):
+    """Text of an embedded text subtitle track, converted to fmt ('srt' or 'ass'). None on failure.
+
+    ffmpeg has to read the whole film for it, which takes minutes for a big one on a NAS. So `also`, the other tracks
+    [(n, fmt)] that will be needed, are read in the same pass, and all of them are kept for next time (kept.py)."""
+    want = (sub_n, fmt)
+    data = kept.get(path, *want)
+    if data is not None:
+        return data
+    tracks = [want] + [t for t in dict.fromkeys(also) if t != want][:7]
+    got = _read_subs(path, tracks)
+    if want not in got and len(tracks) > 1:      # one of the others may be to blame
+        got = _read_subs(path, [want])
+    for t, x in got.items():
+        kept.put(path, *t, x)
+    return got.get(want)
 
 
 def picture_timings(path, sub_n):

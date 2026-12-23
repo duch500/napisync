@@ -118,6 +118,7 @@ class Engine:
         self.started = False
         self.next_full_scan = 0
         self.paused = False
+        self.will_need = (None, [])     # (film, its embedded subtitles in the languages that are checked)
         self.lane = self.taken = "urgent"   # which lane the running job came from; of the job taken last
         self.offline = {}   # library folder that doesn't answer -> since when
         self.parked = []    # (folder, job) waiting for it to come back
@@ -461,6 +462,7 @@ class Engine:
         except Exception:  # noqa: BLE001 - tags are only a hint for anime detection
             tag_names = {}
         listed = c.items()
+        described = plex.descriptions(app)       # None: Jellyfin didn't answer
         for it in listed:
             iid = it["id"]
             seen.add(iid)
@@ -470,6 +472,13 @@ class Engine:
                     "original_language": (it.get("originalLanguage") or {}).get("name") or "",
                     "tags": [tag_names[t] for t in it.get("tags") or [] if tag_names.get(t)],
                     "has_poster": bool(imgs.get("poster")), "has_fanart": bool(imgs.get("fanart"))}
+            text = plex.description_of(described, it)
+            if described is None:
+                had = db.q1("SELECT meta FROM items WHERE app=? AND item_id=?", (app, iid)) or {}
+                had = db.jload(had.get("meta"), {}) or {}
+                text = had.get("overview") if had.get("overview_from") == "jellyfin" else None
+            if text:
+                meta.update(overview=text, overview_from="jellyfin")
             files = (it.get("statistics") or {}).get("episodeFileCount") if app == "sonarr" else \
                 (1 if it.get("hasFile") else 0)
             db.x("INSERT INTO items (app, item_id, title, sort_title, year, path, meta, file_count, last_sync, enabled) "
@@ -866,6 +875,8 @@ class Engine:
         else:
             emb = [s for s in info["subs"] if s["lang"] == target and (settings.get("check_forced") or not s["forced"])]
             text = [s for s in emb if s["text"]]
+            self.will_need = (local, [(s["n"], "ass" if s["codec"] in ("ass", "ssa") else "srt") for s in info["subs"]
+                                      if s["text"] and s["lang"] in languages.wanted()])
             if text:
                 s = sorted(text, key=lambda s: (s["sdh"], not s["default"]))[0]
                 src = {"kind": "embedded", "n": s["n"], "codec": s["codec"],
@@ -1203,7 +1214,8 @@ class Engine:
             sub = subs.parse(subs.decode(data, src.get("lang")), subs.fmt_of(src["path"]))
             sub.sha = writer.sha(data)      # writing is only allowed over exactly these bytes
             return sub
-        data = media.extract_sub(local, src["n"], src["fmt"])
+        film, tracks = self.will_need
+        data = media.extract_sub(local, src["n"], src["fmt"], tracks if film == local else ())
         if data is None:
             raise RuntimeError("ffmpeg couldn't extract the embedded track")
         subs.check_size(len(data))

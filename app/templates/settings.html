@@ -61,7 +61,7 @@
 {% if features.DUBBARR %}<div class="card" data-sec="con"><h2>Dubbarr</h2><p class="mut">Napisync korzysta z tego, co Dubbarr usłyszał na ścieżkach dźwiękowych, i pokazuje stan dubbingu.</p>
   {{ inp('dubbarr_url', 'Adres', ph='http://192.168.1.10:6363') }}
   {{ inp('dubbarr_api_key', 'Klucz API', 'password', test='dubbarr') }}</div>{% endif %}
-<div class="card" data-sec="con"><h2>Jellyfin i Plex</h2><p class="mut">Nowe napisy widać od razu, bez czekania na skan biblioteki.</p>
+<div class="card" data-sec="con"><h2>Jellyfin i Plex</h2><p class="mut">Nowe napisy widać od razu, bez czekania na skan biblioteki. Po połączeniu z Jellyfinem opisy filmów i seriali są w tym samym języku co w nim (od następnej synchronizacji).</p>
   {{ inp('jellyfin_url', 'Adres Jellyfina', ph='http://192.168.1.10:8096') }}
   {{ inp('jellyfin_api_key', 'Klucz API Jellyfina', 'password') }}
   {{ inp('plex_url', 'Adres Plexa', ph='http://192.168.1.10:32400') }}

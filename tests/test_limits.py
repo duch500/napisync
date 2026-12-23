@@ -57,6 +57,28 @@ ted = judge([-0.32, -0.18, -0.46, -0.62, -0.47], timing=False)
 check(ted["kind"] == "in_sync", f"Ted, English, measured on the real file: fine -> {ted['detail']}")
 loki = judge([-0.17, -0.14, -0.19, -0.23, -0.59], timing=False)
 check(loki["kind"] == "in_sync", f"Loki S01E02, English, measured on the real file: fine -> {loki['detail']}")
+
+
+def jumps(offsets, heard=lambda t: None, text=True):
+    """classify() for spots 500 s apart; heard(t): the gap measured when the place of a jump is looked for, or None."""
+    c = sync.Checker(None, subs.Subtitle("srt", []), "eng", "eng", 3000, CFG, transcribe=1, vad=1, timing_only=not text)
+    c.measure = lambda t: {"t": t, "status": "nospeech"} if heard(t) is None else {"t": t, "status": "ok", "offset": heard(t)}
+    c.locate_cut = lambda sg, cues: (sg["from"] + sg["to"]) / 2
+    c.windows = [{"t": 300.0 + 500 * i, "offset": o, "status": "ok", "mode": "text"} for i, o in enumerate(offsets)]
+    return c.classify(list(c.windows), c.tol)
+
+
+# B37: John Wick, English, measured on the real file. The subtitle fits (judged by ear), but it was called 3 parts
+wick = jumps([-0.01, 0.43, 0.02])
+check(wick["kind"] == "review" and "+0.43" in wick["detail"], f"one spot that disagrees is no other cut -> {wick['kind']}: {wick['detail']}")
+v = jumps([0.0, 0.0, 0.0, 0.0, 45.0])
+check(v["kind"] == "review", f"...however far off it is, when nothing around it says the same -> {v['kind']}: {v['detail']}")
+v = jumps([2.0, 2.0, 2.0, 2.0, 47.0])
+check(v["kind"] == "review", f"...also when the rest is late -> {v['kind']}: {v['detail']}")
+v = jumps([0.0, 0.0, 0.0, 0.0, 45.0], lambda t: 45.0 if t > 2000 else 0.0)
+check(v["kind"] == "cut" and len(v["segments"]) == 2, f"a jump heard at a second spot is one -> {v['detail']}")
+v = jumps([0.0, 0.0, 45.0, 45.0])
+check(v["kind"] == "cut", f"two spots on each side are enough -> {v['detail']}")
 v = judge([0.05, 0.0, 0.42, 0.02, 0.04])
 check(v["kind"] == "review", f"one spot off: nobody knows, and nothing is moved -> {v['kind']}: {v['detail']}")
 check(judge([0.6, 0.65, 0.6, 0.62])["kind"] == "offset" and judge([0.6, 0.65, 0.6, 0.62], tolerance=0.75)["kind"] == "in_sync",
