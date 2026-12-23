@@ -504,7 +504,7 @@ with TestClient(app, base_url="http://localhost") as c:
     # ---- pages
     for p in ("/series", "/movies", "/item/sonarr/1", "/queue", "/queue?tab=fixed", "/activity", "/settings"):
         r = c.get(p)
-        check(r.status_code == 200 and "Subarr" in r.text, f"page {p} renders")
+        check(r.status_code == 200 and "duch500" in r.text and "</html>" in r.text, f"page {p} renders")
     r = c.get("/item/sonarr/1")
     check("Sprawdź wszystko" in r.text and "sacts" in r.text and "Sprawdź cały sezon" in r.text, "show and season headers have Check all")
     check("Szczegóły pomiaru" in r.text and "Wróć do poprzedniej wersji" in r.text, "item page shows checked spots and restore")
