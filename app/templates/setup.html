@@ -13,4 +13,4 @@
   <label class="field">{{ _('Repeat the password') }}<input type="password" name="password2" autocomplete="new-password" minlength="8" required></label>
   <button class="btn pri">{{ _('Save and continue') }}</button>
 </form>{% endblock %}
-{% block langs %}<nav class="langs" aria-label="{{ _('Language') }}">{% for k, n in UI.items() %}<a href="?lang={{ k }}" lang="{{ k }}"{% if k == ui() %} aria-current="true"{% endif %}>{{ n }}</a>{% endfor %}</nav>{% endblock %}
+{% block langs %}<div class="langs" role="navigation" aria-label="{{ _('Language') }}">{% for k, n in UI.items() %}<a href="?lang={{ k }}" lang="{{ k }}"{% if k == ui() %} aria-current="true"{% endif %}>{{ n }}</a>{% endfor %}</div>{% endblock %}
