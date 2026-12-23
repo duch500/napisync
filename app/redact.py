@@ -6,7 +6,7 @@ import sqlite3
 from . import db, settings
 from .words import say
 
-HIDDEN = "[ukryte]"
+HIDDEN = "[***]"
 _PARAM = re.compile(r"(?i)\b(api_?key|x-[a-z-]*(?:key|token)|token|password)(\"?'?\s*[=:]\s*\"?'?)[^&\s\"',;}]+")
 _URL_KEY = re.compile(r"(?i)([?&](?:key|access_token|sig)=)[^&\s\"'\\,;}]+")      # what others call it in an address
 _GOOGLE = re.compile(r"\b(?:AIza|AQ\.)[\w-]{20,}")

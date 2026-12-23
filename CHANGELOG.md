@@ -10,6 +10,9 @@ No change of the database, no new variables in `.env`.
 - Documentation in English and Polish, screenshots, issue forms
 - Each image is tried out before it's published: from an empty folder to the first film measured by a real Whisper
 - `.env.example` and `docker-compose.yml` are in English. Without `TZ` in `.env` the time zone is now UTC, not Poland's. It can be changed in Settings
+- First steps: if a folder isn't found, but one of the same name is mounted elsewhere, Napisync tells you what to enter
+- With English pages, a corrected copy of a track inside the video is called `Movie.Corrected by Napisync.en.srt`. With Polish pages, and for copies already made, the name stays
+- Diagnostics no longer shows Polish words on English pages. Keys hidden in the logs are shown as `[***]`
 
 ## Napisync 0.8.0
 

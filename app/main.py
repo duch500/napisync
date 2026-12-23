@@ -16,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
 
-from . import arr, asr, auth, bazarr, clips, db, features, history, i18n, languages, logs, notify, peer, plex, redact, report, results, settings, vocab, writer
+from . import arr, asr, auth, bazarr, clips, db, features, history, i18n, languages, logs, notify, pathfind, peer, plex, redact, report, results, settings, vocab, writer
 from .engine import JOB_NAMES, engine, job_text
 from .i18n import say
 
@@ -738,7 +738,9 @@ def look_at_folders(mappings):
             except PermissionError:
                 full, text = False, i18n.t("Napisync has no permission to read this folder. Check the user and group in the .env file.")
             except OSError:
-                full, text = False, i18n.t("Not found. Mount the library under the same path as in Sonarr, or enter the paths below.")
+                full, there = False, pathfind.same_name(p)
+                text = i18n.t("Not found, but there is a folder of the same name: {folder}. If that's the one, enter below: {line}", folder=there, line=f"{p}={there}") if there else \
+                    i18n.t("Not found. Mount the library under the same path as in Sonarr, or enter the paths below.")
             out.append({"path": p, "local": local, "ok": full, "text": text})
     return out
 
@@ -1558,11 +1560,11 @@ def api_diagnostics():
         local = settings.map_path(it["path"])
         exists = os.path.isdir(local)
         add(i18n.t("Path ({it})", it=it['title']), exists,
-            f"w Sonarrze/Radarrze {it['path']}, w Napisync {local}: " + ("jest" if exists else
+            i18n.t("in Sonarr or Radarr {path}, in Napisync {local}:", path=it["path"], local=local) + " " + (i18n.t("found") if exists else
             i18n.t("NOT THERE. Mount the library under the same path Sonarr uses, or add a path mapping.")))
         if exists:
             add(i18n.t("Access to the library"), os.access(local, os.W_OK),
-                "odczyt i zapis" if os.access(local, os.W_OK) else i18n.t("read-only: checking works, fixing doesn't"))
+                i18n.t("reading and writing") if os.access(local, os.W_OK) else i18n.t("read-only: checking works, fixing doesn't"))
         checked += 1
         if checked >= 3:
             break

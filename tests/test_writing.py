@@ -242,6 +242,16 @@ engine.enqueue("check_now", "radarr", 21)
 T.drain()
 f = state(21)
 check(f["status"] == "in_sync" and db.jload(f["source"])["path"].endswith(name), f"it's the one checked from now on -> {f['status']}")
+settings.set("ui_language", "en")
+check(os.path.basename(writer.fixed_path(video, "eng", "srt")) == name, "a copy made before the pages changed their language is still the one that gets corrected")
+film(22, cues=None, subs=[("eng", [c for c in LATE if c[1] < 400])])
+f = fix(22)
+engine.enqueue("check_now", "radarr", 22)
+T.drain()
+f = state(22)
+settings.set("ui_language", "pl")
+check(sorted(os.listdir(f"{MEDIA}/22")) == ["F.Corrected by Napisync.en.srt", "F.mkv"] and f["status"] == "in_sync" and
+      db.jload(f["source"])["path"].endswith("Napisync.en.srt"), f"with English pages the name is English, and it is found again -> {os.listdir(f'{MEDIA}/22')}, {f['status']}")
 
 # ------------------------------------------------------------------ nothing old is deleted by itself, symbolic links stay
 db.x("UPDATE changes SET ts=1")

@@ -220,8 +220,8 @@ TEXTS = {
     "Click to stop checking it": "Kliknij, żeby przestać sprawdzać",
     "Monitored": "Monitorowane",
     "Monitor": "Monitoruj",
-    "This title isn't monitored, so Napisync doesn't check it on its own. “Monitor” checks all its files now and every new one, “Check” only the file you choose.":
-        "Tytuł nie jest monitorowany, więc Napisync nie sprawdza go sam. „Monitoruj” sprawdzi wszystkie pliki teraz i każdy nowy, a „Sprawdź” tylko wybrany plik.",
+    "This title isn't monitored, so Napisync doesn't check it on its own. “Monitor” checks all its files and every new one during working hours, “Check” only the file you choose, right away.":
+        "Tytuł nie jest monitorowany, więc Napisync nie sprawdza go sam. „Monitoruj” sprawdzi w godzinach pracy wszystkie pliki i każdy nowy, a „Sprawdź” od razu tylko wybrany plik.",
     "Expand all": "Rozwiń wszystkie",
     "Specials": "Odcinki specjalne",
     "Season ": "Sezon ",
@@ -523,8 +523,8 @@ TEXTS = {
     "One per line: path in Sonarr=path in Napisync": "Jedna na linię: ścieżka w Sonarrze=ścieżka w Napisync",
     "One per line: path in Sonarr=path in Jellyfin": "Jedna na linię: ścieżka w Sonarrze=ścieżka w Jellyfinie",
     "Webhooks": "Webhooki",
-    "New files join the queue without waiting for a scan. In Sonarr and Radarr: Settings → Connect → Webhook, tick On Import and On Upgrade.":
-        "Nowe pliki trafiają do kolejki bez czekania na skan. W Sonarrze i Radarrze: Settings → Connect → Webhook, zaznacz On Import i On Upgrade.",
+    "New files join the queue without waiting for a scan. In Sonarr and Radarr: Settings → Connect → Webhook, tick On File Import and On File Upgrade.":
+        "Nowe pliki trafiają do kolejki bez czekania na skan. W Sonarrze i Radarrze: Settings → Connect → Webhook, zaznacz On File Import i On File Upgrade.",
     "Address for Sonarr": "Adres dla Sonarra",
     "Address for Radarr": "Adres dla Radarra",
     "Webhook token": "Token webhooka",
@@ -983,11 +983,16 @@ TEXTS = {
     "These subtitles haven't been rated.": "Tych napisów nie oceniono.",
     "Enter the shift in seconds.": "Podaj przesunięcie w sekundach.",
     "Leave at least one language.": "Zostaw przynajmniej jeden język.",
+    "in Sonarr or Radarr {path}, in Napisync {local}:": "w Sonarrze lub Radarrze {path}, w Napisync {local}:",
+    "found": "jest",
     "NOT THERE. Mount the library under the same path Sonarr uses, or add a path mapping.":
         "NIE MA. Podłącz bibliotekę pod tą samą ścieżką, której używa Sonarr, albo dodaj mapowanie ścieżek.",
+    "reading and writing": "odczyt i zapis",
     "read-only: checking works, fixing doesn't": "tylko odczyt: sprawdzanie działa, naprawianie nie",
     "Napisync has no permission to read this folder. Check the user and group in the .env file.":
         "Napisync nie ma prawa czytać tego folderu. Sprawdź użytkownika i grupę w pliku .env.",
+    "Not found, but there is a folder of the same name: {folder}. If that's the one, enter below: {line}":
+        "Nie znaleziono, ale jest folder o tej samej nazwie: {folder}. Jeśli to ten, wpisz poniżej: {line}",
     "Not found. Mount the library under the same path as in Sonarr, or enter the paths below.":
         "Nie znaleziono. Podłącz bibliotekę pod tą samą ścieżką co w Sonarrze albo wpisz ścieżki poniżej.",
     "Bazarr is translating": "Bazarr tłumaczy",
@@ -1039,6 +1044,7 @@ TEXTS = {
     "There is no title “{title}” in Napisync. Type it exactly as on the list.":
         "Nie ma tytułu „{title}” w Napisync. Wpisz go dokładnie tak, jak na liście.",
     "Usage: python -m app.timings \"Title\"": "Użycie: python -m app.timings \"Tytuł\"",
+    "Corrected by Napisync": "Poprawione Napisync",
 }
 
 # Sentences kept in the database in English (say() in the code)
@@ -1273,32 +1279,32 @@ MESSAGES = {
     "The file has no CC marker that Napisync can cut out.": "W pliku nie ma znacznika CC, który Napisync umie wyciąć.",
     "This file has a newer change: undo that one first.": "Ten plik ma nowszą zmianę: najpierw cofnij ją.",
     "Frames with CC: {found}. Picture, sound and subtitles unchanged.": "Klatki z CC: {found}. Obraz, dźwięk i napisy bez zmian.",
+    "Bazarr can't find the video file: check Bazarr's path mappings and that the folder is mounted in Bazarr's container (Bazarr → System → Status lists folders it can't reach)":
+        "Bazarr nie widzi pliku filmu. Sprawdź w Bazarrze mapowanie ścieżek i to, czy folder jest zamontowany w jego kontenerze (Bazarr → System → Status pokazuje foldery, do których nie sięga)",
     "Dubbarr is replacing this file; the new one is checked when it arrives.":
         "Dubbarr podmienia ten plik. Nowy zostanie sprawdzony, gdy się pojawi.",
-    "Bazarr doesn't have this {x} yet, even after asking it to sync from {x2}":
-        "Bazarr nadal nie zna tego tytułu, choć został poproszony o synchronizację ({x2}).",
-    "Path mapping added automatically": "Dodano mapowanie ścieżek",
+    "This feature is switched off in Napisync.": "Ta funkcja jest wyłączona w Napisync.",
+    "the subtitle can't be fixed": "napisów nie da się naprawić",
     "Bazarr has no languages profile with your language: create one in Bazarr → Settings → Languages, then try again":
         "Bazarr nie ma profilu z Twoim językiem. Utwórz go w Bazarr → Settings → Languages i spróbuj ponownie",
+    "Two measurements": "Dwa pomiary",
     "Bazarr doesn't have this {what} yet: let Bazarr sync with {x} (Bazarr → System → Tasks), then try again":
         "Bazarr nie zna jeszcze tego tytułu. Uruchom w nim synchronizację z {x} (Bazarr → System → Tasks) i spróbuj ponownie",
-    "This feature is switched off in Napisync.": "Ta funkcja jest wyłączona w Napisync.",
+    "Bazarr doesn't have this {x} yet, even after asking it to sync from {x2}":
+        "Bazarr nadal nie zna tego tytułu, choć został poproszony o synchronizację ({x2}).",
     "this {what} has no languages profile in Bazarr, so Bazarr can't search for it: open it in Bazarr, set a languages profile, then try again":
         "ten tytuł nie ma w Bazarrze profilu językowego, więc Bazarr go nie szuka. Ustaw mu profil w Bazarrze i spróbuj ponownie",
     "Agrees with the subtitles": "Zgadza się z napisami",
-    "{title} keeps files under {root}; in Napisync that's {best} ({votes} of {sample} folders checked were found there). Change it in Settings if wrong.":
-        "{title} trzyma pliki w {root}, a w Napisync to {best} (znalezione foldery: {votes} z {sample} sprawdzonych). Jeśli to pomyłka, zmień to w Ustawieniach.",
     "the file is hardlinked (probably still seeding), so it wasn't rewritten":
         "plik ma drugie dowiązanie (hardlink), pewnie nadal jest udostępniany, więc zostaje bez zmian",
     "the remuxed file didn't check out (tracks or length changed)": "przepakowany plik nie przeszedł kontroli (inne ścieżki albo długość)",
-    "Bazarr hit an error searching for this {what} ({err}). Bazarr → System → Logs has the details; often it's a subtitle provider failing or Bazarr not being able to read the file":
-        "Bazarr zgłosił błąd przy szukaniu ({err}). Szczegóły są w Bazarr → System → Logs. Zwykle zawodzi serwis z napisami albo Bazarr nie widzi pliku filmu",
-    "Two measurements": "Dwa pomiary",
     "Napisync can't write next to the video (media read-only?).":
         "Napisync nie może zapisać pliku obok filmu. Biblioteka jest chyba tylko do odczytu.",
-    "Bazarr can't find the video file: check Bazarr's path mappings and that the folder is mounted in Bazarr's container (Bazarr → System → Status lists folders it can't reach)":
-        "Bazarr nie widzi pliku filmu. Sprawdź w Bazarrze mapowanie ścieżek i to, czy folder jest zamontowany w jego kontenerze (Bazarr → System → Status pokazuje foldery, do których nie sięga)",
-    "the subtitle can't be fixed": "napisów nie da się naprawić",
+    "Bazarr hit an error searching for this {what} ({err}). Bazarr → System → Logs has the details; often it's a subtitle provider failing or Bazarr not being able to read the file":
+        "Bazarr zgłosił błąd przy szukaniu ({err}). Szczegóły są w Bazarr → System → Logs. Zwykle zawodzi serwis z napisami albo Bazarr nie widzi pliku filmu",
+    "{title} keeps files under {root}; in Napisync that's {best} ({votes} of {sample} folders checked were found there). Change it in Settings if wrong.":
+        "{title} trzyma pliki w {root}, a w Napisync to {best} (znalezione foldery: {votes} z {sample} sprawdzonych). Jeśli to pomyłka, zmień to w Ustawieniach.",
+    "Path mapping added automatically": "Dodano mapowanie ścieżek",
 }
 
 # one, 2-4, 5 and more

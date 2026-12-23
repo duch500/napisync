@@ -3,6 +3,7 @@
 Run:  python -m tests.test_welcome
 """
 import os
+import shutil
 import tempfile
 
 os.environ["SUBARR_CONFIG"] = tempfile.mkdtemp(prefix="napisync-new-")
@@ -62,6 +63,15 @@ with TestClient(main.app, base_url="http://localhost") as c:
     look = lambda maps="": c.post("/api/welcome/folders", headers=H, json={"path_mappings": maps}).json()["folders"]
     f = look()[0]
     check(not f["ok"] and "Not found" in f["text"], f"a folder that isn't there -> {f}")
+    check("/films=" not in f["text"], "nothing of that name anywhere: no guess")
+    os.environ["SUBARR_SEARCH_ROOTS"] = MEDIA
+    os.makedirs(f"{MEDIA}/video/films/First (2020)")
+    f = look()[0]
+    check(not f["ok"] and f"/films={MEDIA}/video/films" in f["text"], f"a folder of the same name elsewhere is suggested -> {f}")
+    os.makedirs(f"{MEDIA}/old/films/Other")
+    check("/films=" not in look()[0]["text"], "two of them: no guess")
+    shutil.rmtree(f"{MEDIA}/video")
+    shutil.rmtree(f"{MEDIA}/old")
     f = look(f"/films={MEDIA}/movies")[0]
     check(f["ok"] and "permission to write" in f["text"] and f["local"] == f"{MEDIA}/movies", f"found under another path -> {f}")
     f = look(f"/films={MEDIA}/empty")[0]

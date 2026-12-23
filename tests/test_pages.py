@@ -103,7 +103,7 @@ def visible(html):
 
 
 # names of other programs' buttons and of things that have no other name
-OTHERS = ("Settings → Connect → Webhook", "On Import", "On Upgrade", "Settings → General → Security", "Show Advanced", "Headers",
+OTHERS = ("Settings → Connect → Webhook", "On File Import", "On File Upgrade", "Settings → General → Security", "Show Advanced", "Headers",
           "docker logs", "Dry run", "Live", "English", "Harry Potter and the", NASTY)
 
 film(1, {"pl": SAID, "en": SAID}, "Aaa")
@@ -276,7 +276,7 @@ with TestClient(main.app, base_url="http://localhost") as c:
     import logging
     logging.getLogger("subarr.x").warning("radarr api_key=tajny123 <b>x</b>")
     page = get("/logs?level=WARNING")
-    check("tajny123" not in page and "[ukryte]" in page and "&lt;b&gt;x" in page, "logs: no keys, no markup")
+    check("tajny123" not in page and "[***]" in page and "&lt;b&gt;x" in page, "logs: no keys, no markup")
     check(TestClient(main.app, base_url="http://localhost").get("/logs", follow_redirects=False).status_code == 303, "logs need the login")
     csp = c.get("/movies").headers["content-security-policy"]
     check("script-src 'self'" in csp and "unsafe" not in csp.split("script-src")[1].split(";")[0] and not re.search(r"<script(?![^>]*(src=|application/json))", get("/settings")), "no inline scripts")

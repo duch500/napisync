@@ -54,6 +54,13 @@ def find_dirs(names, roots, depth=5):
     return found
 
 
+def same_name(path):
+    """The one mounted folder with the same name as this one of Sonarr's or Radarr's, or None. Only a suggestion."""
+    name = os.path.basename(path.rstrip("/"))
+    hits = find_dirs({name}, search_roots(), depth=3)[name] if name else []
+    return hits[0] if len(hits) == 1 else None
+
+
 def auto_map(app):
     """Add mappings for roots Subarr can't see. Returns the list of (arr_root, local_root) added."""
     items = [i for i in db.q("SELECT path FROM items WHERE app=? AND path IS NOT NULL AND path!=''", (app,))]

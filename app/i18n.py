@@ -76,7 +76,7 @@ def js_texts():
 
 
 def plural(n, word):
-    """3, "file" -> "3 files", "3 pliki"."""
+    """3, "file" -> "3 files", or the Polish form for that number."""
     if ui() == "pl":
         one, few, many = pl.PLURALS[word]
         return f"{n} " + (one if n == 1 else few if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14 else many)

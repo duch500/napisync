@@ -65,7 +65,7 @@
 <div class="card" data-sec="con"><h2>{{ _('Paths') }}</h2><p class="mut">{{ _('Only needed when the programs see the library under different paths.') }}</p>
   {{ area('path_mappings', _('Sonarr and Radarr'), _('One per line: path in Sonarr=path in Napisync'), '/tv=/media/tv') }}
   {{ area('plex_path_mappings', _('Jellyfin and Plex'), _('One per line: path in Sonarr=path in Jellyfin'), '/tv=/data/tv') }}</div>
-<div class="card" data-sec="con"><h2>{{ _('Webhooks') }}</h2><p class="mut">{{ _('New files join the queue without waiting for a scan. In Sonarr and Radarr: Settings → Connect → Webhook, tick On Import and On Upgrade.') }}</p>
+<div class="card" data-sec="con"><h2>{{ _('Webhooks') }}</h2><p class="mut">{{ _('New files join the queue without waiting for a scan. In Sonarr and Radarr: Settings → Connect → Webhook, tick On File Import and On File Upgrade.') }}</p>
   {{ copyfield(_('Address for Sonarr'), base_url ~ '/api/webhook/sonarr') }}
   {{ copyfield(_('Address for Radarr'), base_url ~ '/api/webhook/radarr') }}
   {% call act(_('Webhook token'), _('Switch on Show Advanced and add an X-Webhook-Token header with this value under Headers. The token is shown only once. ') ~ (_('A token is set.') if s.webhook_token else _('There is no token yet, so webhooks are refused.'))) %}

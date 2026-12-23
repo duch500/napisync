@@ -39,6 +39,9 @@ none = keys.plurals() - set(pl.PLURALS)
 check(not none, f"every counted word has its plurals -> {none}")
 left = [f"{os.path.basename(p)}: {line.strip()[:70]}" for p in keys.files() for line in keys.read(p).splitlines() if POLISH.search(line) and "from before 0.8.0" not in line]
 check(not left, f"no Polish outside the dictionary -> {left}")
+PLAIN = re.compile(r"\b(jest|odczyt|zapis|ukryte|poprawione|brak|gotowe|nieznany|sonarrze|radarrze|napisy|plik|pliki|godziny)\b", re.I)      # Polish without its letters
+left = [f"{os.path.basename(p)}: {line.strip()[:70]}" for p in keys.files() for line in keys.read(p).splitlines() if PLAIN.search(line)]
+check(not left, f"...nor Polish words that have no Polish letters -> {left}")
 
 # ------------------------------------------------------------------ stored sentences
 fill = lambda text: re.sub(r"\{(\w+)\}", lambda m: "Q" + m[1] + "7", text)      # noqa: E731
@@ -136,6 +139,9 @@ with TestClient(main.app, base_url="http://localhost") as c:
     check(b["now"]["title"] == "Subtitles with corrected timing" and "Undo" in page or "Go back to the previous version" in page, "the window that asks before undoing")
     r = c.post("/api/planned/apply", headers=H, json={"ids": []})
     check(not POLISH.search(r.text), f"answers to a click -> {r.text[:90]}")
+    look = c.post("/api/diagnostics", headers=H).json()["checks"]
+    said = " | ".join(f"{x['name']}: {x['msg']}" for x in look)
+    check("Path (" in said and not POLISH.search(said) and not WORDS.search(said) and not PLAIN.search(said), f"Diagnostics in English -> {said[:200]}")
     check("Language of the pages" in c.get("/history").text and "Polski → English" in c.get("/history").text, "History says the language was changed")
     c.post("/api/settings", headers=H, json={"ui_language": "pl"})
     page = c.get("/item/radarr/2").text

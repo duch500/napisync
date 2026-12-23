@@ -73,7 +73,7 @@
       {% else %}<button class="btn pri" type="button" data-post="/api/items/enable" data-body='{"app":"{{ app_name }}","ids":[{{ item.item_id }}]}'>{{ ic('mon') }}{{ _('Monitor') }}</button>{% endif %}</div>
     {% if item.m.overview %}<p class="over">{{ item.m.overview }}</p>{% endif %}</div>
 </div>
-{% if not item.enabled %}<div class="flash info">{{ _('This title isn\'t monitored, so Napisync doesn\'t check it on its own. “Monitor” checks all its files now and every new one, “Check” only the file you choose.') }}</div>{% endif %}
+{% if not item.enabled %}<div class="flash info">{{ _('This title isn\'t monitored, so Napisync doesn\'t check it on its own. “Monitor” checks all its files and every new one during working hours, “Check” only the file you choose, right away.') }}</div>{% endif %}
 {% if seasons|length > 1 %}<div><button type="button" class="btn sm" data-toggle-all="details.srow">{{ _('Expand all') }}</button></div>{% endif %}
 {% for season, files in seasons.items() %}
 {% set sname = _('Specials') if season == 0 else _('Season ') ~ season %}

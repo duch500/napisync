@@ -18,13 +18,12 @@ import threading
 import time
 from contextlib import contextmanager
 
-from . import cc, db, features, history, languages, media, peer, settings, subs
+from . import cc, db, features, history, i18n, languages, media, peer, settings, subs
 from .words import say
 
 log = logging.getLogger("subarr.writer")
 BACKUP_DIR = ".subarr-backup"
 MAX_BYTES = 200 * 1024 * 1024      # nothing bigger is read into memory
-FIXED = "Poprawione Napisync"      # in the name of a file made from a track inside the video
 _undo = threading.local()
 LATE_LIMIT = 24 * 3600     # seconds after which an order to Bazarr is taken for dead
 SAME_TEXT = ("retime", "clean", "manual")      # changes that mustn't add or lose a single word
@@ -100,8 +99,13 @@ def target_path(video, lang, ext):
 
 
 def fixed_path(video, lang, ext):
-    """For a corrected copy of a track inside the video: a name of its own, so players show which one is which."""
-    return ".".join([os.path.splitext(video)[0], FIXED, languages.file_code(lang), ext])
+    """For a corrected copy of a track inside the video: a name of its own, so players show which one is which.
+    The name is in the language of the pages; a copy that is already there keeps the name it has."""
+    made = []
+    for code in dict.fromkeys((i18n.ui(), *i18n.UI)):
+        with i18n.using(code):
+            made.append(".".join([os.path.splitext(video)[0], i18n.t("Corrected by Napisync"), languages.file_code(lang), ext]))
+    return next((p for p in made if os.path.lexists(p)), made[0])
 
 
 def writable(path):
