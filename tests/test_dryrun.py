@@ -24,8 +24,9 @@ check(not (features.GENERATE or features.REMOVE_TRACKS or features.DUBBARR), "in
 here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 risky = re.compile(r"os\.(remove|unlink|rename|renames|replace|rmdir|removedirs|link|symlink|truncate|utime|chmod|chown)\(|"
                    r"shutil\.(move|copy\w*|rmtree)|(?<!\w)open\([^)\n]*,\s*[\"'][rwxab+]*[wxa+]|\.write_(text|bytes)\(|\.unlink\(")
-# not library files: old database copies, cached posters, the Whisper process's own socket
-allowed = {"db.py": 1, "asr.py": 2, "main.py": 2}
+# not library files: old database copies, cached posters, the Whisper process's own socket, clips made for judging
+# (clips.py and kept.py work only in their own folders under /config: see below)
+allowed = {"db.py": 2, "asr.py": 2, "main.py": 2, "clips.py": 6, "kept.py": 3}
 stray = {}
 for name in sorted(os.listdir(os.path.join(here, "app"))):
     if not name.endswith(".py") or name == "writer.py":
@@ -35,6 +36,10 @@ for name in sorted(os.listdir(os.path.join(here, "app"))):
     if len(hits) != allowed.get(name, 0):
         stray[name] = hits
 check(not stray, f"only writer.py changes library files -> {stray}")
+from app import clips, kept  # noqa: E402
+check(kept.root().startswith(T.CFG + os.sep), "the texts of embedded subtitles are kept under the config folder")
+check(clips.folder("sonarr", 5).startswith(clips.root() + os.sep) and clips.root().startswith(T.CFG),
+      f"clips are written only under the config folder -> {clips.folder('sonarr', 5)}")
 
 # ------------------------------------------------------------------ a library, and jobs left in the queue
 calls = []
@@ -77,7 +82,7 @@ movie(4, v[3])
 
 # originals kept by earlier (live) work, past their keeping time
 settings.set("dry_run", False)
-old = writer.save("radarr", 5, 5, "retime", T.write(f"{MEDIA}/f5/F.pl.srt", cues), "new text\n")
+old = writer.save("radarr", 5, 5, "generate", T.write(f"{MEDIA}/f5/F.pl.srt", cues), "new text\n")
 db.x("UPDATE changes SET ts=? WHERE id=?", (time.time() - 90 * 86400, old))
 settings.set("dry_run", True)
 before = T.sums()
@@ -103,7 +108,7 @@ for name, call in {
     "Swap.drop": lambda: swap.drop(f"{MEDIA}/f2/F.mkv"),
     "Swap.finish": lambda: swap.finish(f"{MEDIA}/f2/F.pl.srt", "x"),
     "rename": lambda: writer.rename(f"{MEDIA}/f2/F.pl.srt", f"{MEDIA}/f2/X.srt"),
-    "save": lambda: writer.save("radarr", 2, 2, "retime", f"{MEDIA}/f2/F.pl.srt", "x"),
+    "save": lambda: writer.save("radarr", 2, 2, "generate", f"{MEDIA}/f2/F.pl.srt", "x"),
     "remove_sidecar": lambda: writer.remove_sidecar("radarr", 2, 2, f"{MEDIA}/f2/F.pl.srt"),
     "remove_embedded": lambda: writer.remove_embedded("radarr", 2, 2, v[1], 0),
     "clear_backups": lambda: writer.clear_backups(),
@@ -216,7 +221,7 @@ with TestClient(app, base_url="http://localhost") as c:
         r = c.post(url, headers=H, json=body)
         check(r.status_code == 400 and engine.queue_size() == 0, f"{url} is refused -> {r.json().get('error')}")
     pages = c.get("/movies").text + c.get("/item/radarr/1").text + c.get("/item/radarr/3").text + c.get("/settings").text
-    left = [w for w in ("Generate all", "Generate ▾", "Remove other subtitles", "subs_only_mine", "remove_bad_embedded",
+    left = [w for w in ("Generuj", "Usuń inne napisy", "usuń inne napisy", "subs_only_mine", "remove_bad_embedded",
                         "auto_generate", "dubbarr_url") if w in pages]
     check(not left, f"the pages don't offer the switched-off functions -> {left}")
     check("czarną listę" in c.get("/item/radarr/2").text, "Try Bazarr says it blacklists")
@@ -227,7 +232,7 @@ with TestClient(app, base_url="http://localhost") as c:
     T.drain()
     check(r.status_code == 200 and T.sums() == before and len(history.planned()) == 1, "Fix may be pressed in dry run: the list again")
     page = c.get("/history").text
-    check("Do zastosowania · 1" in page and "Przed i po" in page, "the list is on the History page")
+    check("Do zastosowania: 1" in page and "Przed i po" in page, "the list is on the History page")
     r = c.post("/api/planned/apply", headers=H, json={"all": True})
     check(r.status_code == 400 and not engine.queue_size(), f"it can't be applied in dry run -> {r.json().get('error')}")
     settings.set("dry_run", False)

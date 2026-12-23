@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Logi{% endblock %}
+{% block content %}
+<div class="row"><h1>Logi</h1>
+<form method="get" class="row push" data-auto><select name="level" aria-label="Poziom"><option value="">Wszystko</option><option value="WARNING" {{ 'selected' if level }}>Ostrzeżenia i błędy</option></select>
+<button class="btn" type="button" data-copy-text="#log">Kopiuj</button></form></div>
+<p class="mut">Klucze, hasła, tokeny i adresy powiadomień są ukryte, zanim linia trafi tutaj. Wpisy od startu programu, najnowsze na górze: {{ rows|length }}. Całość jest w Dockerze: <span class="mono">docker logs napisync</span>.</p>
+<div class="card log" id="log">{% for r in rows %}<p><span>{{ r.ts|clocktime }}</span> <b class="{{ r.level[0] if r.level[0] in 'WE' else 'E' if r.level == 'CRITICAL' else 'I' }}">{{ {'INFO':'Informacja','WARNING':'Ostrzeżenie','ERROR':'Błąd','CRITICAL':'Błąd','DEBUG':'Szczegóły'}.get(r.level, r.level) }}</b> <span>{{ r.name }}: {{ r.text }}</span></p>
+{% else %}<p>{{ 'Żadnych ostrzeżeń ani błędów.' if level else 'Pusto.' }}</p>{% endfor %}</div>
+{% endblock %}

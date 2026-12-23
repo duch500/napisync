@@ -17,12 +17,14 @@ import threading
 import time
 from contextlib import contextmanager
 
-from . import db, features, history, languages, media, peer, settings
+from . import db, features, history, languages, media, peer, settings, subs
 
 log = logging.getLogger("subarr.writer")
 BACKUP_DIR = ".subarr-backup"
+MAX_BYTES = 200 * 1024 * 1024      # nothing bigger is read into memory
 FIXED = "Poprawione Napisync"      # in the name of a file made from a track inside the video
 _undo = threading.local()
+SAME_TEXT = ("retime", "clean", "manual")      # changes that mustn't add or lose a single word
 
 
 STALE = "Plik zmienił się w międzyczasie, więc nic nie zapisano. Spróbuj ponownie."
@@ -30,6 +32,10 @@ STALE = "Plik zmienił się w międzyczasie, więc nic nie zapisano. Spróbuj po
 
 class Changed(RuntimeError):
     """The file isn't the one that was measured any more. Nothing was written."""
+
+
+class TextLost(RuntimeError):
+    """The new file wouldn't have everything the old one says. Nothing was written."""
 
 
 class CantRestore(RuntimeError):
@@ -108,11 +114,31 @@ def _read(path):
         raise RuntimeError(f"{os.path.basename(path)} jest dowiązaniem symbolicznym, więc zostaje bez zmian")
     try:
         with open(path, "rb") as f:
+            if os.fstat(f.fileno()).st_size > MAX_BYTES:
+                raise RuntimeError(f"{os.path.basename(path)} jest za duży jak na napisy, więc zostaje bez zmian")
             return f.read()
     except FileNotFoundError:
         if not os.path.isdir(os.path.dirname(path) or "."):
             raise
         return None
+
+
+def same_text(old, new, path, lang=None):
+    """Raises TextLost unless a re-timed or cleaned file says exactly what the old one did. old: bytes or text."""
+    fmt = subs.fmt_of(path)
+    try:
+        old = old if isinstance(old, str) else subs.decode(old, lang)
+        was, now = subs.parse(old, fmt), subs.parse(new, fmt)
+    except subs.Unsure as e:
+        raise TextLost(f"Nic nie zapisano: {e}.") from None
+    if was.unread:
+        raise TextLost(f"Nic nie zapisano: w pliku nie da się odczytać czasu {was.unread} kwestii, więc przepadłby ich tekst. "
+                       "Popraw plik albo wybierz inne napisy.")
+    a, b = subs.words(old, fmt), subs.words(new, fmt)
+    if a != b or len(was.cues) != len(now.cues):
+        some = ", ".join(w[:30] for w in list((a - b) or (b - a))[:5])
+        raise TextLost(f"Nic nie zapisano: tekst po poprawce różni się od oryginału (kwestii: {len(was.cues)} i {len(now.cues)}"
+                       + (f"; słowa: {some}" if some else "") + ").")
 
 
 def _sync_folder(folder):
@@ -226,6 +252,8 @@ def _apply(app, item_id, file_id, kind, path, files, extra=None, expect=None, wa
     for p, want in (expect or {}).items():
         if sha(before.get(p)) != want:
             raise Changed(p)
+    if kind in SAME_TEXT:
+        same_text(before.get(path) if was is None else was, files[path].decode("utf-8"), path, row.get("lang"))
     view = history.preview(before.get(path) if was is None else was, files.get(path), path, row.get("lang"))
     cid, done = _open_change(app, item_id, file_id, kind, path, **row), []
     try:
@@ -287,9 +315,9 @@ def save(app, item_id, file_id, kind, path, text, replace=(), extra=None, **kw):
     return _apply(app, item_id, file_id, kind, path, files, extra, **kw)
 
 
-def remove_sidecar(app, item_id, file_id, path, why=""):
+def remove_sidecar(app, item_id, file_id, path, why="", **kw):
     """Take a subtitle file away from the video (Restore puts it back)."""
-    return _apply(app, item_id, file_id, "remove_sidecar", path, {path: None}, {"why": why})
+    return _apply(app, item_id, file_id, "remove_sidecar", path, {path: None}, {"why": why}, **kw)
 
 
 class Swap:
@@ -316,6 +344,7 @@ class Swap:
         """Keep `path` (rewritten as `text`), without the files in `gone`. Returns the change id."""
         guard("zapis napisów")
         if text is not None:
+            same_text(_read(path), text, path, (extra or {}).get("lang"))
             _switch(self.cid, path, text.encode("utf-8"), sha(_read(path)))
         for p in gone:
             if p != path and os.path.isfile(p):

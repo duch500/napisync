@@ -13,7 +13,7 @@ import re
 import threading
 import time
 
-from . import (arr, asr, bazarr, db, features, generate, history, languages, library, media, notify, pathfind, peer, plex, results, settings, subs,
+from . import (arr, asr, bazarr, clips, content, db, features, generate, history, languages, library, media, notify, pathfind, peer, plex, results, settings, subs,
                sync, vocab, writer)
 
 log = logging.getLogger("subarr.engine")
@@ -34,7 +34,7 @@ def cfg(model=None):
                        tolerance=float(settings.get("sync_tolerance") or 0.35),
                        accept_late=float(settings.get("accept_late") or 0.3),
                        accept_early=float(settings.get("accept_early") or 0.7),
-                       skip_edges=int(settings.get("skip_edges_sec") or 120),
+                       skip_edges=int(settings.get("skip_edges_sec") or 120), on_spot=engine.on_spot,
                        model=model or settings.get("check_model") or "small")
 
 
@@ -51,7 +51,7 @@ def local_sig(path):
             parts.append(f"{os.path.basename(s['path'])}:{ss.st_size}:{int(ss.st_mtime)}")
         except OSError:
             pass
-    return hashlib.sha1("|".join(parts).encode()).hexdigest()[:16]
+    return hashlib.sha1("|".join(parts).encode("utf-8", "surrogateescape")).hexdigest()[:16]
 
 
 def ep_label(eps):
@@ -65,16 +65,17 @@ def ep_label(eps):
     return lab
 
 
-JOB_NAMES = {"full_scan": "Sync library", "list_library": "Read the library list", "list_item": "List files",
-             "hook_item": "Sync", "survey_now": "Check (report)", "cleanup": "Delete old backups",
-             "confirm_removal": "Remove missing titles", "sync_item": "Sync", "survey_item": "Check (report)", "check": "Check",
-             "check_once": "Check (report)", "check_now": "Check", "fix_now": "Fix", "generate": "Generate",
-             "generate_now": "Generate", "bazarr_now": "Try Bazarr", "bazarr": "Try Bazarr", "restore": "Restore",
-             "tidy": "Tidy subtitles", "tidy_now": "Remove other subtitles"}
+JOB_NAMES = {"full_scan": "Synchronizacja biblioteki", "list_library": "Lista tytułów", "list_item": "Lista plików",
+             "hook_item": "Synchronizacja", "survey_now": "Sprawdzenie", "cleanup": "Usunięcie starych kopii",
+             "confirm_removal": "Usunięcie brakujących tytułów", "sync_item": "Synchronizacja", "survey_item": "Sprawdzenie",
+             "check": "Sprawdzenie", "check_once": "Sprawdzenie", "check_now": "Sprawdzenie", "fix_now": "Naprawa",
+             "generate": "Generowanie", "generate_now": "Generowanie", "bazarr_now": "Napisy z Bazarra", "bazarr": "Napisy z Bazarra",
+             "restore": "Przywrócenie", "clips": "Klipy", "clips_later": "Klipy", "adjust": "Przesunięcie",
+             "set_aside": "Odłożenie pliku", "compare_judged": "Porównanie języków", "tidy": "Porządkowanie napisów", "tidy_now": "Usunięcie innych napisów"}
 
 
 def job_text(job):
-    """'Generate Futurama S01E02' etc."""
+    """'Generowanie: Futurama S01E02' etc."""
     if not job:
         return ""
     lab = JOB_NAMES.get(job[0], job[0].replace("_", " ").capitalize())
@@ -82,12 +83,15 @@ def job_text(job):
         return lab
     if job[0] in ("sync_item", "survey_item", "survey_now", "hook_item", "list_item") and len(job) >= 3:
         it = db.q1("SELECT title FROM items WHERE app=? AND item_id=?", (job[1], job[2]))
-        return f"{lab} {it['title']}" if it else lab
-    if len(job) >= 3:
+        return f"{lab}: {it['title']}" if it else lab
+    at = job[1:3]
+    if job[0] == "restore":
+        at = tuple((db.q1("SELECT app, file_id FROM changes WHERE id=?", (job[1],)) or {}).values())
+    if len(at) == 2:
         f = db.q1("SELECT f.label, i.title, f.app FROM files f JOIN items i ON i.app=f.app AND i.item_id=f.item_id "
-                  "WHERE f.app=? AND f.file_id=?", (job[1], job[2]))
+                  "WHERE f.app=? AND f.file_id=?", at)
         if f:
-            lab += f" {f['title']}" + (f" {f['label']}" if f["app"] == "sonarr" else "")
+            lab += f": {f['title']}" + (f" {f['label']}" if f["app"] == "sonarr" else "")
     return lab
 
 
@@ -114,10 +118,12 @@ class Engine:
         self.started = False
         self.next_full_scan = 0
         self.paused = False
+        self.will_need = (None, [])     # (film, its embedded subtitles in the languages that are checked)
         self.lane = self.taken = "urgent"   # which lane the running job came from; of the job taken last
         self.offline = {}   # library folder that doesn't answer -> since when
         self.parked = []    # (folder, job) waiting for it to come back
         self.in_sync = {}   # of the file being checked: see job_check
+        self.progress = None   # what the running job is at, for the pages: see at()
         self.batch = None   # changes made now belong together: "Fix all"
         self.nodub = {}   # app -> {file_id}: Dubbarr found no audio in your language: subtitles matter most here
 
@@ -131,7 +137,7 @@ class Engine:
         threading.Thread(target=self._backfill_extras, daemon=True, name="subarr-extras").start()
 
     URGENT = ("tidy_now", "restore", "fix_now", "check_now", "generate_now", "sync_item", "bazarr_now", "survey_now",
-              "list_item", "list_library", "confirm_removal")
+              "list_item", "list_library", "confirm_removal", "clips", "adjust", "set_aside", "compare_judged")
     SYNC = ("full_scan", "survey_item", "hook_item")  # these read folders in the library, so they keep to the hours too
     HEAVY = ("generate",)
 
@@ -256,6 +262,14 @@ class Engine:
         asr.backend.cancel()
         return True
 
+    # ------------------------------------------------------------- how far the running job is
+    def at(self, app, f, what, n=0, of=0, lang=None):
+        self.progress = {"app": app, "file_id": f["file_id"], "item_id": f["item_id"], "what": what, "n": n, "of": of, "lang": lang}
+
+    def on_spot(self, n, of):
+        if self.progress:
+            self.progress = {**self.progress, "n": n, "of": of}
+
     def checkpoint(self):
         if self.stopping:
             raise Cancelled()
@@ -341,7 +355,7 @@ class Engine:
             log.exception("job %s failed", job)
             db.log("error", "Internal error", f"{job[0]}: {e.__class__.__name__}: {e}")
         finally:
-            self.current, self.stopping, self.lane = None, False, "urgent"
+            self.current, self.progress, self.stopping, self.lane = None, None, False, "urgent"
 
     def _scheduler(self):
         time.sleep(5)
@@ -371,6 +385,8 @@ class Engine:
     # ------------------------------------------------------------- library
     def job_cleanup(self):
         writer.cleanup(int(settings.get("video_backup_days") or 7))
+        db.prune()
+        clips.prune()
 
     def job_list_library(self):
         """Sync Library button: read the titles from Sonarr/Radarr without touching the disks."""
@@ -446,6 +462,7 @@ class Engine:
         except Exception:  # noqa: BLE001 - tags are only a hint for anime detection
             tag_names = {}
         listed = c.items()
+        described = plex.descriptions(app)       # None: Jellyfin didn't answer
         for it in listed:
             iid = it["id"]
             seen.add(iid)
@@ -455,6 +472,13 @@ class Engine:
                     "original_language": (it.get("originalLanguage") or {}).get("name") or "",
                     "tags": [tag_names[t] for t in it.get("tags") or [] if tag_names.get(t)],
                     "has_poster": bool(imgs.get("poster")), "has_fanart": bool(imgs.get("fanart"))}
+            text = plex.description_of(described, it)
+            if described is None:
+                had = db.q1("SELECT meta FROM items WHERE app=? AND item_id=?", (app, iid)) or {}
+                had = db.jload(had.get("meta"), {}) or {}
+                text = had.get("overview") if had.get("overview_from") == "jellyfin" else None
+            if text:
+                meta.update(overview=text, overview_from="jellyfin")
             files = (it.get("statistics") or {}).get("episodeFileCount") if app == "sonarr" else \
                 (1 if it.get("hasFile") else 0)
             db.x("INSERT INTO items (app, item_id, title, sort_title, year, path, meta, file_count, last_sync, enabled) "
@@ -705,7 +729,7 @@ class Engine:
             if new == text:
                 return False
             writer.save(app, f["item_id"], file_id, "clean", path, new,
-                        extra={"why": "removed formatting codes players show as text"})
+                        extra={"why": "removed formatting codes players show as text"}, lang=languages.primary())
         except Exception as e:  # noqa: BLE001
             log.warning("couldn't clean %s: %s", path, e)
             return False
@@ -842,7 +866,7 @@ class Engine:
         side = [s for s in media.sidecars(local) if settings.get("check_forced") or not s["forced"]]
         tagged = [s for s in side if s["lang"] == target]
         untagged = [s for s in side if not s["lang"]] if settings.get("assume_untagged_sidecar") else []
-        pick = sorted(tagged, key=lambda s: (s["sdh"], len(s["tags"]))) or untagged
+        pick = sorted(tagged, key=lambda s: (s["sdh"], len(s["tags"]), s["path"])) or untagged
         src = None
         if pick:
             s = pick[0]
@@ -851,6 +875,8 @@ class Engine:
         else:
             emb = [s for s in info["subs"] if s["lang"] == target and (settings.get("check_forced") or not s["forced"])]
             text = [s for s in emb if s["text"]]
+            self.will_need = (local, [(s["n"], "ass" if s["codec"] in ("ass", "ssa") else "srt") for s in info["subs"]
+                                      if s["text"] and s["lang"] in languages.wanted()])
             if text:
                 s = sorted(text, key=lambda s: (s["sdh"], not s["default"]))[0]
                 src = {"kind": "embedded", "n": s["n"], "codec": s["codec"],
@@ -972,13 +998,71 @@ class Engine:
         f = db.q1("SELECT * FROM files WHERE app=? AND file_id=?", (app, file_id))
         if not f:
             return
-        original = self.original_language(db.q1("SELECT * FROM items WHERE app=? AND item_id=?", (app, f["item_id"])))
+        item = db.q1("SELECT * FROM items WHERE app=? AND item_id=?", (app, f["item_id"])) or {}
+        original = self.original_language(item)
         self.in_sync = {}     # language -> (its subtitle, how far it is from the speech), for this file
-        for code in sorted(langs, key=lambda c: (c != original, c == languages.HOME)):
+        if item.get("enabled") or manual or forced:
+            judged = self.judged(app, f, original)
+            langs = [c for c in langs if c not in judged]
+        for code in sorted(langs, key=lambda c: (c != original, c not in langs[:2], c == languages.HOME)):
             if len(langs) > 1 and results.rows(app, file_id)[code]["status"] in self.HANDS_OFF:
                 continue
+            self.at(app, f, "check", lang=code)
             with languages.using(code):
                 self.check_language(app, file_id, manual and lang in (None, code), forced)
+
+    def judged(self, app, f, original):
+        """Languages in which you said yourself that the subtitle fits. That stays until the files change. The other
+        languages are measured as always, and can be compared with these when the sound doesn't decide."""
+        known = results.rows(app, f["file_id"])
+        if not any(results.judged(r) for r in known.values()):
+            return []
+        local = settings.map_path(f["path"])
+        sig = local_sig(local)
+        out = [code for code, r in known.items() if sig and results.judged(r, sig)]
+        for code in out if len(out) < len(known) else ():
+            with languages.using(code):
+                ch, err = self.choose(local, self.dub_info(app, f), original)
+                if err or not ch["source"] or ch["source"]["kind"] == "image":
+                    continue
+                try:
+                    self.in_sync[code] = (self.load_sub(local, ch["source"]), 0.0)
+                except (subs.Unsure, OSError, RuntimeError) as e:
+                    log.warning("can't compare with the %s subtitle of %s: %s", code, local, e)
+        return out
+
+    def job_compare_judged(self, app, file_id):
+        """You said one language fits: compare the others with it whose own measurement didn't lead anywhere."""
+        f = db.q1("SELECT * FROM files WHERE app=? AND file_id=?", (app, file_id))
+        if not f:
+            return
+        item = db.q1("SELECT * FROM items WHERE app=? AND item_id=?", (app, f["item_id"])) or {}
+        self.require_library(item)
+        local, original = settings.map_path(f["path"]), self.original_language(item)
+        sig, self.in_sync = local_sig(local), {}
+        self.judged(app, f, original)
+        if not self.in_sync:
+            return
+        name = f"{item.get('title', '?')} {f['label'] if app == 'sonarr' else ''}".strip()
+        for code, r in results.rows(app, file_id).items():
+            v, src = db.jload(r["verdict"], None), db.jload(r["source"], None)
+            if r["status"] != "review" or r["sig"] != sig or not v or not src or src.get("kind") == "image" or (r["detail"] or "").startswith("Dwa pomiary"):
+                continue
+            self.at(app, f, "check", lang=code)
+            with languages.using(code):
+                ch, err = self.choose(local, self.dub_info(app, f), original)
+                if err:
+                    continue
+                try:
+                    sub = self.load_sub(local, src)
+                except (subs.Unsure, OSError, RuntimeError):
+                    continue
+                w = self.compare_languages(v, sub, code, ch["info"]["duration"])
+                if w["kind"] in ("in_sync",) + sync.FIXABLE and results.rows(app, file_id)[code]["status"] == "review":
+                    w["content"] = v.get("content")
+                    self.apply_verdict(app, results.file(app, file_id), item, name, local, sig, src, sub, w, ch["info"]["duration"],
+                                       False, report=not item.get("enabled"))
+        self.refresh_item(app, f["item_id"])
 
     def check_language(self, app, file_id, manual, forced):
         f = results.file(app, file_id)
@@ -997,6 +1081,7 @@ class Engine:
         report = not item.get("enabled") and not manual and not care
         name = f"{item.get('title', '?')} {f['label'] if app == 'sonarr' else ''}".strip()
         self.require_library(item)
+        db.x("DELETE FROM other_files WHERE app=? AND file_id=? AND lang=?", (app, file_id, languages.primary()))
         local = settings.map_path(f["path"])
         sig = local_sig(local)
         if sig is None:
@@ -1021,6 +1106,10 @@ class Engine:
                 self.replace(app, file_id, name, f"no {lname} subtitle", manual, missing=True,
                              anime=self.is_anime(item))
             return self.refresh_item(app, f["item_id"])
+        if not media.readable_name(src.get("path") or ""):
+            self._set(app, file_id, status="review", detail="Nic nie zmieniono: nazwa pliku napisów ma uszkodzone znaki. "
+                      "Zmień ją na zwykłą i sprawdź ponownie.", source=None, verdict=None, sig=sig, last_check=now())
+            return self.refresh_item(app, f["item_id"])
         anime = self.is_anime(item)
         if not (self.check_plan(ch, anime) if src["kind"] != "image" else ch["audio"]):
             self._set(app, file_id, status="review", detail=ch["why"] or "Brak pewnej ścieżki dźwiękowej do porównania.",
@@ -1031,7 +1120,7 @@ class Engine:
             return self.refresh_item(app, f["item_id"])
         try:
             sub = self.load_sub(local, src)
-        except subs.UnsureEncoding as e:
+        except subs.Unsure as e:
             self._set(app, file_id, status="review", detail=f"Nic nie zmieniono: {e}.", source=json.dumps(src),
                       verdict=None, sig=sig, last_check=now())
             return self.refresh_item(app, f["item_id"])
@@ -1041,9 +1130,13 @@ class Engine:
             return self.refresh_item(app, f["item_id"])
         duration = ch["info"]["duration"]
         self.learn_names(app, file_id, sub, src)
-        v, track = self.run_check(local, sub, src, ch, duration, anime=self.is_anime(item))
+        v, track = self.quick_check(sub, ch, duration, anime, self.original_language(item))
+        if v is None:
+            v, track = self.run_check(local, sub, src, ch, duration, anime=anime)
+            v = self.compare_languages(v, sub, target, duration)
         self.require_library(item)   # went away while measuring: the result means nothing
-        v = self.compare_languages(v, sub, target, duration)
+        v["content"] = content.notes(sub.speech_cues(), target)
+        self.check_others(app, f, local, src, sub, v, ch, duration, anime)
         if v["kind"] == "in_sync":
             self.in_sync[target] = (sub, v["offset"] or 0.0)
         src["audio_n"], src["audio_lang"], src["check_kw"] = track["n"], track["lang"], track["kw"]
@@ -1174,14 +1267,15 @@ class Engine:
 
     def load_sub(self, local, src):
         if src["kind"] == "sidecar":
-            with open(src["path"], "rb") as fh:
-                data = fh.read()
+            data = subs.read(src["path"])
             sub = subs.parse(subs.decode(data, src.get("lang")), subs.fmt_of(src["path"]))
             sub.sha = writer.sha(data)      # writing is only allowed over exactly these bytes
             return sub
-        data = media.extract_sub(local, src["n"], src["fmt"])
+        film, tracks = self.will_need
+        data = media.extract_sub(local, src["n"], src["fmt"], tracks if film == local else ())
         if data is None:
             raise RuntimeError("ffmpeg couldn't extract the embedded track")
+        subs.check_size(len(data))
         return subs.parse(subs.decode(data), src["fmt"])
 
     def clip_fn(self, local, audio_n):
@@ -1190,9 +1284,45 @@ class Engine:
             return media.audio(local, audio_n, start, length)
         return clip
 
+    def quick_check(self, sub, ch, duration, anime, original):
+        """From the third language on, a subtitle is first compared with one already found in sync: no listening, so ten
+        languages don't cost ten times as much. Anything but a clear yes is measured like the others. (verdict, track)"""
+        target = languages.primary()
+        if not self.in_sync or target == original or target in languages.wanted()[:2]:
+            return None, None
+        code, (ref, gap) = next(iter(self.in_sync.items()))
+        v = sync.compare(ref, gap, sub, target, duration, cfg())
+        if v["kind"] != "in_sync":
+            return None, None
+        track, kw = self.check_plan(ch, anime)[0]
+        return {**v, "ref": code, "detail": f"Porównano z napisami: {languages.name(code)}. {v['detail']}"}, {**track, "kw": kw}
+
+    OTHER = {"in_sync": "in_sync", "offset": "out_of_sync", "drift": "out_of_sync", "cut": "out_of_sync", "mismatch": "bad"}
+
+    def check_others(self, app, f, local, src, sub, v, ch, duration, anime):
+        """The other subtitle files in this language: a player may pick any of them. Only reported."""
+        lang = languages.primary()
+        for path in src.get("others") or []:
+            if not media.readable_name(path):
+                continue
+            self.checkpoint()
+            w = None
+            try:
+                other = self.load_sub(local, {"kind": "sidecar", "path": path, "lang": lang})
+                if v["kind"] == "in_sync":      # same words, one of them known to be right: no need to listen
+                    w = sync.compare(sub, v["offset"] or 0.0, other, lang, duration, cfg())
+                if not w or w["kind"] not in self.OTHER:
+                    w, _ = self.run_check(local, other, {**src, "path": path}, ch, duration, anime=anime)
+                status, detail = self.OTHER.get(w["kind"], "review"), w["detail"]
+            except (subs.Unsure, OSError) as e:
+                status, detail = "review", f"Nie sprawdzono: {e}."
+            db.x("INSERT OR REPLACE INTO other_files (app, file_id, lang, path, status, detail, verdict, last_check) "
+                 "VALUES (?,?,?,?,?,?,?,?)", (app, f["file_id"], lang, path, status, detail, json.dumps(w) if w else None, now()))
+
     def compare_languages(self, v, sub, target, duration):
         """Compare with this file's subtitle in another language that was just found in sync. It decides when the audio
         couldn't; when the two say different things, nobody decides."""
+        tried = []
         for code, (ref, gap) in self.in_sync.items():
             if code == target:
                 continue
@@ -1205,12 +1335,15 @@ class Engine:
                     w["detail"] = f"Dźwięk nie wystarczył, więc porównano z napisami: {other}. {w['detail']}"
                     w["audio_windows"] = v["windows"]
                     return w
-                v["detail"] += f" Porównanie z napisami ({other}) też nie dało odpowiedzi."
+                tried.append(other)
             elif sync.disagree(v, w):
                 return {**v, "kind": "review", "detail": f"Dwa pomiary są sprzeczne. Według dźwięku: {v['detail']} "
                         f"Według napisów ({other}): {w['detail']}"}
-            elif decided and v["kind"] != "mismatch":
+            elif decided and v["kind"] != "mismatch":      # one agreement says it all, however many languages there are
                 v["detail"] += f" Zgadza się z napisami: {other}."
+                return v
+        if tried:
+            v["detail"] += f" Porównanie z napisami ({', '.join(tried)}) też nie dało odpowiedzi."
         return v
 
     def run_check(self, local, sub, src, ch, duration, anime=False):
@@ -1274,6 +1407,8 @@ class Engine:
                 self.replace(app, file_id, name, "the subtitle can't be fixed", manual, anime=anime)
         else:
             self._set(app, file_id, status="review", detail=v["detail"], **store)
+            if settings.get("clips_auto") and not report:
+                self.enqueue("clips_later", app, file_id)
             if not report:  # a library-wide Check All shouldn't flood Activity and notifications
                 db.log("review", f"Needs review: {name}", v["detail"], app, f["item_id"], file_id)
                 notify.send("review", f"Needs review: {name}", v["detail"])
@@ -1306,38 +1441,10 @@ class Engine:
             db.log("failed", f"Couldn't re-time {name}", msg, app, f["item_id"], file_id)
             notify.send("failed", f"Couldn't re-time {name}", msg)
             return
-        if src["kind"] == "sidecar":
-            path, was = src["path"], None
-        else:       # the track in the video stays as it is; the corrected copy gets a name that says so
-            path, was = writer.fixed_path(local, src["lang"], src["fmt"]), sub.dumps()
-        if sig and local_sig(local) != sig:
-            return self._set(app, file_id, status="unchecked", detail=self.STALE)
-        if settings.get("dry_run"):
-            history.plan(app, file_id, lang, path, v["detail"], sub.sha or sig,
-                         history.preview(sub.dumps(), new.dumps(), path, src["lang"]))
-            self._set(app, file_id, status="out_of_sync", detail=f"{v['detail']} Poprawka jest gotowa i sprawdzona. "
-                      "Dry run: nic nie zapisano, czeka w Historii na liście „Do zastosowania”.")
+        done = self.write_fixed(app, f, item, name, local, src, sub, new, sig, v["detail"], "retime", v["kind"])
+        if not done:
             return
-        if not writer.writable(path):
-            self._set(app, file_id, status="out_of_sync",
-                      detail=f"{v['detail']} Napisync can't write next to the video (media mounted read-only?).")
-            return
-        try:
-            cid = writer.save(app, f["item_id"], file_id, "retime", path, new.dumps(),
-                              extra={"verdict": v["kind"], "detail": v["detail"], "lang": src["lang"]},
-                              expect={path: sub.sha}, was=was, lang=lang, batch=self.batch)
-        except settings.DryRun as e:   # switched on while this check was running
-            self._set(app, file_id, status="out_of_sync", detail=f"{v['detail']} {e}")
-            return
-        except writer.Changed:
-            self._set(app, file_id, status="unchecked", detail=self.STALE)
-            return
-        except (OSError, RuntimeError) as e:      # disk full, no permission, a symbolic link, or the NAS went away
-            self.require_library(item)
-            msg = f"Nie udało się zapisać poprawki ({getattr(e, 'strerror', None) or e}). Poprzednie napisy zostały na miejscu."
-            self._set(app, file_id, status="out_of_sync", detail=f"{v['detail']} {msg}")
-            db.log("failed", f"Nie zapisano: {name}", msg, app, f["item_id"], file_id)
-            return
+        path, cid = done
         results.resign(app, file_id, (results.file(app, file_id) or {}).get("sig"), local_sig(local))
         extra = self.strip_if_bad(app, f, local, src, bad=True)
         msg = f"{v['detail']} Re-timed and confirmed: {vv['detail']}{extra}"
@@ -1346,6 +1453,214 @@ class Engine:
         db.log("fixed", f"Re-timed {name}", msg, app, f["item_id"], file_id)
         notify.send("fixed", f"Re-timed {name}", msg)
         self.media_changed(app, f)
+
+    def write_fixed(self, app, f, item, name, local, src, sub, new, sig, detail, kind, why, args=None):
+        """Write a corrected subtitle; in dry run put it on the list instead. (path, change id), or None with the result
+        saying why nothing was written."""
+        file_id, lang = f["file_id"], languages.primary()
+        if src["kind"] == "sidecar":
+            path, was = src["path"], None
+        else:       # the track in the video stays as it is; the corrected copy gets a name that says so
+            path, was = writer.fixed_path(local, src["lang"], src["fmt"]), sub.dumps()
+        if sig and local_sig(local) != sig:
+            self._set(app, file_id, status="unchecked", detail=self.STALE)
+            return None
+        try:
+            writer.same_text(was if was is not None else subs.read(path), new.dumps(), path, src["lang"])
+        except writer.TextLost as e:
+            self._set(app, file_id, status="review", detail=f"{detail} {e}")
+            db.log("review", f"Nie zapisano: {name}", str(e), app, f["item_id"], file_id)
+            return None
+        if settings.get("dry_run"):
+            history.plan(app, file_id, lang, path, detail, sub.sha or sig,
+                         history.preview(sub.dumps(), new.dumps(), path, src["lang"]), args)
+            self._set(app, file_id, status="out_of_sync", detail=f"{detail} Poprawka jest gotowa i sprawdzona. "
+                      "Dry run: nic nie zapisano, czeka w Historii na liście „Do zastosowania”.")
+            return None
+        if not writer.writable(path):
+            self._set(app, file_id, status="out_of_sync",
+                      detail=f"{detail} Napisync can't write next to the video (media mounted read-only?).")
+            return None
+        try:
+            cid = writer.save(app, f["item_id"], file_id, kind, path, new.dumps(),
+                              extra={"verdict": why, "detail": detail, "lang": src["lang"]},
+                              expect={path: sub.sha}, was=was, lang=lang, batch=self.batch)
+        except settings.DryRun as e:   # switched on while this check was running
+            self._set(app, file_id, status="out_of_sync", detail=f"{detail} {e}")
+            return None
+        except writer.Changed:
+            self._set(app, file_id, status="unchecked", detail=self.STALE)
+            return None
+        except (OSError, RuntimeError) as e:      # disk full, no permission, a symbolic link, or the NAS went away
+            self.require_library(item)
+            msg = f"Nie udało się zapisać poprawki ({getattr(e, 'strerror', None) or e}). Poprzednie napisy zostały na miejscu."
+            self._set(app, file_id, status="out_of_sync", detail=f"{detail} {msg}")
+            db.log("failed", f"Nie zapisano: {name}", msg, app, f["item_id"], file_id)
+            return None
+        if settings.get("_media_writable") is not True:
+            settings.set("_media_writable", True)
+        return path, cid
+
+    # ------------------------------------------------------------- judged by you: clips, a shift by hand
+    def job_clips_later(self, app, file_id):
+        self.job_clips(app, file_id)
+
+    def clips_wanted(self, app, file_id):
+        """Are clips of this file being made, or waiting their turn?"""
+        with self.pending_lock:
+            jobs = [j for lane in self.lanes.values() for _, j in lane]
+        return any(j and j[0] in ("clips", "clips_later") and j[1:3] == (app, file_id) for j in (*jobs, self.current))
+
+    def job_clips(self, app, file_id, change_id=None):
+        """A few short clips of the film and the subtitle lines around them, for the page where you judge by ear."""
+        f = db.q1("SELECT * FROM files WHERE app=? AND file_id=?", (app, file_id))
+        if not f:
+            return
+        item = db.q1("SELECT * FROM items WHERE app=? AND item_id=?", (app, f["item_id"])) or {}
+        self.require_library(item)
+        local, original = settings.map_path(f["path"]), self.original_language(item)
+        try:
+            st = os.stat(local)
+        except OSError:
+            db.log("error", "Nie przygotowano klipów", self._missing_file_msg(f["path"]), app, f["item_id"], file_id)
+            return
+        stamp, old = f"{st.st_size}:{int(st.st_mtime)}", clips.meta(app, file_id)
+        if old and old["stamp"] != stamp:
+            old = None
+        self.at(app, f, "clips")
+        found, track, duration = {}, None, 0
+        for code, r in results.rows(app, file_id).items():
+            self.checkpoint()
+            with languages.using(code):
+                ch, err = self.choose(local, self.dub_info(app, f), original)
+            if err:
+                db.log("error", "Nie przygotowano klipów", err, app, f["item_id"], file_id)
+                return
+            duration = ch["info"]["duration"]
+            track = track or next(iter(ch["audio"]), None) or ch["info"]["audio"][0]
+            src = ch["source"]
+            if not src or src["kind"] == "image":
+                continue
+            try:
+                found[code] = (r["status"], src, self.load_sub(local, src))
+            except (subs.Unsure, OSError, RuntimeError) as e:
+                log.warning("clips of %s: no %s lines: %s", local, code, e)
+        if not found:
+            db.log("info", "Nie przygotowano klipów", "Nie ma napisów, które dałoby się pokazać.", app, f["item_id"], file_id)
+            return
+        os.makedirs(clips.folder(app, file_id), exist_ok=True)
+        if old and old.get("audio_n") == track["n"]:
+            times, made, speech = old["times"], old["made"], old.get("speech") or []
+        else:
+            good = next((x for s, _, x in found.values() if s in OK_STATES), None) or next(iter(found.values()))[2]
+            times, made, speech = clips.moments(good.speech_cues(), duration), now(), []
+            for n, t in enumerate(times):
+                self.checkpoint()
+                self.on_spot(n + 1, len(times))
+                clips.cut(local, track["n"], t, clips.path(app, file_id, n))
+                speech.append(self.heard(local, track["n"], t))
+        m = {"stamp": stamp, "sig": local_sig(local), "audio_n": track["n"], "times": times, "speech": speech, "made": made, "length": clips.LENGTH, "changes": (old or {}).get("changes") or {},
+             "subs": {code: {"sha": sub.sha or stamp, "cues": clips.lines(sub, times)} for code, (_, _, sub) in found.items()}}
+        if change_id:
+            both = self.both_versions(change_id, local)
+            if both:
+                m["changes"][str(change_id)] = [clips.lines(x, times) for x in both]
+        clips.save(app, file_id, m)
+        clips.prune(keep=clips.folder(app, file_id))
+
+    def heard(self, local, audio_n, t):
+        """Where somebody talks in a clip, in seconds from the start of the film; [] if it can't be told."""
+        try:
+            return [[round(t + a, 2), round(t + b, 2)] for a, b in asr.backend.vad(self.clip_fn(local, audio_n)(t, clips.LENGTH))]
+        except Exception as e:  # noqa: BLE001
+            log.warning("no speech track for the clips of %s: %s", local, e)
+            return []
+
+    def both_versions(self, change_id, local):
+        """(the subtitle before a change, after it), or None."""
+        ch = db.q1("SELECT * FROM changes WHERE id=?", (change_id,)) or {}
+        extra = db.jload(ch.get("extra"), {}) or {}
+        copy = next((c for p, c, *_ in extra.get("files") or [] if p == ch["path"]), None)
+        lang = ch.get("lang") or extra.get("lang")
+        try:
+            after = subs.load(ch["path"], lang)
+            if copy:
+                return subs.parse(subs.decode(subs.read(copy), lang), subs.fmt_of(ch["path"])), after
+            src = db.jload((results.rows(ch["app"], ch["file_id"]).get(lang) or {}).get("source"), {}) or {}
+            return (self.load_sub(local, src), after) if src.get("kind") == "embedded" else None
+        except (OSError, RuntimeError, subs.Unsure) as e:
+            log.warning("clips of change %s: %s", change_id, e)
+            return None
+
+    def job_adjust(self, app, file_id, lang, t0, a, t1, b, sha=None, batch=None):
+        """Your own correction: `a` seconds at t0, `b` seconds at t1, evenly in between and beyond."""
+        f = db.q1("SELECT * FROM files WHERE app=? AND file_id=?", (app, file_id))
+        if not f:
+            return
+        item = db.q1("SELECT * FROM items WHERE app=? AND item_id=?", (app, f["item_id"])) or {}
+        self.require_library(item)
+        name = f"{item.get('title', '?')} {f['label'] if app == 'sonarr' else ''}".strip()
+        local = settings.map_path(f["path"])
+        with languages.using(lang):
+            sig = local_sig(local)
+            ch, err = self.choose(local, self.dub_info(app, f), self.original_language(item))
+            src = (ch or {}).get("source")
+            if err or not src or src["kind"] == "image":
+                self._set(app, file_id, status="error", detail=err or "Nie ma napisów, które dałoby się przesunąć.")
+                return self.refresh_item(app, f["item_id"])
+            try:
+                sub = self.load_sub(local, src)
+                st = os.stat(local)
+            except (subs.Unsure, OSError) as e:
+                self._set(app, file_id, status="review", detail=f"Nic nie zmieniono: {e}.")
+                return self.refresh_item(app, f["item_id"])
+            if sha and sha != (sub.sha or f"{st.st_size}:{int(st.st_mtime)}"):
+                self._set(app, file_id, status="unchecked", detail="Napisy zmieniły się od czasu oceny, więc nic nie zapisano. Sprawdź ponownie.")
+                return self.refresh_item(app, f["item_id"])
+            slope = (b - a) / (t1 - t0) if t1 > t0 else 0.0
+
+            def fn(s, e):
+                move = a + slope * (s - t0)
+                return s + move, e + move
+
+            def sec(x):
+                return f"{x:+.1f} s".replace(".", ",").replace("-", "−")
+            detail = "Przesunięte ręcznie: " + (sec(a) + "." if abs(a - b) < .05 else f"{sec(a)} na początku i {sec(b)} na końcu.")
+            new = sub.copy().retime(fn)
+            self.batch = batch
+            try:
+                done = self.write_fixed(app, f, item, name, local, src, sub, new, sig, detail, "manual", "manual",
+                                        args=[t0, a, t1, b, sha])
+            finally:
+                self.batch = None
+            if done:
+                results.resign(app, file_id, (results.file(app, file_id) or {}).get("sig"), local_sig(local))
+                self._set(app, file_id, status="fixed", detail=detail, sig=local_sig(local), verdict=None, last_check=now(),
+                          source=json.dumps({**src, "written": done[0], "change": done[1]}))
+                db.log("fixed", f"Przesunięto: {name}", detail, app, f["item_id"], file_id)
+                self.media_changed(app, f)
+            self.refresh_item(app, f["item_id"])
+
+    def job_set_aside(self, app, file_id, lang, other_id=None):
+        """Take one of several files in the same language away from the film (undo: History). None: the one in use."""
+        f = db.q1("SELECT * FROM files WHERE app=? AND file_id=?", (app, file_id))
+        if not f:
+            return
+        self.require_library(db.q1("SELECT * FROM items WHERE app=? AND item_id=?", (app, f["item_id"])))
+        local = settings.map_path(f["path"])
+        if other_id:
+            path = (db.q1("SELECT path FROM other_files WHERE id=? AND app=? AND file_id=? AND lang=?", (other_id, app, file_id, lang)) or {}).get("path")
+        else:
+            src = db.jload((results.rows(app, file_id).get(lang) or {}).get("source"), {}) or {}
+            path = src.get("path") if src.get("kind") == "sidecar" else None
+        there = [s["path"] for s in media.sidecars(local) if s["lang"] in (lang, "")]
+        if path not in there or len(there) < 2:
+            db.log("error", "Nie odłożono pliku", "To jedyny plik w tym języku albo już go nie ma.", app, f["item_id"], file_id)
+            return
+        writer.remove_sidecar(app, f["item_id"], file_id, path, "Odłożone na Twoje polecenie.", lang=lang)
+        db.log("info", "Odłożono plik napisów", os.path.basename(path), app, f["item_id"], file_id)
+        self.media_changed(app, f)
+        self.enqueue("check_now", app, file_id)
 
     # ------------------------------------------------------------- replacing: Bazarr first, then Whisper
     @staticmethod
@@ -1525,7 +1840,7 @@ class Engine:
                 path = max(new, key=os.path.getmtime)
                 try:
                     sub = self.load_sub(local, {"kind": "sidecar", "path": path, "lang": target})
-                except subs.UnsureEncoding as e:
+                except subs.Unsure as e:
                     notes.append(f"{picked}: {e}")
                     current = path
                     continue
@@ -1947,19 +2262,20 @@ class Engine:
             why = writer.STALE if isinstance(e, writer.Changed) else (e.strerror or str(e)) if isinstance(e, OSError) else str(e)
             db.log("error", "Nie cofnięto zmiany", f"{os.path.basename(ch.get('path') or '')}: {why}", *at)
             return
-        again = ch["kind"] == "undo"      # undone twice: the correction is back
+        # undone twice: the correction is back; or a file put aside is back. Either way it has to be looked at again
+        again = ch["kind"] in ("undo", "remove_sidecar")
         if f:
             lang = ch["lang"] or (db.jload(ch["extra"], {}) or {}).get("lang")
             results.resign(at[0], at[2], sig, local_sig(local))       # the other language isn't touched by this
             results.change(at[0], at[2], lang if lang in languages.wanted() else None, status="unchecked" if again else "ignored",
                            sig=local_sig(local), updated_at=now(),
-                           detail="Poprawka przywrócona." if again else
+                           detail="Przywrócono plik, czeka na sprawdzenie." if again else
                            "Restored the original. Napisync leaves this file alone until you press Check.")
             self.refresh_item(at[0], f["item_id"])
             self.media_changed(at[0], f)
             if again:
                 self.enqueue("check_now", at[0], at[2])
-        db.log("info", "Przywrócono poprawkę" if again else "Restored original subtitle", ch["path"], *at)
+        db.log("info", "Przywrócono plik" if again else "Restored original subtitle", ch["path"], *at)
 
 
 engine = Engine()

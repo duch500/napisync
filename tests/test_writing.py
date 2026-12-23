@@ -40,8 +40,8 @@ def fix(n):
 p = film(1)
 first = read(p)
 clock, writer.time.strftime = writer.time.strftime, lambda *a: "20260101-000000"
-writer.save("radarr", 1, 1, "retime", p, "second\n")
-writer.save("radarr", 1, 1, "retime", p, "third\n")
+writer.save("radarr", 1, 1, "generate", p, "second\n")
+writer.save("radarr", 1, 1, "generate", p, "third\n")
 writer.time.strftime = clock
 kept = []
 for ch in db.q("SELECT * FROM changes ORDER BY id"):
@@ -64,7 +64,7 @@ def watch(name):
 
 for name in real:
     setattr(os, name, watch(name))
-writer.save("radarr", 2, 2, "retime", p, "new\n")
+writer.save("radarr", 2, 2, "generate", p, "new\n")
 for name, fn in real.items():
     setattr(os, name, fn)
 check(not gaps and read(p) == b"new\n", f"B23: the film has subtitles at every moment -> {gaps}")
@@ -143,7 +143,7 @@ def killed_at(name, nth, after):
         real_switch = writer._switch
         writer._switch = unless_dead(real_switch)
     try:
-        writer.save("radarr", 5, 5, "retime", p, second.decode(), [extra_file])
+        writer.save("radarr", 5, 5, "generate", p, second.decode(), [extra_file])
     except Killed:
         pass
     finally:

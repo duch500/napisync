@@ -6,6 +6,7 @@ view and the counts. With a single language the file's own row is the result, ju
 from . import db, languages
 
 COLS = ("sig", "status", "detail", "verdict", "source", "last_check", "updated_at")
+JUDGED = "Ocenione przez Ciebie: napisy pasują."      # as the detail of a result: you listened and said so
 QUEUED = ("gen_queued", "bazarr_queued", "bazarr_wait")
 WORST_FIRST = (*QUEUED, "error", "out_of_sync", "bad", "missing", "review", "image_only", "unchecked", "fixed", "replaced",
                "generated", "trusted", "in_sync", "na", "ignored")
@@ -28,6 +29,11 @@ def file(app, file_id):
     if f:
         f.update(rows(app, file_id).get(languages.primary(), {}))
     return f
+
+
+def judged(r, sig=None):
+    """Is this result your own verdict (sig: and are the files still the same)?"""
+    return r["status"] == "in_sync" and r["detail"] == JUDGED and (sig is None or r["sig"] == sig)
 
 
 def put(app, file_id, lang=None, **kw):
@@ -80,6 +86,34 @@ def resign(app, file_id, old, new):
     if old and new and old != new:
         for table in ("results", "files"):
             db.x(f"UPDATE {table} SET sig=? WHERE app=? AND file_id=? AND sig=?", (new, app, file_id, old))
+
+
+def others(app, file_id):
+    """{language: [the other subtitle files in it]}"""
+    out = {}
+    for r in db.q("SELECT * FROM other_files WHERE app=? AND file_id=? ORDER BY path", (app, file_id)):
+        out.setdefault(r["lang"], []).append(r)
+    return out
+
+
+def by_item(app):
+    """{item_id: {language: {status: how many files}}}, for the library's covers."""
+    langs, out = languages.wanted(), {}
+    whole = db.q("SELECT item_id, status, COUNT(*) n FROM files WHERE app=? GROUP BY item_id, status", (app,))
+    if len(langs) == 1:
+        for r in whole:
+            out.setdefault(r["item_id"], {langs[0]: {}})[langs[0]][r["status"]] = r["n"]
+        return out
+    for r in whole:
+        out.setdefault(r["item_id"], {code: {"unchecked": 0} for code in langs})
+        for code in langs:
+            out[r["item_id"]][code]["unchecked"] += r["n"]
+    for r in db.q("SELECT f.item_id, r.lang, r.status, COUNT(*) n FROM results r JOIN files f ON f.app=r.app AND f.file_id=r.file_id "
+                  f"WHERE r.app=? AND r.lang IN ({','.join('?' * len(langs))}) GROUP BY f.item_id, r.lang, r.status", (app, *langs)):
+        c = out[r["item_id"]][r["lang"]]
+        c["unchecked"] -= r["n"]       # counted above as if there were no result
+        c[r["status"]] = c.get(r["status"], 0) + r["n"]
+    return {i: {code: {s: n for s, n in c.items() if n} for code, c in x.items()} for i, x in out.items()}
 
 
 def tally():

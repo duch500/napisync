@@ -3,6 +3,7 @@
 Run:  python -m tests.test_languages
 """
 import json
+import os
 import random
 from html import unescape
 
@@ -162,8 +163,8 @@ check("kwestia" not in out.getvalue() and "lines" not in out.getvalue() and "F.m
 with TestClient(app, base_url="http://localhost") as c:
     H = T.login(c)
     html = unescape(c.get(f"/item/radarr/{m}").text)
-    check('"lang":"pol"' in html and '"lang":"eng"' in html and "Checking Polish and English" in html, "the page has a row for each language")
-    check("zbyt wczesne najwyżej o 0.70 s, spóźnione najwyżej o 0.30 s" in html, "...and shows the limits that were used")
+    check('"lang":"pol"' in html and '"lang":"eng"' in html and "Sprawdzane: polski, angielski" in html, "the page has a row for each language")
+    check("zbyt wczesne najwyżej o 0,70 s, spóźnione najwyżej o 0,30 s" in html, "...and shows the limits that were used")
     q = c.get("/queue?tab=out_of_sync").text
     check(q.count(f'/item/radarr/{m}"') == 1 and ">PL<" in q, "the list names the language")
     check("Nie dotyczy" not in q + c.get("/queue?tab=missing").text, "files that don't matter are in no list")
@@ -182,7 +183,7 @@ with TestClient(app, base_url="http://localhost") as c:
     c.post("/api/settings", headers=H, json={"subtitle_language": "pol", "second_language": "eng"})
     check(state(3)["status"] == "missing", "both: the worse one again")
     page = c.get("/settings").text
-    check('name="second_language"' in page and 'name="accept_early"' in page, "the settings are on the page")
+    check(page.count('name="languages"') == 2 and 'name="accept_early"' in page, "the settings are on the page")
     # B26: a result that writes nothing to Activity (in sync) still has to reach an open page
     was = c.get("/api/status").json()
     engine.enqueue("check_now", "radarr", 1)
@@ -193,4 +194,81 @@ with TestClient(app, base_url="http://localhost") as c:
     js = c.get("/static/app.js").text
     check("st.results" in js and "details[open] details[open]" not in js, "B26: open sections don't hold the refresh back")
 
+# ================================================================== your own verdict "it fits": it stays, and it helps the
+# other language of the same film, which is still measured by itself
+c = TestClient(app).__enter__()
+H = T.login(c)
+settings.set("dry_run", True)
+
+
+def film(pl, en, quiet=True):
+    """A film whose sound says nothing for certain; both subtitles are left for you."""
+    run(pl, en, quiet=quiet)
+    n = db.q1("SELECT MAX(file_id) n FROM files WHERE app='radarr'")["n"]
+    hard = {"kind": "review", "windows": [], "detail": "Only 0 usable spot(s) out of 20 tried (17 had no clear dialogue). Not enough to judge, so nothing was changed."}
+    for code in ("pol", "eng"):
+        results.put("radarr", n, code, status="review", detail=hard["detail"], verdict=json.dumps(hard))
+    return n
+
+
+def good(n, lang, action="good"):
+    r = c.post(f"/api/rate/{action}", json={"app": "radarr", "file_id": n, "lang": lang}, headers=H)
+    T.drain()
+    r2 = results.rows("radarr", n)
+    return r.status_code, r2["pol"], r2["eng"]
+
+
+# ------------------------------------------------------------------ one verdict helps the other language
+joined = sum(1 for a in PL if any(a[0] - .5 < b[0] - 1 and b[1] <= a[1] + .5 for b in EN))
+check(len(PL) < len(EN) * .85 and joined > 50, f"the Polish version joins many short English lines -> {len(PL)} lines for {len(EN)}, {joined} joined")
+n = film(PL, EN)
+before = T.sums(f"{MEDIA}/{n}")
+_, pl, en = good(n, "eng")
+check(en["status"] == "in_sync" and pl["status"] == "in_sync" and "Porównano" not in en["detail"], f"English judged by ear, Polish lines up with it -> {kinds(pl, en)}")
+v = json.loads(pl["verdict"])
+check(v["ref"] == "eng" and v["mode"] == "lines", "...and the result says what it was compared with")
+n = film(T.shifted(PL, 2.0), EN)
+_, pl, en = good(n, "eng")
+check(pl["status"] == "out_of_sync" and en["status"] == "in_sync" and T.sums(f"{MEDIA}/{n}").keys() == before.keys(),
+      f"Polish 2 s late: found, and it waits for your click -> {kinds(pl)}")
+n = film(translated(OTHER), EN)
+_, pl, en = good(n, "eng")
+check(pl["status"] == "review", f"Polish of another film: your verdict on English doesn't vouch for it -> {kinds(pl)}")
+n = film(PL, EN)
+_, pl, en = good(n, "pol")
+check(pl["status"] == en["status"] == "in_sync", f"the other way round works too -> {kinds(pl, en)}")
+n = film(PL, EN)
+results.put("radarr", n, "pol", detail="Dwa pomiary są sprzeczne. Według dźwięku: x")
+_, pl, en = good(n, "eng")
+check(pl["status"] == "review", "two measurements that contradict each other still wait for you")
+
+# ------------------------------------------------------------------ it stays
+n = film(PL, EN)
+good(n, "eng")
+results.put("radarr", n, "pol", status="unchecked", detail="", verdict=None)
+used = []
+real = engine.check_language
+engine.check_language = lambda app_, fid, *a: used.append(T.engine_mod.languages.primary()) or real(app_, fid, *a)
+engine.enqueue("check_now", "radarr", n)
+T.drain()
+r = results.rows("radarr", n)
+check(used == ["pol"] and r["eng"]["detail"].startswith("Ocenione przez Ciebie"), f"Check measures Polish only, your verdict stays -> {used}, {kinds(r['eng'])}")
+check(r["pol"]["status"] == "in_sync" and json.loads(r["pol"]["verdict"])["audio_windows"], "...Polish was measured with the sound first, by itself")
+good(n, "pol")
+used.clear()
+engine.enqueue("check_now", "radarr", n)
+T.drain()
+check(used == [], "both judged: nothing to measure")
+page = c.get(f"/item/radarr/{n}").text
+check(page.count("/api/rate/forget") == 2 and "Cofnij ocenę" in page, "a verdict can be taken back")
+code, pl, en = good(n, "eng", "forget")
+check(code == 200 and en["status"] in ("in_sync", "review") and "Ocenione" not in en["detail"] and pl["detail"].startswith("Ocenione") and used == ["eng"],
+      f"...then it's measured again, the other stays -> {kinds(pl, en)}")
+check(good(n, "eng", "forget")[0] == 400, "there's nothing to take back twice")
+good(n, "eng")
+os.utime(f"{MEDIA}/{n}/F.en.srt", (1, 1))
+used.clear()
+engine.enqueue("check_now", "radarr", n)
+T.drain()
+check("eng" in used, "a file that changed since is measured again")
 T.done()

@@ -24,6 +24,7 @@ DEFAULTS = {
     "path_mappings": "",               # lines of  /path/in/sonarr=/path/in/subarr
     "subtitle_language": "pol",        # the subtitle languages you want: each file is checked for both
     "second_language": "eng",          # empty: only the first one
+    "more_languages": [],              # any number of others
     "auto_fix": False,                 # re-time out-of-sync subtitles
     "auto_generate_missing": False,    # generate when there is no subtitle at all
     "auto_generate_bad": False,        # generate when a subtitle can't be fixed (wrong episode, different cut...)
@@ -72,6 +73,10 @@ DEFAULTS = {
     "check_hours": "10-19",            # work on its own, scans included, only in these hours (empty = any time)
     "check_days": [0, 1, 2, 3, 4, 5, 6],  # weekdays automatic work may run (0 = Monday)
     "max_line_chars": 42,
+    # clips for judging by ear, made when you ask for them
+    "clips_auto": False,               # make them right away for a file that needs review
+    "clip_max_mb": 1024,               # all clips together; the oldest go first
+    "clip_max_days": 14,
     # backups
     "video_backup_days": 7,            # original videos (before a bad embedded track was removed): big, so shorter
     # notifications (Apprise URLs, one per line)

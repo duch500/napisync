@@ -1,0 +1,5 @@
+{% extends "_auth.html" %}{% from "_macros.html" import ic %}{% block title %}Błąd{% endblock %}
+{% block box %}<div class="card"><h1 class="brand">{{ ic('logo') }} Napisync</h1>
+<h2>Na tej stronie coś poszło nie tak</h2><p class="mut">Szczegóły dla programisty, bez kluczy i haseł:</p>
+<code>{{ where }}
+{{ msg }}</code><a class="btn" href="/">Wróć do Napisync</a></div>{% endblock %}

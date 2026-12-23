@@ -1,0 +1,38 @@
+{% extends "base.html" %}{% from "_macros.html" import ic, badge, player, cliplist, noclips %}
+{% block title %}Ocena: {{ f.title }}{% endblock %}
+{% set name = f.title ~ (' ' ~ f.label if f.app == 'sonarr' and f.label else '') %}
+{% set short = lang|langshort %}
+{% set body = '{"app":"' ~ f.app ~ '","ids":[' ~ f.file_id ~ '],"lang":"' ~ lang ~ '"}' %}
+{% set after = '/rate/%s/%s/%s'|format(*next) if next else '/queue?tab=review' %}
+{% block content %}
+<p><a href="/queue?tab=review">Do oceny</a></p>
+<h1>Czy napisy pasują do mowy?</h1>
+<p class="mut"><a href="/item/{{ f.app }}/{{ f.item_id }}">{{ name }}</a>, napisy {{ short }}.{% if place %} Plik {{ place }} z {{ waiting }}.{% endif %}</p>
+<div class="row">{{ badge(r.status) }}<span>{{ (r.detail or '')|pl }}</span></div>
+{% set ready = clip and lang in clip.subs %}
+{% if not ready %}{{ noclips(f.app, f.file_id) }}
+{% else %}
+{% if clip.old %}{{ noclips(f.app, f.file_id, again=True) }}{% endif %}
+{% set second = other if other in clip.subs else '' %}
+<script type="application/json" id="clipdata">{{ {'clip': clip, 'tracks': [lang, second] if second else [lang], 'max': max_shift, 'app': f.app, 'file': f.file_id, 'lang': lang, 'dry': dry_run}|tojson }}</script>
+<div class="rate" id="rate" data-next="{{ after }}">
+  <div class="card">{{ player([short, second|langshort] if second else [short]) }}
+    <h2>Napisy nie trafiają w mowę? Przesuń je</h2>
+    {% if clip.times|length > 1 %}<div class="seg" role="group" aria-label="Która część">{% for k, n in (('all', 'Cały film'), ('a', 'Początek'), ('b', 'Koniec')) %}<button type="button" data-part="{{ k }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ n }}</button>{% endfor %}</div>{% endif %}
+    <div class="nudge">{% for x in (-0.5, -0.1, 0.1, 0.5) %}<button class="btn" type="button" data-n="{{ x }}">{{ x|secs(1) }}</button>{% endfor %}</div>
+    <div class="ends"><span>Wcześniej</span><span>Później</span></div>
+    <p class="row"><b id="sum" class="num" role="status">Bez korekty</b><button class="btn sm" type="button" id="zero" hidden>Wyzeruj</button></p></div>
+  <div style="display:grid;gap:18px">
+    <div class="card first"><h2>Klipy po 10 s</h2>{{ cliplist(clip) }}<small>Sprawdź kilka. Jeśli rozjeżdża się tylko koniec, wybierz „Koniec” i popraw go osobno.</small></div>
+    <div class="card"><h2>Twoja decyzja</h2><div class="ask">
+      <button class="btn pri" type="button" id="okb">{{ ic('ok') }}<span id="okt">Napisy pasują</span><small id="oks">Nic nie zmieniam. Plik znika z listy „Do oceny”, a „Sprawdź” nie nadpisze Twojej oceny.</small></button>
+      <button class="btn" type="button" id="wrongb" aria-expanded="false" aria-controls="wrong">{{ ic('x') }}<span>To nie są napisy do tego filmu</span><small>Mówią co innego, niż jest w napisach. Pokaż, co można zrobić.</small></button>
+      <div class="ask in" id="wrong" hidden>
+        <button class="btn" type="button" data-post="/api/files/bazarr" data-body='{{ body }}' data-then="{{ after }}" data-confirm="Szukać innych napisów w Bazarrze? Obecne napisy, jeśli pobrał je Bazarr, trafią na jego czarną listę i Bazarr już ich nie wybierze." {{ 'disabled' if not bazarr_on or dry_run }}>{{ ic('ser') }}<span>Znajdź inne napisy</span><small>Bazarr poszuka innych, a Napisync je sprawdzi.{% if not bazarr_on %} Najpierw połącz Bazarra w Ustawieniach.{% elif dry_run %} Najpierw wyłącz dry run.{% endif %}</small></button>
+        <button class="btn" type="button" data-post="/api/files/ignore" data-body='{{ body }}' data-then="{{ after }}">{{ ic('na') }}<span>Zostaw jak jest</span><small>Znika z listy „Do oceny”. Napisync nie będzie więcej sprawdzać tego pliku.</small></button></div>
+      <a class="btn" href="{{ after }}">{{ ic('run') }}<span>Zdecyduję później</span><small>Nic się nie zmienia. {{ 'Przechodzisz do następnego pliku.' if next else 'Wracasz do listy.' }}</small></a>
+    </div></div>
+  </div>
+</div>{% endif %}
+{% endblock %}
+{% block script %}<script src="/static/rate.js?v={{ version }}"></script>{% endblock %}

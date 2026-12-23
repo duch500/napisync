@@ -35,7 +35,7 @@ HZ = 100
 class Config:
     def __init__(self, clips=5, min_clips=3, clip_seconds=30, tolerance=0.35, skip_edges=120,
                  model="small", timing_seconds=120, text_search=90, timing_search=120, max_tries=3,
-                 accept_late=0.3, accept_early=0.7):
+                 accept_late=0.3, accept_early=0.7, on_spot=None):
         self.clips, self.min_clips = clips, min_clips
         self.clip_seconds, self.timing_seconds = clip_seconds, timing_seconds
         self.tolerance, self.skip_edges, self.model = tolerance, skip_edges, model
@@ -43,6 +43,7 @@ class Config:
         # Two different questions. accept_*: how late/early may a subtitle be and still count as in sync?
         # tolerance: how closely must the spots agree with each other to call it a shift, a drift or a cut?
         self.accept_late, self.accept_early = accept_late, accept_early
+        self.on_spot = on_spot      # called with (number of the spot, how many) while measuring
 
 
 # ------------------------------------------------------------------ choosing where to listen
@@ -303,7 +304,9 @@ class Checker:
         dens = density(self.cues, self.duration)
         spacing = (hi - lo) / max(1, n)
         used, out = [w["t"] for w in self.windows], []
-        for a in anc:
+        for i, a in enumerate(anc, 1):
+            if cfg.on_spot:
+                cfg.on_spot(i, len(anc))
             tries = [a] + [a + d for d in (120, -120, 240)][:cfg.max_tries]
             for k, near in enumerate(tries):
                 t, v = best_spot(dens, near, min(60, spacing / 2), lo, hi, used=used)
@@ -377,11 +380,19 @@ class Checker:
             desc = ", ".join(f"{s['offset']:+.1f}s" for s in segs)
             return verdict("cut", f"Subtitles were timed for a different cut: {len(segs)} parts ({desc}).", self,
                            segments=segs)
+        if segs is not None:       # it looks like jumps, but a part of them rests on a single spot
+            off = float(np.median(os_))
+            worst = max(os_, key=lambda o: abs(o - off))
+            if self.accepted(off) and sum(not self.accepted(o) for o in os_) == 1:
+                return verdict("review", f"In sync at most spots ({off:+.2f}s), but {worst:+.2f}s at one of them.", self)
+            return verdict("review", f"The gap jumps (from {os_.min():+.2f}s to {os_.max():+.2f}s), but a part of the film was "
+                           "measured at one spot only, so it isn't certain.", self)
         kind = "unclear" if self.text_ok else "review"
         return verdict(kind, "The gaps don't follow a pattern that can be fixed by shifting or stretching.", self)
 
     def find_cuts(self, good, tol, max_parts=3, max_probes=5):
-        """Group spots into runs with the same gap; locate each jump by checking in between."""
+        """Group spots into runs with the same gap; locate each jump by checking in between.
+        None: no such runs. []: there are, but one of them was seen at a single spot, which proves nothing."""
         parts = [[good[0]]]
         for w in good[1:]:
             if abs(w["offset"] - parts[-1][-1]["offset"]) <= tol:
@@ -393,8 +404,8 @@ class Checker:
         for p in parts:
             if max(x["offset"] for x in p) - min(x["offset"] for x in p) > tol * 2:
                 return None
-        segs = []
-        for left, right in zip(parts, parts[1:]):
+        segs, seen = [], [len(p) for p in parts]
+        for i, (left, right) in enumerate(zip(parts, parts[1:])):
             oa, ob = statistics.median(x["offset"] for x in left), statistics.median(x["offset"] for x in right)
             lo, hi = left[-1]["t"], right[0]["t"]
             probes = 0
@@ -418,11 +429,15 @@ class Checker:
                     win, mid = win2, lo_n
                 if abs(win["offset"] - oa) <= tol:
                     lo = mid
+                    seen[i] += 1
                 elif abs(win["offset"] - ob) <= tol:
                     hi = mid
+                    seen[i + 1] += 1
                 else:
                     return None  # a third gap: more than a simple cut
             segs.append({"from": lo, "to": hi, "offset": oa, "next": ob})
+        if min(seen) < 2:
+            return []
         # where exactly is the jump? try every pause between lines in the uncertain stretch and keep the one
         # whose re-timed subtitles line up best with the speech actually heard there
         out = []
