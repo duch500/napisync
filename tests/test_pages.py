@@ -34,6 +34,7 @@ Subtitles were timed for a different cut: 2 parts (+0.1s, -4.0s). Not monitored,
 The gaps don't follow a pattern that can be fixed by shifting or stretching. Wybierz inne napisy w Bazarrze.
 The gap changes slowly, from -0.50s to +0.60s, but no framerate mix-up does that.
 At 3 spots people are talking but none of it matches the subtitle. It's probably for another episode, another cut, or another language. Dry run: would replace it.
+The 3 usable spots are all in one part of the film. They say nothing about the rest, so nothing was changed.
 Only 2 usable spot(s) out of 10 tried (6 had no clear dialogue). Not enough to judge, so nothing was changed. Porównanie z napisami (English) też nie dało odpowiedzi.
 This subtitle has too few dialogue lines to check.
 The two subtitles line up at only 1 of 9 spots: one of them may be for another film or cut.

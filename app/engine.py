@@ -118,6 +118,7 @@ class Engine:
         self.started = False
         self.next_full_scan = 0
         self.paused = False
+        self.unsure = None
         self.will_need = (None, [])     # (film, its embedded subtitles in the languages that are checked)
         self.lane = self.taken = "urgent"   # which lane the running job came from; of the job taken last
         self.offline = {}   # library folder that doesn't answer -> since when
@@ -1004,12 +1005,20 @@ class Engine:
         if item.get("enabled") or manual or forced:
             judged = self.judged(app, f, original)
             langs = [c for c in langs if c not in judged]
-        for code in sorted(langs, key=lambda c: (c != original, c not in langs[:2], c == languages.HOME)):
-            if len(langs) > 1 and results.rows(app, file_id)[code]["status"] in self.HANDS_OFF:
-                continue
-            self.at(app, f, "check", lang=code)
-            with languages.using(code):
-                self.check_language(app, file_id, manual and lang in (None, code), forced)
+        self.unsure = []      # results that need you: said at the end, when the other languages have had their say
+        try:
+            for code in sorted(langs, key=lambda c: (c != original, c not in langs[:2], c == languages.HOME)):
+                if len(langs) > 1 and results.rows(app, file_id)[code]["status"] in self.HANDS_OFF:
+                    continue
+                self.at(app, f, "check", lang=code)
+                with languages.using(code):
+                    self.check_language(app, file_id, manual and lang in (None, code), forced)
+            self.settle(app, file_id)       # one measured before the others can now be compared with them
+        finally:
+            unsure, self.unsure = self.unsure, None
+            for args in unsure:
+                if results.rows(app, file_id).get(args[0], {}).get("status") == "review":
+                    self.ask_you(*args)
 
     def judged(self, app, f, original):
         """Languages in which you said yourself that the subtitle fits. That stays until the files change. The other
@@ -1039,15 +1048,31 @@ class Engine:
         item = db.q1("SELECT * FROM items WHERE app=? AND item_id=?", (app, f["item_id"])) or {}
         self.require_library(item)
         local, original = settings.map_path(f["path"]), self.original_language(item)
-        sig, self.in_sync = local_sig(local), {}
+        self.in_sync = {}
         self.judged(app, f, original)
-        if not self.in_sync:
+        self.settle(app, file_id)
+
+    UNSETTLED = ("review", "out_of_sync")
+
+    def settle(self, app, file_id):
+        """Compare the languages whose own measurement didn't lead anywhere, or led to a fix that no other language has
+        confirmed, with those that are in sync. A proposed fix is only ever questioned here, never carried out."""
+        f = db.q1("SELECT * FROM files WHERE app=? AND file_id=?", (app, file_id))
+        waiting = [r for r in results.rows(app, file_id).values() if r["status"] in self.UNSETTLED] if f else []
+        if not waiting or not self.in_sync:
             return
+        item = db.q1("SELECT * FROM items WHERE app=? AND item_id=?", (app, f["item_id"])) or {}
+        local, original = settings.map_path(f["path"]), self.original_language(item)
+        sig = local_sig(local)
         name = f"{item.get('title', '?')} {f['label'] if app == 'sonarr' else ''}".strip()
         for code, r in results.rows(app, file_id).items():
             v, src = db.jload(r["verdict"], None), db.jload(r["source"], None)
-            if r["status"] != "review" or r["sig"] != sig or not v or not src or src.get("kind") == "image" or (r["detail"] or "").startswith("Dwa pomiary"):
+            if r["status"] not in self.UNSETTLED or r["sig"] != sig or not v or not src or src.get("kind") == "image" or (r["detail"] or "").startswith("Dwa pomiary"):
                 continue
+            proposed = r["status"] == "out_of_sync"
+            if proposed and (v["kind"] not in sync.FIXABLE or v.get("ref") or "Zgadza się z napisami" in v["detail"] or
+                             db.q1("SELECT 1 FROM planned WHERE app=? AND file_id=? AND lang=?", (app, file_id, code))):
+                continue      # compared already, or you decided to have it changed
             self.at(app, f, "check", lang=code)
             with languages.using(code):
                 ch, err = self.choose(local, self.dub_info(app, f), original)
@@ -1058,7 +1083,11 @@ class Engine:
                 except (subs.Unsure, OSError, RuntimeError):
                     continue
                 w = self.compare_languages(v, sub, code, ch["info"]["duration"])
-                if w["kind"] in ("in_sync",) + sync.FIXABLE and results.rows(app, file_id)[code]["status"] == "review":
+                if proposed:
+                    if w["kind"] == "review":
+                        self.apply_verdict(app, results.file(app, file_id), item, name, local, sig, src, sub, w, ch["info"]["duration"],
+                                           False, report=not item.get("enabled"))
+                elif w["kind"] in ("in_sync",) + sync.FIXABLE and results.rows(app, file_id)[code]["status"] == "review":
                     w["content"] = v.get("content")
                     self.apply_verdict(app, results.file(app, file_id), item, name, local, sig, src, sub, w, ch["info"]["duration"],
                                        False, report=not item.get("enabled"))
@@ -1336,7 +1365,7 @@ class Engine:
                     w["audio_windows"] = v["windows"]
                     return w
                 tried.append(other)
-            elif sync.disagree(v, w):
+            elif sync.disagree(v, w) or (v["kind"] in sync.FIXABLE and w["kind"] == "in_sync"):
                 return {**v, "kind": "review", "detail": f"Dwa pomiary są sprzeczne. Według dźwięku: {v['detail']} "
                         f"Według napisów ({other}): {w['detail']}"}
             elif decided and v["kind"] != "mismatch":      # one agreement says it all, however many languages there are
@@ -1407,12 +1436,20 @@ class Engine:
                 self.replace(app, file_id, name, "the subtitle can't be fixed", manual, anime=anime)
         else:
             self._set(app, file_id, status="review", detail=v["detail"], **store)
-            if settings.get("clips_auto") and not report:
-                self.enqueue("clips_later", app, file_id)
             if not report:  # a library-wide Check All shouldn't flood Activity and notifications
-                db.log("review", f"Needs review: {name}", v["detail"], app, f["item_id"], file_id)
-                notify.send("review", f"Needs review: {name}", v["detail"])
+                args = (languages.primary(), app, f["item_id"], file_id, name, v["detail"])
+                if self.unsure is None:
+                    self.ask_you(*args)
+                else:
+                    self.unsure.append(args)
         self.refresh_item(app, f["item_id"])
+
+    def ask_you(self, lang, app, item_id, file_id, name, detail):
+        """A result only you can decide about."""
+        if settings.get("clips_auto"):
+            self.enqueue("clips_later", app, file_id)
+        db.log("review", f"Needs review: {name}", detail, app, item_id, file_id)
+        notify.send("review", f"Needs review: {name}", detail)
 
     # ------------------------------------------------------------- fixing
     STALE = "Plik zmienił się w trakcie pomiaru, więc nic nie zapisano. Sprawdź ponownie."
@@ -1483,7 +1520,9 @@ class Engine:
             return None
         try:
             cid = writer.save(app, f["item_id"], file_id, kind, path, new.dumps(),
-                              extra={"verdict": why, "detail": detail, "lang": src["lang"]},
+                              extra={"verdict": why, "detail": detail, "lang": src["lang"],
+                                     # set by hand: kept with what was measured, for app/calibration.py
+                                     **({"args": args, "measured": db.jload(results.rows(app, file_id)[lang]["verdict"], None)} if args else {})},
                               expect={path: sub.sha}, was=was, lang=lang, batch=self.batch)
         except settings.DryRun as e:   # switched on while this check was running
             self._set(app, file_id, status="out_of_sync", detail=f"{detail} {e}")

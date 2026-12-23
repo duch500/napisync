@@ -57,7 +57,7 @@ def density(cues, duration, step=5.0, length=30.0):
         if 0 <= k < n:
             starts[k] += len(c.plain)
     w = max(1, int(length // step))
-    return np.convolve(starts, np.ones(w), mode="full")[:n]
+    return np.convolve(starts, np.ones(w), mode="full")[w - 1:w - 1 + n]
 
 
 def best_spot(dens, near, radius, lo, hi, step=5.0, used=()):
@@ -240,10 +240,15 @@ class Checker:
         early, late = self.limits
         return -early <= off <= late
 
+    @property
+    def span(self):
+        """How long it listens at one spot, in seconds."""
+        return self.cfg.clip_seconds if self.text_ok else self.cfg.timing_seconds
+
     def measure(self, t0):
         """Measure the gap at one spot. Returns a window dict; 'status' is ok / nospeech / nomatch / unclear."""
         cfg = self.cfg
-        length = cfg.clip_seconds if self.text_ok else cfg.timing_seconds
+        length = self.span
         samples = self.clip_fn(t0, length)
         w = {"t": round(t0, 1), "at": t0, "len": length}
         if samples is None or samples.size < asr.SR * 2:
@@ -300,8 +305,8 @@ class Checker:
         cfg = self.cfg
         edge = min(cfg.skip_edges, self.duration * 0.1)
         anc, lo, hi = anchors(self.duration, n, edge, phase)
-        hi = max(lo, hi - cfg.clip_seconds)
-        dens = density(self.cues, self.duration)
+        hi = max(lo, hi - self.span)
+        dens = density(self.cues, self.duration, length=self.span)
         spacing = (hi - lo) / max(1, n)
         used, out = [w["t"] for w in self.windows], []
         for i, a in enumerate(anc, 1):
@@ -321,10 +326,38 @@ class Checker:
         self.windows += out
         return out
 
+    def seek_dialogue(self, most=8):
+        """A film with little talking: the even spots found too few places. Go where the most lines are, anywhere in the
+        film but away from the spots that worked, until there are enough of them."""
+        edge = min(self.cfg.skip_edges, self.duration * 0.1)
+        lo, hi = edge, self.duration - edge - self.span
+        dens = density(self.cues, self.duration, length=self.span)
+        apart = self.duration / 12
+        for _ in range(most):
+            good = [w["t"] for w in self.windows if w["status"] == "ok"]
+            if len(good) >= self.cfg.clips:
+                return
+            best = None
+            for k in np.argsort(-dens, kind="stable"):
+                t = float(k) * 5
+                if dens[k] <= 0:
+                    break
+                if lo <= t <= hi and all(abs(t + self.span / 2 - g) >= apart for g in good) and \
+                        all(abs(t - w["at"]) >= self.span / 2 for w in self.windows):
+                    best = t
+                    break
+            if best is None:
+                return
+            win = self.measure(best)
+            win["sought"] = True
+            self.windows.append(win)
+
     def run(self):
         if len(self.cues) < 10:
             return verdict("review", "This subtitle has too few dialogue lines to check.", self)
         self.sample(self.cfg.clips)
+        if all(sum(w["status"] == s for w in self.windows) < self.cfg.min_clips for s in ("ok", "nomatch")):
+            self.seek_dialogue()
         good = [w for w in self.windows if w["status"] == "ok"]
         nomatch = [w for w in self.windows if w["status"] == "nomatch"]
         tol = self.tol
@@ -338,6 +371,10 @@ class Checker:
             n_ns = sum(1 for w in self.windows if w["status"] == "nospeech")
             return verdict("review", f"Only {len(good)} usable spot(s) out of {len(self.windows)} tried "
                            f"({n_ns} had no clear dialogue). Not enough to judge, so nothing was changed.", self)
+        at = [w["t"] for w in good]
+        if any(w.get("sought") for w in good) and max(at) - min(at) < 0.4 * self.duration:
+            return verdict("review", f"The {len(good)} usable spots are all in one part of the film. They say nothing about "
+                           "the rest, so nothing was changed.", self)
         return self.classify(good, tol)
 
     # -------------------------------------------------------------- reading the pattern
@@ -349,6 +386,16 @@ class Checker:
             return verdict("in_sync", f"In sync: within {np.abs(os_).max():.2f}s at all {len(good)} spots.", self,
                            offset=float(np.median(os_)))
         a, b = theil_sen(ts, os_)
+        fps = known_fps(b)
+        if fps and len(good) >= AUTO_MIN_SPOTS:
+            # With the exact ratio taken out, what's left has to be as even as a subtitle that is in sync: a translation's
+            # lines start a little earlier here and there by nature, so the limits are those, not `tol`.
+            left = os_ - (fps[1] - 1) * ts
+            off = float(np.median(left))
+            if all(self.accepted(o - off) for o in left):
+                a, b = off, fps[1] - 1
+                return verdict("drift", f"Subtitles drift from {a + b * ts.min():+.2f}s to {a + b * ts.max():+.2f}s "
+                               f"({fps_hint(b, fps)}).", self, offset=a, slope=b, fps=fps[0])
         resid = os_ - (a + b * ts)
         if np.all(np.abs(resid) <= tol):
             span = ts.max() - ts.min()
@@ -373,6 +420,9 @@ class Checker:
                 if np.any(np.abs(os_ - (a + b * ts)) > tol):
                     fps = None
                     a, b = theil_sen(ts, os_)
+            if not fps and os_.max() - os_.min() <= max(tol, CONTRADICTION):   # may be nothing but rough measuring
+                return verdict("review", f"The gap changes slowly, from {os_[0]:+.2f}s to {os_[-1]:+.2f}s, but no "
+                               "framerate mix-up does that.", self)
             return verdict("drift", f"Subtitles drift from {a + b * ts.min():+.2f}s to {a + b * ts.max():+.2f}s "
                            f"({fps_hint(b, fps)}).", self, offset=float(a), slope=float(b), fps=fps[0] if fps else None)
         segs = self.find_cuts(good, tol)
@@ -380,11 +430,14 @@ class Checker:
             desc = ", ".join(f"{s['offset']:+.1f}s" for s in segs)
             return verdict("cut", f"Subtitles were timed for a different cut: {len(segs)} parts ({desc}).", self,
                            segments=segs)
-        if segs is not None:       # it looks like jumps, but a part of them rests on a single spot
+        if segs is not None:       # no jump that is certain
             off = float(np.median(os_))
             worst = max(os_, key=lambda o: abs(o - off))
             if self.accepted(off) and sum(not self.accepted(o) for o in os_) == 1:
                 return verdict("review", f"In sync at most spots ({off:+.2f}s), but {worst:+.2f}s at one of them.", self)
+            if os_.max() - os_.min() <= 2 * tol:
+                return verdict("review", f"The gap varies from {os_.min():+.2f}s to {os_.max():+.2f}s: too much to call it in "
+                               "sync, too little for another cut.", self)
             return verdict("review", f"The gap jumps (from {os_.min():+.2f}s to {os_.max():+.2f}s), but a part of the film was "
                            "measured at one spot only, so it isn't certain.", self)
         kind = "unclear" if self.text_ok else "review"
@@ -392,18 +445,22 @@ class Checker:
 
     def find_cuts(self, good, tol, max_parts=3, max_probes=5):
         """Group spots into runs with the same gap; locate each jump by checking in between.
-        None: no such runs. []: there are, but one of them was seen at a single spot, which proves nothing."""
+        None: no such runs. []: nothing certain, either because a run was seen at a single spot, which proves nothing,
+        or because the steps are no bigger than two rough measurements may differ anyway."""
+        step = max(tol, CONTRADICTION)
         parts = [[good[0]]]
         for w in good[1:]:
-            if abs(w["offset"] - parts[-1][-1]["offset"]) <= tol:
+            if abs(w["offset"] - parts[-1][-1]["offset"]) <= step:
                 parts[-1].append(w)
             else:
                 parts.append([w])
-        if len(parts) > max_parts or len(parts) < 2:
+        if len(parts) > max_parts:
             return None
         for p in parts:
             if max(x["offset"] for x in p) - min(x["offset"] for x in p) > tol * 2:
                 return None
+        if len(parts) < 2:
+            return []
         segs, seen = [], [len(p) for p in parts]
         for i, (left, right) in enumerate(zip(parts, parts[1:])):
             oa, ob = statistics.median(x["offset"] for x in left), statistics.median(x["offset"] for x in right)
@@ -547,8 +604,12 @@ class LineChecker(Checker):
     def tol(self):
         return self.cfg.tolerance       # line starts are exact, unlike a speech pattern
 
+    @property
+    def span(self):
+        return self.cfg.clip_seconds
+
     def measure(self, t0):
-        length = self.cfg.clip_seconds
+        length = self.span
         start = t0
         if self.probing:                # looking for a cut: a short stretch around this moment
             length = min(length, 120.0)
