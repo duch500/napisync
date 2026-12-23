@@ -45,7 +45,7 @@ def one(f, item):
         else:
             try:
                 sub = engine.load_sub(path, src)
-            except subs.UnsureEncoding:
+            except subs.Unsure:
                 continue
             cues = [[round(c.start, 2), round(c.end, 2), len(c.plain)] for c in sub.speech_cues()]
         r = results.rows(f["app"], f["file_id"]).get(code, {})

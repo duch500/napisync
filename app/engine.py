@@ -51,7 +51,7 @@ def local_sig(path):
             parts.append(f"{os.path.basename(s['path'])}:{ss.st_size}:{int(ss.st_mtime)}")
         except OSError:
             pass
-    return hashlib.sha1("|".join(parts).encode()).hexdigest()[:16]
+    return hashlib.sha1("|".join(parts).encode("utf-8", "surrogateescape")).hexdigest()[:16]
 
 
 def ep_label(eps):
@@ -705,7 +705,7 @@ class Engine:
             if new == text:
                 return False
             writer.save(app, f["item_id"], file_id, "clean", path, new,
-                        extra={"why": "removed formatting codes players show as text"})
+                        extra={"why": "removed formatting codes players show as text"}, lang=languages.primary())
         except Exception as e:  # noqa: BLE001
             log.warning("couldn't clean %s: %s", path, e)
             return False
@@ -842,7 +842,7 @@ class Engine:
         side = [s for s in media.sidecars(local) if settings.get("check_forced") or not s["forced"]]
         tagged = [s for s in side if s["lang"] == target]
         untagged = [s for s in side if not s["lang"]] if settings.get("assume_untagged_sidecar") else []
-        pick = sorted(tagged, key=lambda s: (s["sdh"], len(s["tags"]))) or untagged
+        pick = sorted(tagged, key=lambda s: (s["sdh"], len(s["tags"]), s["path"])) or untagged
         src = None
         if pick:
             s = pick[0]
@@ -1021,6 +1021,10 @@ class Engine:
                 self.replace(app, file_id, name, f"no {lname} subtitle", manual, missing=True,
                              anime=self.is_anime(item))
             return self.refresh_item(app, f["item_id"])
+        if not media.readable_name(src.get("path") or ""):
+            self._set(app, file_id, status="review", detail="Nic nie zmieniono: nazwa pliku napisów ma uszkodzone znaki. "
+                      "Zmień ją na zwykłą i sprawdź ponownie.", source=None, verdict=None, sig=sig, last_check=now())
+            return self.refresh_item(app, f["item_id"])
         anime = self.is_anime(item)
         if not (self.check_plan(ch, anime) if src["kind"] != "image" else ch["audio"]):
             self._set(app, file_id, status="review", detail=ch["why"] or "Brak pewnej ścieżki dźwiękowej do porównania.",
@@ -1031,7 +1035,7 @@ class Engine:
             return self.refresh_item(app, f["item_id"])
         try:
             sub = self.load_sub(local, src)
-        except subs.UnsureEncoding as e:
+        except subs.Unsure as e:
             self._set(app, file_id, status="review", detail=f"Nic nie zmieniono: {e}.", source=json.dumps(src),
                       verdict=None, sig=sig, last_check=now())
             return self.refresh_item(app, f["item_id"])
@@ -1174,14 +1178,14 @@ class Engine:
 
     def load_sub(self, local, src):
         if src["kind"] == "sidecar":
-            with open(src["path"], "rb") as fh:
-                data = fh.read()
+            data = subs.read(src["path"])
             sub = subs.parse(subs.decode(data, src.get("lang")), subs.fmt_of(src["path"]))
             sub.sha = writer.sha(data)      # writing is only allowed over exactly these bytes
             return sub
         data = media.extract_sub(local, src["n"], src["fmt"])
         if data is None:
             raise RuntimeError("ffmpeg couldn't extract the embedded track")
+        subs.check_size(len(data))
         return subs.parse(subs.decode(data), src["fmt"])
 
     def clip_fn(self, local, audio_n):
@@ -1312,6 +1316,12 @@ class Engine:
             path, was = writer.fixed_path(local, src["lang"], src["fmt"]), sub.dumps()
         if sig and local_sig(local) != sig:
             return self._set(app, file_id, status="unchecked", detail=self.STALE)
+        try:
+            writer.same_text(was if was is not None else subs.read(path), new.dumps(), path, src["lang"])
+        except writer.TextLost as e:
+            self._set(app, file_id, status="review", detail=f"{v['detail']} {e}")
+            db.log("review", f"Nie zapisano: {name}", str(e), app, f["item_id"], file_id)
+            return
         if settings.get("dry_run"):
             history.plan(app, file_id, lang, path, v["detail"], sub.sha or sig,
                          history.preview(sub.dumps(), new.dumps(), path, src["lang"]))
@@ -1525,7 +1535,7 @@ class Engine:
                 path = max(new, key=os.path.getmtime)
                 try:
                     sub = self.load_sub(local, {"kind": "sidecar", "path": path, "lang": target})
-                except subs.UnsureEncoding as e:
+                except subs.Unsure as e:
                     notes.append(f"{picked}: {e}")
                     current = path
                     continue

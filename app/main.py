@@ -17,7 +17,7 @@ from fastapi.templating import Jinja2Templates
 from . import arr, asr, auth, bazarr, db, features, history, languages, notify, peer, redact, results, settings, vocab, writer
 from .engine import JOB_NAMES, engine, job_text
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 UPSTREAM = "Subarr 0.18.1"
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),

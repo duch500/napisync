@@ -69,6 +69,15 @@ def probe(path):
     return res
 
 
+def readable_name(path):
+    """False for a name that isn't valid UTF-8: it can't be stored in the database or shown."""
+    try:
+        path.encode("utf-8")
+        return True
+    except UnicodeEncodeError:
+        return False
+
+
 def sidecars(video_path):
     """Subtitle files next to the video: [{'path', 'lang', 'forced', 'sdh', 'fmt'}]."""
     folder, name = os.path.split(video_path)
@@ -78,7 +87,7 @@ def sidecars(video_path):
         entries = os.listdir(folder or ".")
     except OSError:
         return out
-    for f in entries:
+    for f in sorted(entries):      # the order on disk must not decide anything
         low = f.lower()
         if not low.endswith(SUB_EXTS) or not f.startswith(stem):
             continue
@@ -92,6 +101,8 @@ def sidecars(video_path):
                 flags.add(FLAG_WORDS[t])
             elif not lang and languages.known(t) and len(t) >= 2:
                 lang = languages.canonical(t)
+        if not lang:      # Bulgarian, Serbian...: not one of ours, but it does have a language
+            lang = next((t for t in [t for t in tokens if t not in FLAG_WORDS][-2:] if languages.other(t)), "")
         out.append({"path": os.path.join(folder, f), "lang": lang, "forced": "forced" in flags,
                     "sdh": "sdh" in flags, "fmt": os.path.splitext(low)[1].lstrip("."),
                     "tags": tokens})
