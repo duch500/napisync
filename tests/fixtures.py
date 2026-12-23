@@ -82,9 +82,11 @@ def build(dest_dir, minutes=25, seed=1, music=(1200, 1320)):
         w.setframerate(SR)
         w.writeframes(pcm.tobytes())
     out = os.path.join(dest_dir, "episode.mkv")
+    # -max_interleave_delta 0: on a busy computer ffmpeg otherwise writes the sound seconds after the picture now and then,
+    # and at one frame a second the file then claims to start at its first subtitle
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"color=c=black:s=160x90:r=1:d={minutes * 60}",
                     "-i", wav, "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-b:a", "48k",
-                    "-metadata:s:a:0", "language=eng", "-shortest", "-y", out], check=True)
+                    "-metadata:s:a:0", "language=eng", "-shortest", "-max_interleave_delta", "0", "-y", out], check=True)
     shutil.rmtree(tmp)
     music_cues = [(m, m + 4, "♪ Oh the night is long ♪") for m in range(music[0], music[1] - 4, 8)]
     return script, music_cues
