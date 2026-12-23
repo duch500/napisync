@@ -32,7 +32,8 @@ DOING = {"full_scan": "Synchronizuję bibliotekę", "list_library": "Pobieram li
          "generate": "Generuję", "generate_now": "Generuję", "bazarr": "Pytam Bazarra", "bazarr_now": "Pytam Bazarra",
          "restore": "Przywracam", "tidy": "Porządkuję napisy", "tidy_now": "Usuwam inne napisy", "cleanup": "Usuwam stare kopie",
          "confirm_removal": "Usuwam brakujące tytuły", "clips": "Przygotowuję klipy", "clips_later": "Przygotowuję klipy",
-         "adjust": "Przesuwam", "set_aside": "Odkładam plik"}
+         "adjust": "Przesuwam", "set_aside": "Odkładam plik", "cc_item": "Szukam CC", "cc_item_now": "Szukam CC",
+         "cut_cc": "Wycinam CC", "drop_original": "Usuwam oryginał filmu"}
 
 SETTINGS = {
     "dry_run": "Dry run", "auto_fix": "Naprawiaj czasy bez pytania", "monitor_new": "Monitoruj nowe tytuły", "bazarr_replace": "Szukaj w Bazarrze",

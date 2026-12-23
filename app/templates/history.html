@@ -34,6 +34,7 @@
       {% if r.kind == 'settings' %}{% if r.before %}<button class="btn" type="button" data-post="/api/settings/changes/{{ r.id }}/restore" data-confirm="Przywrócić poprzednie ustawienia?{% if r.before.dry_run is sameas false %} Uwaga: to wyłączy dry run i pozwoli na zapis w bibliotece.{% endif %}">Cofnij</button>{% endif %}
       {% else %}
       {% if r.preview and r.kind != 'undo' and r.title %}{{ watch('/change/' ~ r.id, r.app, r.file_id, 'Przed i po', not r.seen and r.kind in ('retime', 'manual', 'bazarr'), r.id) }}{% endif %}
+      {% if r.kind == 'strip_cc' %}<button class="btn pri" type="button" data-post="/api/changes/{{ r.id }}/drop-original" data-confirm="Usunąć oryginał tego filmu? Tego nie da się cofnąć." {{ 'disabled title="Najpierw wyłącz dry run"' if dry_run }}>Wygląda dobrze, usuń oryginał</button>{% endif %}
       {% if r.conflict %}<button class="btn warn" type="button" data-post="/api/changes/{{ r.id }}/restore" data-body='{"force":true}' data-confirm="Przywrócić poprzednią wersję mimo zmian? Obecna wersja trafi do kopii.">Cofnij mimo zmian</button>
       {% else %}<button class="btn" type="button" data-post="/api/changes/{{ r.id }}/restore" data-confirm="{{ 'Przywrócić poprawkę, którą cofnięto?' if r.kind == 'undo' else 'Cofnąć tę zmianę?' }}">{{ 'Cofnij cofnięcie' if r.kind == 'undo' else 'Cofnij' }}</button>{% endif %}{% endif %}{% endif %}</div>
   </article>

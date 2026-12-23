@@ -95,9 +95,16 @@ def _files_and_clips(c):
     c.execute("ALTER TABLE planned ADD COLUMN args TEXT")
 
 
+def _captions(c):
+    """Closed captions in the picture: 1 there, 2 there but not to be taken out, 0 none, NULL not looked at yet.
+    cc_sig: the video this was said of; cc_note: why not, or what went wrong."""
+    for col, kind in (("cc", "INTEGER"), ("cc_sig", "TEXT"), ("cc_note", "TEXT")):
+        c.execute(f"ALTER TABLE files ADD COLUMN {col} {kind}")
+
+
 # In order; the number of the last one done is kept in the database itself (PRAGMA user_version). Never change or
 # reorder one that has been released: add another.
-MIGRATIONS = (_subarr_columns, _result_per_language, _undo_and_plans, _files_and_clips)
+MIGRATIONS = (_subarr_columns, _result_per_language, _undo_and_plans, _files_and_clips, _captions)
 
 _lock = threading.RLock()
 _conn = None

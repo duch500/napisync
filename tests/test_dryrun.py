@@ -111,6 +111,8 @@ for name, call in {
     "save": lambda: writer.save("radarr", 2, 2, "generate", f"{MEDIA}/f2/F.pl.srt", "x"),
     "remove_sidecar": lambda: writer.remove_sidecar("radarr", 2, 2, f"{MEDIA}/f2/F.pl.srt"),
     "remove_embedded": lambda: writer.remove_embedded("radarr", 2, 2, v[1], 0),
+    "strip_cc": lambda: writer.strip_cc("radarr", 2, 2, v[1]),
+    "drop_original": lambda: writer.drop_original(old),
     "clear_backups": lambda: writer.clear_backups(),
     "restore": lambda: writer.restore(old),
     "Bazarr download": lambda: FakeBazarr()._req("POST", "/providers/movies"),

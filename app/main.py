@@ -336,7 +336,7 @@ def home():
 
 FILTERS = {     # library: which titles to show. The last four came with Subarr's pages and still work in old links
     "": "Wszystkie", "review": "Do oceny", "resync": "Rozjechane", "bad": "Nie do naprawienia", "missing": "Brak napisów",
-    "unseen": "Naprawione, nieobejrzane", "busy": "W trakcie podmiany", "green": "Zgodne", "na": "Nie dotyczy",
+    "unseen": "Naprawione, nieobejrzane", "cc": "CC w obrazie", "busy": "W trakcie podmiany", "green": "Zgodne", "na": "Nie dotyczy",
     "none": "Niesprawdzone", "red": "Rozjechane lub brak", "yellow": "Do sprawdzenia", "gen": "Potrzebują nowych napisów"}
 SORTS = {"title": "Według tytułu", "problems": "Najpierw problemy", "new": "Od najnowszych"}
 SHOWS = {"all": "Wszystkie", "monitored": "Monitorowane", "unmonitored": "Niemonitorowane"}
@@ -403,6 +403,7 @@ def library(request, app_name, page_title):
     items = db.q("SELECT * FROM items WHERE app=? ORDER BY sort_title", (app_name,))
     total = len(items)
     found = results.by_item(app_name)
+    captions = {r["item_id"]: r["n"] for r in db.q("SELECT item_id, COUNT(*) n FROM files WHERE app=? AND cc>0 GROUP BY item_id", (app_name,))}
     unseen = {}
     for r in history.unseen(app_name):
         unseen[r["item_id"]] = unseen.get(r["item_id"], 0) + 1
@@ -417,9 +418,10 @@ def library(request, app_name, page_title):
         i["lines"] = cover_lines(by, app_name == "radarr")
         i["rank"] = min((RANK[x[1]] for x in i["lines"]), default=9)
         i["unseen"] = unseen.get(i["item_id"], 0)
+        i["cc"] = captions.get(i["item_id"], 0)
         i["in"] = {"", i["state"] or "none"} | {k for k, on in (
             ("review", sts & {"review", "image_only", "error"}), ("resync", sts & set(RESYNC)), ("bad", "bad" in sts),
-            ("missing", "missing" in sts), ("unseen", i["unseen"]), ("busy", sts & set(BUSY)), ("na", sts == {"na"}),
+            ("missing", "missing" in sts), ("unseen", i["unseen"]), ("cc", i["cc"]), ("busy", sts & set(BUSY)), ("na", sts == {"na"}),
             ("gen", sts & set(NEEDS_NEW))) if on}
     chips = [(k, name, n) for k, name in FILTERS.items() if (n := sum(k in i["in"] for i in items)) or k in ("", state)]
     chips = [c for c in chips if c[0] not in ("red", "yellow", "gen") or c[0] == state]
@@ -457,10 +459,12 @@ def item_page(request: Request, app_name: str, item_id: int):
     files = db.q("SELECT * FROM files WHERE app=? AND item_id=? ORDER BY season DESC, episode", (app_name, item_id))
     if not files and item["file_count"]:
         engine.enqueue("list_item", app_name, item_id)  # so that single files can be checked, monitored or not
-    changes = {c["file_id"]: c for c in db.q("SELECT * FROM changes WHERE app=? AND item_id=? AND status='active' "
+    changes = {c["file_id"]: c for c in db.q("SELECT * FROM changes WHERE app=? AND item_id=? AND status='active' AND kind!='strip_cc' "
                                               "ORDER BY id", (app_name, item_id))}
     by_lang = {(c["file_id"], c["lang"] or (db.jload(c["extra"], {}) or {}).get("lang")): c for c in db.q(
-        "SELECT * FROM changes WHERE app=? AND item_id=? AND status='active' ORDER BY id", (app_name, item_id))}
+        "SELECT * FROM changes WHERE app=? AND item_id=? AND status='active' AND kind!='strip_cc' ORDER BY id", (app_name, item_id))}
+    cuts = {c["file_id"]: {**c, **(db.jload(c["extra"], {}) or {})} for c in db.q(
+        "SELECT * FROM changes WHERE app=? AND item_id=? AND status='active' AND kind='strip_cc' ORDER BY id", (app_name, item_id))}
     dubs = peer.files(app_name, item_id) if peer.configured() else {}
     seasons = {}
     for f in files:
@@ -468,6 +472,7 @@ def item_page(request: Request, app_name: str, item_id: int):
         f["v"] = db.jload(f["verdict"], {}) or {}
         f["src"] = db.jload(f["source"], {}) or {}
         f["change"] = changes.get(f["file_id"])
+        f["cut"] = cuts.get(f["file_id"])
         seasons.setdefault(f["season"] if app_name == "sonarr" else 0, []).append(f)
 
     for f in files:
@@ -500,7 +505,7 @@ def item_page(request: Request, app_name: str, item_id: int):
         f["folded"] = [r for r in f["results"] if r not in f["shown"]]
 
     def groups(fs):
-        return {"regen": [f["file_id"] for f in fs if f.get("ours") and f["status"] in ("generated", "fixed")],
+        return {"cc": [f["file_id"] for f in fs if f["cc"] == 1], "regen": [f["file_id"] for f in fs if f.get("ours") and f["status"] in ("generated", "fixed")],
                 "all": [f["file_id"] for f in fs],
                 "fix": [f["file_id"] for f in fs if f["status"] in RESYNC],
                 "gen": [f["file_id"] for f in fs if f["status"] in NEEDS_NEW],
@@ -524,7 +529,7 @@ def queue_page(request: Request):
         tab = "out_of_sync"
     rows = results.listed(TABS[tab][1])
     fixes = {}
-    for u in reversed(db.q("SELECT id, app, file_id, lang, seen FROM changes WHERE status='active' AND kind!='undo' ORDER BY id DESC LIMIT 5000")):
+    for u in reversed(db.q("SELECT id, app, file_id, lang, seen FROM changes WHERE status='active' AND kind NOT IN ('undo', 'strip_cc') ORDER BY id DESC LIMIT 5000")):
         fixes[u["app"], u["file_id"], u["lang"]] = u
     for r in rows:
         r["change"] = fixes.get((r["app"], r["file_id"], r["lang"]))
@@ -548,7 +553,7 @@ def logs_page(request: Request):
 
 KINDS = {"retime": "Poprawione czasy", "manual": "Przesunięte ręcznie", "bazarr": "Podmiana przez Bazarra", "undo": "Cofnięcie", "settings": "Ustawienia",
          "clean": "Usunięte kody formatowania", "remove_sidecar": "Odłożone napisy", "remove_embedded": "Usunięta ścieżka",
-         "generate": "Wygenerowane napisy", "realign": "Poprawione linia po linii", "recase": "Poprawione wielkie litery"}
+         "generate": "Wygenerowane napisy", "realign": "Poprawione linia po linii", "recase": "Poprawione wielkie litery", "strip_cc": "CC wycięte z filmu"}
 CHANGE_STATUS = {"active": "obowiązuje", "restored": "cofnięte", "done": "obowiązuje", "expired": "kopia usunięta"}
 
 
@@ -716,6 +721,10 @@ def progress():
         return None
     if p["what"] == "clips":
         text = f"Przygotowuję klipy, {p['n']} z {p['of']}" if p["of"] else "Przygotowuję klipy"
+    elif p["what"] == "cc":
+        text = "Szukam CC w obrazie"
+    elif p["what"] == "cut":
+        text = f"Wycinam CC, {p['n']}%"
     else:
         text = f"Sprawdzam napisy {languages.file_code(p['lang']).upper()}" + (f", miejsce {p['n']} z {p['of']}" if p["of"] else "")
     return {**p, "text": text}
@@ -768,6 +777,19 @@ async def api_items(request: Request, action: str):
             # a click on a title runs now; a big selection is a library check and keeps to the working hours
             engine.enqueue("survey_now" if len(ids) <= NOW_MAX else "survey_item", app_name, i)
         return {"ok": True, "queued": len(ids)}
+    if action == "cc":
+        for i in ids:
+            engine.enqueue("cc_item_now" if len(ids) <= NOW_MAX else "cc_item", app_name, i)
+        return {"ok": True, "queued": len(ids)}
+    if action == "cut-cc":
+        if settings.get("dry_run"):
+            return JSONResponse({"error": "Dry run jest włączony, więc filmy zostają bez zmian. Wyłączysz go w Ustawieniach."}, 400)
+        rows = db.q(f"SELECT file_id FROM files WHERE app=? AND cc=1 AND item_id IN ({','.join('?' * len(ids))}) ORDER BY item_id, season, episode",
+                    (app_name, *ids))
+        batch = new_batch(rows)
+        for r in rows:
+            engine.enqueue("cut_cc", app_name, r["file_id"], batch)
+        return {"ok": True, "queued": len(rows)}
     if action == "sync":
         for i in ids:
             engine.enqueue("sync_item", app_name, i)
@@ -928,7 +950,7 @@ async def api_files(request: Request, action: str):
     dry = settings.get("dry_run")
     lang = data.get("lang") if data.get("lang") in languages.wanted() else None    # one language only, or all of them
     model = str(data.get("model") or "")
-    if action in ("generate", "bazarr", "replace", "regenerate") and dry:
+    if action in ("generate", "bazarr", "replace", "regenerate", "cut-cc") and dry:
         return JSONResponse({"error": "Dry run jest włączony, więc pliki zostają bez zmian. Wyłączysz go w Ustawieniach."}, 400)
     batch = new_batch(ids)
     for fid in ids:
@@ -937,6 +959,8 @@ async def api_files(request: Request, action: str):
             engine.enqueue("check_now", app_name, fid)
         elif action == "fix":
             engine.enqueue("fix_now", app_name, fid, lang, batch)
+        elif action == "cut-cc":
+            engine.enqueue("cut_cc", app_name, fid, batch)
         elif action == "generate":
             if model and model not in asr.MODELS:
                 return JSONResponse({"error": "Nieznany model."}, 400)
@@ -986,6 +1010,17 @@ def new_batch(items):
 async def api_restore(request: Request, cid: int):
     data = await body(request)
     engine.enqueue("restore", cid, data.get("force") is True)
+    return {"ok": True}
+
+
+@app.post("/api/changes/{cid}/drop-original")
+async def api_drop_original(cid: int):
+    """The film without captions is fine: its original may go."""
+    if settings.get("dry_run"):
+        return JSONResponse({"error": "Dry run jest włączony, więc oryginał zostaje."}, 400)
+    if not db.q1("SELECT 1 FROM changes WHERE id=? AND kind='strip_cc' AND status='active'", (cid,)):
+        return JSONResponse({"error": "Tego oryginału już nie ma."}, 400)
+    engine.enqueue("drop_original", cid)
     return {"ok": True}
 
 
