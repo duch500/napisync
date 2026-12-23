@@ -1,5 +1,32 @@
 # Changelog
 
+## Napisync 0.4.0
+
+**Zmienia strukturę bazy** (wersja 4). Kopia powstaje sama: `backups/przed-migracja-v3-*.db`. Bez nowych zmiennych w `.env`.
+
+**Ocena na słuch**
+- Klipy po 10 sekund z oryginalnym dźwiękiem i dwoma językami napisów obok siebie, z paskami mowy i napisów na osi czasu
+- Przesuwanie całości albo osobno początku i końca, od razu widoczne na klipie. Zapis idzie tą samą drogą co naprawa: kopia, historia, cofanie
+- „Przed i po” na tym samym klipie dla każdej naprawy, z zatwierdzaniem i cofaniem
+- Klipy powstają po kliknięciu (albo same, jeśli włączysz to w ustawieniach). Mają limit rozmiaru i wieku. Film pozostaje bez zmian
+
+**Języki i pliki**
+- Dowolna liczba języków zamiast dwóch. Trzeci i kolejne są najpierw porównywane z już zgodnymi napisami, a dźwięk jest odsłuchiwany dopiero w razie wątpliwości
+- Każdy z kilku plików w tym samym języku ma własny wynik, a zbędny można odłożyć i przywrócić z Historii
+- Informacja o liniach, które wyglądają na nieprzetłumaczone, o długich lukach i błędnych znakach. Sama informacja, bez zmian w pliku
+
+**Interfejs**
+- Po polsku, z motywem jasnym, ciemnym i systemowym, na telefon i komputer
+- Seriale i Filmy jako okładki albo lista. Odcinek to jedna karta ze wszystkimi językami i jednym przyciskiem „Sprawdź”
+- Postęp zadania na żywo: język i miejsce, np. 3 z 5
+- Strona „Logi” z ukrytymi kluczami, hasłami i adresami powiadomień
+- Ustawienia w sekcjach, z wyszukiwarką. Animacje można wyłączyć
+- Powiadomienia po polsku
+- Informacja o zapisie do biblioteki aktualizuje się od razu po zapisie
+
+**Porządki**
+- Zostają 3 ostatnie kopie bazy sprzed migracji, a wpisy o próbach w Bazarrze znikają razem z plikami
+
 ## Napisync 0.3.1
 
 Poprawki bezpieczeństwa napisów. Baza i ustawienia bez zmian.

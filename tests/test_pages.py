@@ -235,6 +235,10 @@ with TestClient(main.app, base_url="http://localhost") as c:
     check(len(data["clip"]["both"]) == 2 and data["clip"]["both"][0] != data["clip"]["both"][1], "...both reach the player")
     c.post("/api/changes/seen", headers=H, json={"ids": [ch["id"]]})
     check(not history.unseen() and "Zatwierdzone" in get(f"/change/{ch['id']}"), "approved")
+    mine = db.x("INSERT INTO changes (ts, app, item_id, file_id, kind, path, extra, lang, seen) VALUES (?,'radarr',1,5,'manual','/data/x/y.pl.srt',"
+                "?,'pol',1)", (time.time(), json.dumps({"detail": "Przesunięte ręcznie: −0,8 s."})))
+    check(get(f"/change/{mine}").count("Przesunięte ręcznie") == 1 and get("/history").count("Przesunięte ręcznie") == 1, "the reason isn't said twice")
+    db.x("DELETE FROM changes WHERE id=?", (mine,))
 
     # -------------------------------------------------------------- two files in one language, logs
     page = unescape(get("/item/radarr/4"))

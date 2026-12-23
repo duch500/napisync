@@ -105,6 +105,23 @@ db.x("INSERT INTO planned (app, file_id, lang) VALUES ('radarr', 7, 'pol')")
 db.x("DELETE FROM files WHERE file_id=7")
 check(not db.q("SELECT * FROM planned"), "a file that is gone takes its planned fix with it")
 
+# ------------------------------------------------------------------ one from 0.3.x
+p = fresh("v3")
+db.MIGRATIONS = real[:3]
+db.x("INSERT INTO files (app, file_id, item_id, path) VALUES ('radarr', 7, 1, '/data/x/7.mkv')")
+results.put("radarr", 7, "pol", status="in_sync", sig="s", detail="zażółć")
+db.x("INSERT INTO changes (app, file_id, kind, path) VALUES ('radarr', 7, 'retime', '/data/x/7.pl.srt')")
+db.x("INSERT INTO planned (app, file_id, lang, detail) VALUES ('radarr', 7, 'pol', 'x')")
+db._conn.close()
+db._conn = None
+was = dump(p)
+db.MIGRATIONS = real
+r = db.q1("SELECT * FROM results WHERE file_id=7")
+check(len(copies()) == 1 and copies()[0].startswith("przed-migracja-v3-") and dump(os.path.join(db.CONFIG_DIR, "backups", copies()[0])) == was,
+      f"0.3.x -> 0.4.0: an exact copy first -> {copies()}")
+check(r["sig"] == "s" and r["detail"] == "zażółć" and db.q1("SELECT kind, seen FROM changes") == {"kind": "retime", "seen": 0}
+      and db.q1("SELECT detail, args FROM planned") == {"detail": "x", "args": None}, "results, history and planned fixes stay")
+
 p = fresh("eng")
 old_database(p, "eng")
 check(languages.wanted() == ["pol", "eng"], "English was the single choice: now it's Polish and English too")

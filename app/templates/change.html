@@ -3,7 +3,7 @@
 {% block content %}
 <p><a href="/history">Historia</a></p>
 <h1>{{ ch.title or ch.path|basename }}{% if ch.app == 'sonarr' and ch.label %} {{ ch.label }}{% endif %}{% if ch.lang %}, napisy {{ ch.lang|langshort }}{% endif %}</h1>
-<p>{{ kinds.get(ch.kind, ch.kind) }}{% if ch.detail %}. {{ ch.detail|pl }}{% endif %}</p>
+{% set what = kinds.get(ch.kind, ch.kind) %}<p>{% if not (ch.detail or "").startswith(what) %}{{ what }}{% if ch.detail %}. {% endif %}{% endif %}{{ (ch.detail or "")|pl }}</p>
 <p><small>{{ ch.ts|dt }}, {{ change_status.get(ch.status, ch.status) }}. Plik: {{ ch.path|basename }}{% if ch.seen %}. Zatwierdzone.{% endif %}</small></p>
 {% set ready = clip and clip.both and ch.lang in clip.subs %}
 {% macro acts() %}{% if ch.status == 'active' %}<div class="row">
