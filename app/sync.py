@@ -427,11 +427,14 @@ class Checker:
             desc = ", ".join(f"{s['offset']:+.1f}s" for s in segs)
             return verdict("cut", f"Subtitles were timed for a different cut: {len(segs)} parts ({desc}).", self,
                            segments=segs)
-        if segs is not None:       # it looks like jumps, but a part of them rests on a single spot
+        if segs is not None:       # no jump that is certain
             off = float(np.median(os_))
             worst = max(os_, key=lambda o: abs(o - off))
             if self.accepted(off) and sum(not self.accepted(o) for o in os_) == 1:
                 return verdict("review", f"In sync at most spots ({off:+.2f}s), but {worst:+.2f}s at one of them.", self)
+            if os_.max() - os_.min() <= 2 * tol:
+                return verdict("review", f"The gap varies from {os_.min():+.2f}s to {os_.max():+.2f}s: too much to call it in "
+                               "sync, too little for another cut.", self)
             return verdict("review", f"The gap jumps (from {os_.min():+.2f}s to {os_.max():+.2f}s), but a part of the film was "
                            "measured at one spot only, so it isn't certain.", self)
         kind = "unclear" if self.text_ok else "review"
@@ -439,18 +442,22 @@ class Checker:
 
     def find_cuts(self, good, tol, max_parts=3, max_probes=5):
         """Group spots into runs with the same gap; locate each jump by checking in between.
-        None: no such runs. []: there are, but one of them was seen at a single spot, which proves nothing."""
+        None: no such runs. []: nothing certain, either because a run was seen at a single spot, which proves nothing,
+        or because the steps are no bigger than two rough measurements may differ anyway."""
+        step = max(tol, CONTRADICTION)
         parts = [[good[0]]]
         for w in good[1:]:
-            if abs(w["offset"] - parts[-1][-1]["offset"]) <= tol:
+            if abs(w["offset"] - parts[-1][-1]["offset"]) <= step:
                 parts[-1].append(w)
             else:
                 parts.append([w])
-        if len(parts) > max_parts or len(parts) < 2:
+        if len(parts) > max_parts:
             return None
         for p in parts:
             if max(x["offset"] for x in p) - min(x["offset"] for x in p) > tol * 2:
                 return None
+        if len(parts) < 2:
+            return []
         segs, seen = [], [len(p) for p in parts]
         for i, (left, right) in enumerate(zip(parts, parts[1:])):
             oa, ob = statistics.median(x["offset"] for x in left), statistics.median(x["offset"] for x in right)

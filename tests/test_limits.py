@@ -7,7 +7,7 @@ from tests.helpers import check, fixtures
 
 import numpy as np
 
-from app import subs, sync
+from app import polish, subs, sync
 
 SAID = T.talk(1500)
 CFG = sync.Config()
@@ -59,12 +59,12 @@ loki = judge([-0.17, -0.14, -0.19, -0.23, -0.59], timing=False)
 check(loki["kind"] == "in_sync", f"Loki S01E02, English, measured on the real file: fine -> {loki['detail']}")
 
 
-def jumps(offsets, heard=lambda t: None, text=True):
-    """classify() for spots 500 s apart; heard(t): the gap measured when the place of a jump is looked for, or None."""
+def jumps(offsets, heard=lambda t: None, text=True, at=None):
+    """classify() for spots 500 s apart (or at these seconds); heard(t): the gap measured when the place of a jump is looked for, or None."""
     c = sync.Checker(None, subs.Subtitle("srt", []), "eng", "eng", 3000, CFG, transcribe=1, vad=1, timing_only=not text)
     c.measure = lambda t: {"t": t, "status": "nospeech"} if heard(t) is None else {"t": t, "status": "ok", "offset": heard(t)}
     c.locate_cut = lambda sg, cues: (sg["from"] + sg["to"]) / 2
-    c.windows = [{"t": 300.0 + 500 * i, "offset": o, "status": "ok", "mode": "text"} for i, o in enumerate(offsets)]
+    c.windows = [{"t": at[i] if at else 300.0 + 500 * i, "offset": o, "status": "ok", "mode": "text"} for i, o in enumerate(offsets)]
     return c.classify(list(c.windows), c.tol)
 
 
@@ -79,6 +79,16 @@ v = jumps([0.0, 0.0, 0.0, 0.0, 45.0], lambda t: 45.0 if t > 2000 else 0.0)
 check(v["kind"] == "cut" and len(v["segments"]) == 2, f"a jump heard at a second spot is one -> {v['detail']}")
 v = jumps([0.0, 0.0, 45.0, 45.0])
 check(v["kind"] == "cut", f"two spots on each side are enough -> {v['detail']}")
+# B41: The Beekeeper, English, measured on the real file. The subtitle fits (judged by ear), but it was called 2 parts
+near = {2617: 0.37, 2336: 0.26, 2471: 0.21, 2548: 0.23}
+bee = jumps([0.10, -0.17, 0.33, 0.48, 0.20], lambda t: near[min(near, key=lambda s: abs(s - t))], at=[782, 2020, 3191, 4441, 5568])
+check(bee["kind"] == "review" and "-0.17" in bee["detail"] and "+0.48" in bee["detail"] and "one spot" not in bee["detail"],
+      f"B41: a step of 0.4s is no other cut -> {bee['kind']}: {bee['detail']}")
+check(polish.tr(bee["detail"]).startswith("Różnice wahają się od −0,17 s do +0,48 s"), f"...said in Polish -> {polish.tr(bee['detail'])}")
+v = jumps([0.0, 0.0, 45.0, 45.4, 45.0])
+check(v["kind"] == "cut" and len(v["segments"]) == 2, f"B41: a real jump isn't lost because one spot after it is 0.4s off -> {v['kind']}: {v['detail']}")
+v = jumps([0.0, 0.55, 0.0, -0.5, 0.0])
+check(v["kind"] == "unclear", f"spread too widely to be noise: still no pattern -> {v['kind']}: {v['detail']}")
 v = judge([0.05, 0.0, 0.42, 0.02, 0.04])
 check(v["kind"] == "review", f"one spot off: nobody knows, and nothing is moved -> {v['kind']}: {v['detail']}")
 check(judge([0.6, 0.65, 0.6, 0.62])["kind"] == "offset" and judge([0.6, 0.65, 0.6, 0.62], tolerance=0.75)["kind"] == "in_sync",

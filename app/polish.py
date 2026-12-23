@@ -79,6 +79,8 @@ RULES = [(re.compile(a), b) for a, b in (
     (r"Subtitles were timed for a different cut: (\d+) parts \((.*?)\)\.", r"Zrobione do innej wersji filmu: \1 części (\2)."),
     (r"The gap jumps \(from ([+-][\d.]+)s to ([+-][\d.]+)s\), but a part of the film was measured at one spot only, so it isn't certain\.",
      r"Różnica skacze (od \1s do \2s), ale część filmu zmierzono tylko w jednym miejscu, więc to nic pewnego."),
+    (r"The gap varies from ([+-][\d.]+)s to ([+-][\d.]+)s: too much to call it in sync, too little for another cut\.",
+     r"Różnice wahają się od \1s do \2s: za dużo na „zgodne”, za mało na inną wersję filmu."),
     (r"The gaps don't follow a pattern that can be fixed by shifting or stretching\.",
      "Różnice nie układają się w nic, co da się naprawić przesunięciem albo rozciągnięciem."),
     (r"The gap changes slowly, from ([+-][\d.]+)s to ([+-][\d.]+)s, but no framerate mix-up does that\.",

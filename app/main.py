@@ -1074,7 +1074,7 @@ async def api_rate(request: Request, action: str):
         results.put(app_name, fid, lang, status="in_sync", detail=results.JUDGED, updated_at=time.time())
         history.unplan(app_name, fid, lang)
         engine.refresh_item(app_name, db.q1("SELECT item_id FROM files WHERE app=? AND file_id=?", (app_name, fid))["item_id"])
-        if any(x["status"] == "review" for x in results.rows(app_name, fid).values()):
+        if any(x["status"] in engine.UNSETTLED for x in results.rows(app_name, fid).values()):
             engine.enqueue("compare_judged", app_name, fid)
         return {"ok": True}
     if action == "forget":

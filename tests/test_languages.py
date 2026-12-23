@@ -10,7 +10,7 @@ from html import unescape
 from tests import helpers as T
 from tests.helpers import MEDIA, check, db, engine, movie, settings, state
 
-from app import languages, results, sync
+from app import history, languages, results, sync
 from app.main import app
 from fastapi.testclient import TestClient
 
@@ -129,6 +129,27 @@ pl, en, f = run(PL, translated(OTHER))
 check(en["status"] == "review" and pl["status"] == "in_sync", f"English of another film still waits for you -> {kinds(en)}")
 check(len(db.q("SELECT * FROM activity WHERE kind='review'")) == 1, "...and that is said once")
 sync.check = real
+
+# ------------------------------------------------------------------ B41: a fix proposed from the sound is compared too (The Beekeeper)
+CUT = {"kind": "cut", "offset": None, "segments": [{"until": 1500, "offset": -0.035}, {"until": None, "offset": 0.33}],
+       "detail": "Subtitles were timed for a different cut: 2 parts (-0.0s, +0.3s)."}
+
+
+def small_cut(clip_fn, sub, lang, audio, *a, **kw):
+    v = real(clip_fn, sub, lang, audio, *a, **kw)
+    return {**v, **CUT} if lang == "eng" else v
+
+
+sync.check = small_cut
+db.x("DELETE FROM activity")
+pl, en, f = run(PL, EN)
+check(pl["status"] == "in_sync" and en["status"] == "review" and "sprzeczne" in en["detail"],
+      f"B41: the sound says two parts, Polish says it fits: you decide -> {kinds(pl, en)}")
+check(len(db.q("SELECT * FROM activity WHERE kind='review'")) == 1, "...and that is said once")
+sync.check = real
+pl, en, f = run(PL, T.shifted(EN, 2.0))
+check(pl["status"] == "in_sync" and en["status"] == "out_of_sync" and json.loads(en["verdict"])["kind"] == "offset",
+      f"English really 2 s late: the proposal stays -> {kinds(pl, en)}")
 
 # ------------------------------------------------------------------ Polish audio
 pl, en, f = run(PL, EN, tracks=[LEKTOR], speech=[EN])
@@ -262,6 +283,19 @@ n = film(PL, EN)
 results.put("radarr", n, "pol", detail="Dwa pomiary są sprzeczne. Według dźwięku: x")
 _, pl, en = good(n, "eng")
 check(pl["status"] == "review", "two measurements that contradict each other still wait for you")
+
+for planned in (False, True):
+    n = film(PL, EN)
+    hard = json.loads(results.rows("radarr", n)["eng"]["verdict"])
+    results.put("radarr", n, "eng", status="out_of_sync", detail=CUT["detail"], verdict=json.dumps({**hard, **CUT}))
+    if planned:
+        history.plan("radarr", n, "eng", "F.en.srt", "x", "sha", [])
+    _, pl, en = good(n, "pol")
+    if planned:
+        check(en["status"] == "out_of_sync" and history.planned() and en["detail"] == CUT["detail"], f"a change you already planned is left alone -> {kinds(en)}")
+        db.x("DELETE FROM planned")
+    else:
+        check(en["status"] == "review" and "sprzeczne" in en["detail"], f"B41: your verdict on Polish questions a fix proposed for English -> {kinds(en)}")
 
 # ------------------------------------------------------------------ it stays
 n = film(PL, EN)
