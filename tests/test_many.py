@@ -213,6 +213,12 @@ check(len(logs.memory.lines) == logs.KEEP and len(logs.listed("WARNING", 100)) =
 # ------------------------------------------------------------------ odd text is only pointed out
 C = subs.Cue
 notes = content.notes([C(1, 2, "ZaÅ¼Ã³Å‚Ä‡")] + [C(i * 3, i * 3 + 1, "What are you doing with the car?") for i in range(1, 5)] + [C(900, 901, "Nie wiem, co to jest.")], "pol")
+FR = "Je ne sais pas ce que tu veux dire"
+for code, own, left in (("fre", FR, 3), ("ger", "Ich war nicht da, was ist das", 3), ("dut", "Hij was van plan om te gaan", 3),
+                        ("rus", "Я не знаю, what is the problem with you", 3), ("eng", "What is the problem with you", 0), ("hin", "यह क्या है", 3)):
+    mixed = [C(i, i + 1, own if i < 40 else "You know that this is not the way") for i in range(43)]
+    n = content.notes(mixed, code)
+    check(len(n) == (left > 0) and (not left or "3" in n[0]), f"untranslated lines in {code} subtitles -> {n}")
 check(len(notes) == 3, f"broken letters, untranslated lines, a long gap -> {notes}")
 check(not content.notes([C(i * 3, i * 3 + 1, "Zażółć gęślą jaźń, to jest The Office.") for i in range(300)], "pol"), "...and nothing about good ones")
 

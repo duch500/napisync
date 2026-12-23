@@ -5,6 +5,7 @@ Re-timing keeps everything else in the file as it was: ASS styling and typesetti
 import collections
 import os
 import re
+import unicodedata
 from dataclasses import dataclass, field
 
 from .words import say
@@ -131,8 +132,41 @@ class UnsureEncoding(Unsure):
 # turns some of these letters into signs or into letters the language doesn't have.
 _LETTERS = {
     "pol": "ąćęłńóśźż", "cze": "áčďéěíňóřšťúůýž", "slo": "áäčďéíĺľňóôŕšťúýž", "hun": "áéíóöőúüű",
-    "hrv": "čćđšž", "slv": "čšž",
+    "hrv": "čćđšž", "bos": "čćđšž", "srp": "čćđšž", "slv": "čšž", "rum": "ăâîşţșț",
+    "tur": "çğıöşüâîûİ", "lit": "ąčęėįšųūž", "lav": "āčēģīķļņšūžōŗ", "est": "õäöüšž",
 }
+_LATIN_PAGES = {"tur": ("cp1254", "iso8859_9"), "lit": ("cp1257", "iso8859_13"), "lav": ("cp1257", "iso8859_13"),
+                "est": ("cp1257", "cp1252")}   # the others: Windows-1250 and ISO-8859-2
+_WESTERN = {"eng", "spa", "por", "fre", "ger", "ita", "dut", "swe", "nor", "dan", "fin", "cat", "alb", "ind", "may", "fil"}
+
+
+def _span(*pairs):
+    return "".join(chr(c) for a, b in pairs for c in range(ord(a), ord(b) + 1))
+
+
+# Other scripts. Every page of a script yields its letters, so letters alone prove nothing: the text must also be
+# made mostly of the ones the language uses most. language -> (letters, the most used ones, their least share, pages)
+_CYR = ("cp1251", "koi8_u", "iso8859_5", "cp866")
+_HAN = _span(("\u4e00", "\u9fff"), ("\u3400", "\u4dbf"))
+_KANA = _span(("\u3041", "\u309f"), ("\u30a0", "\u30ff"))
+_ARABIC = _span(("\u0621", "\u063a"), ("\u0640", "\u0652"))
+_SCRIPTS = {
+    "rus": (_span(("а", "я")) + "ё", "оеаинтслрв", .5, _CYR),
+    "ukr": (_span(("а", "я")).translate({ord(c): None for c in "ёъыэ"}) + "ґєії", "оаиніетврсл", .5, _CYR),
+    "bul": (_span(("а", "я")).translate({ord(c): None for c in "ыэ"}), "аеоитнсрвл", .5, _CYR),
+    "mac": ("абвгдѓежзѕијклљмнњопрстќуфхцчџшѐѝ", "аоеинтсрвл", .5, _CYR),
+    "srp": ("абвгдђежзијклљмнњопрстћуфхцчџш", "аоеинтсрвј", .5, _CYR),
+    "gre": ("αβγδεζηθικλμνξοπρστυφχψωςάέήίόύώϊϋΐΰ", "αοιετνσηρκ", .5, ("cp1253", "iso8859_7")),
+    "heb": (_span(("\u05b0", "\u05c2"), ("א", "ת")), "יוהלאתרמב", .5, ("cp1255", "iso8859_8")),
+    "ara": (_ARABIC, "الأإينومرته", .55, ("cp1256", "iso8859_6")),
+    "per": (_ARABIC + "پچژگکی\u06be", "ايیرندهومت", .55, ("cp1256",)),
+    "tha": (_span(("ก", "ฺ"), ("เ", "๛")), "านรอก่เงม้ย", .4, ("cp874",)),
+    "jpn": (_KANA + _HAN + "々ー", _span(("ぁ", "ん")), .3, ("cp932", "euc_jp")),
+    "kor": (_span(("가", "힣")), "이다는에의가을지고하아어나", .1, ("cp949",)),
+    "chi": (_HAN, "的是我你不了在他有這这人們们好", .06, ("gb18030", "big5hkscs")),
+}
+_SIGNS = set("،؛؟٪" "\u200c\u200d\u200e\u200f" + _span(("\u3000", "\u303f"), ("\uff01", "\uff60")) + "♪♫～・")
+_ENOUGH = 30    # letters needed before the share of the most used ones means anything
 _SHARED = set("áâäéëíîóôöúüýçßÁÂÄÉËÍÎÓÔÖÚÜÝÇ")   # names and loan words; the same byte in every page below
 _TYPO = set("\u00a0\u00ad§°©®™€…–—„”“’‘‚‹›«»•´·×÷†‡‰")
 _WEST = set("àáâãäåæçèéêëìíîïñòóôõöøùúûüýÿœšžßÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÕÖØÙÚÛÜÝŸŒŠŽ¡¿ºª£")
@@ -153,6 +187,44 @@ def _judge(text, letters):
         elif ch not in _SHARED and ch not in _TYPO:
             bad += 1
     return good, bad
+
+
+def _fits(text, letters, common, least):
+    """How many characters don't belong; None when this reading doesn't look like the language at all."""
+    text = re.sub(r"\\[Nnh]", " ", text)     # line breaks in ASS stick to the words
+    good = bad = 0
+    used = collections.Counter()
+    earlier, before = " ", " "
+    for ch in text:
+        low = ch.lower()
+        if low in letters:
+            good += 1
+            used[low] += 1
+            if before.isalpha() and before.lower() not in letters:
+                bad += 1                # two alphabets in one word
+            elif ch != low and before.lower() in letters and before != before.upper():
+                bad += 1                # a capital after a small letter
+            elif unicodedata.category(ch) == "Mn" and not (before in letters):
+                bad += 1                # an accent with nothing to sit on
+            elif ch == low != ch.upper() and before == "’" and not earlier.isalpha():
+                bad += 1                # Greek "Ά" at the start of a word, read with the other page
+        elif ch.isalpha() and before.lower() in letters:
+            bad += 1
+        elif ch >= "\x80" and ch not in _SHARED and ch not in _TYPO and ch not in _SIGNS:
+            bad += 1
+        earlier, before = before, ch
+    fits = good >= _ENOUGH and bad * 50 <= good and sum(used[c] for c in common) >= least * good
+    return bad if fits else None
+
+
+def _other_script(data, lang):
+    """The only reading that looks like the language; None when there's none, or more than one."""
+    letters, common, least, pages = _SCRIPTS[lang]
+    letters = set(letters)
+    texts = {t: _fits(t, letters, common, least) for t in (_strict(data, enc) for enc in pages) if t is not None}
+    texts = {t: bad for t, bad in texts.items() if bad is not None}
+    clean = [t for t, bad in texts.items() if not bad]
+    return next(iter(texts)) if len(texts) == 1 else clean[0] if len(clean) == 1 else None
 
 
 def _strict(data, enc):
@@ -178,11 +250,17 @@ def decode(data, lang=None):
     if text is not None:
         return text
     lang = lang or "eng"
+    if lang in _SCRIPTS:
+        text = _other_script(data, lang)
+        if text is not None:
+            return text
     if lang in _LETTERS:
         letters = set(_LETTERS[lang] + _LETTERS[lang].upper())
-        pages = ("cp1250", "iso8859_2")
-    elif lang in ("eng", "spa", "por", "fre", "ger", "ita", "dut", "swe", "nor", "dan", "fin"):
+        pages = _LATIN_PAGES.get(lang, ("cp1250", "iso8859_2"))
+    elif lang in _WESTERN:
         letters, pages = _WEST, ("cp1252",)
+    elif lang in _SCRIPTS:
+        raise UnsureEncoding(say("the encoding can't be recognised for certain"))
     else:
         raise UnsureEncoding(say("unsupported old encoding for language {lang}", lang=lang))
     ranked = []

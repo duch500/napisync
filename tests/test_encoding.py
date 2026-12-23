@@ -4,6 +4,7 @@ Run:  python -m tests.test_encoding
 """
 import collections
 import os
+import unicodedata
 
 from tests import helpers as T
 from tests.helpers import MEDIA, check, engine, movie, settings, state
@@ -35,11 +36,56 @@ check(read("¿Qué? El Niño".encode("cp1252"), "spa") == "¿Qué? El Niño", "S
 for data, lang, what in (
         (PL.encode("cp1250"), "eng", "Polish text in a file marked as English"),
         ("Привет, как дела".encode("cp1251"), "pol", "Russian text in a file marked as Polish"),
-        ("Привет, как дела".encode("cp1251"), "rus", "a language with no known page"),
+        ("Привет, как дела".encode("cp1251"), "rus", "too little text to tell the Cyrillic pages apart"),
+        (b"\xc6\xcc\xd7\xe1\xe2 " * 20, "hin", "a language with no known page"),
+        (("Zażółć gęślą jaźń. " * 20).encode("cp1250"), "rus", "Polish text in a file marked as Russian"),
+        (("Привет, как дела? " * 20).encode("cp1251"), "gre", "Russian text in a file marked as Greek"),
+        (("Привет, как дела? " * 20).encode("cp1251"), "heb", "Russian text in a file marked as Hebrew"),
+        (("Привет, как дела? " * 20).encode("cp1251"), "tur", "Russian text in a file marked as Turkish"),
+        (("你在做什么？我不知道，这是他的。" * 9).encode("gb18030"), "kor", "Chinese text in a file marked as Korean"),
+        (("你在做什么？我不知道，这是他的。" * 9).encode("gb18030"), "jpn", "Chinese text in a file marked as Japanese"),
         (("Zażółć gęślą jaźń, łódź. " * 20).encode("utf-8") + b"\xc5", "pol", "UTF-8 with a broken byte"),
         (PL.encode("utf-16-le"), "pol", "UTF-16 without a mark"),
         ((PL + PL).encode("cp1250")[:40] + PL.encode("iso8859_2"), "pol", "two encodings in one file")):
     check(read(data, lang) is None, f"unsure: {what}")
+
+# Other languages: every page that was in use, in a normal file, in one with only capitals and with ASS line breaks.
+CYR = ("cp1251", "koi8_u", "iso8859_5", "cp866")
+SAY = {
+    "rus": (CYR, "Привет, как дела? Я не знаю, что тебе сказать. Мы должны вернуться домой, пока не стало темно. Это не твоя вина, Джон."),
+    "ukr": (("cp1251", "koi8_u", "iso8859_5"), "Привіт, як справи? Я не знаю, що тобі сказати. Ми маємо повернутися додому, поки не стемніло. Її немає."),
+    "bul": (CYR, "Здравей, как си? Не знам какво да ти кажа. Трябва да се върнем у дома, преди да се стъмни. Това не е твоя вина."),
+    "mac": (("cp1251", "iso8859_5"), "Здраво, како си? Не знам што да ти кажам. Мора да се вратиме дома пред да се стемни. Ќе дојдам, ѓаволе."),
+    "srp": (("cp1251", "iso8859_5"), "Здраво, како си? Не знам шта да ти кажем. Морамо да се вратимо кући пре него што падне мрак. Њега нема, љубави."),
+    "gre": (("cp1253", "iso8859_7"), "Γεια σου, τι κάνεις; Δεν ξέρω τι να σου πω. Πρέπει να γυρίσουμε σπίτι πριν νυχτώσει. Δεν φταις εσύ, Γιάννη."),
+    "heb": (("cp1255", "iso8859_8"), "שלום, מה שלומך? אני לא יודע מה להגיד לך. אנחנו חייבים לחזור הביתה לפני שיחשיך. זו לא אשמתך."),
+    "ara": (("cp1256", "iso8859_6"), "مرحبا، كيف حالك؟ لا أعرف ماذا أقول لك. يجب أن نعود إلى المنزل قبل أن يحل الظلام. هذا ليس خطأك."),
+    "per": (("cp1256",), "سلام، حالت چطوره؟ نمي دونم چي بهت بگم. بايد قبل از تاريک شدن هوا به خونه برگرديم. تقصير تو نيست، پسر."),
+    "tha": (("cp874",), "สวัสดี เป็นอย่างไรบ้าง ฉันไม่รู้จะบอกคุณว่าอะไร เราต้องกลับบ้านก่อนมืด มันไม่ใช่ความผิดของคุณ"),
+    "jpn": (("cp932", "euc_jp"), "こんにちは、元気ですか？何と言えばいいのか分かりません。暗くなる前に家に帰らなければ。あなたのせいじゃない。"),
+    "kor": (("cp949",), "안녕, 어떻게 지내? 너에게 무슨 말을 해야 할지 모르겠어. 어두워지기 전에 집에 돌아가야 해. 이건 네 잘못이 아니야."),
+}
+for lang, (pages, line) in SAY.items():
+    for enc in pages:
+        # capitals in Greek carry no accents
+        caps = "".join(c for c in unicodedata.normalize("NFD", line * 3) if lang != "gre" or c != "\u0301")
+        caps = unicodedata.normalize("NFC", caps).upper()
+        for text in (line * 3, caps, "Dialogue: 0,0:00:01.00,Default,," + line.replace(", ", "\\N") * 3, line * 3 + " iPhone 'Friends' DVD"):
+            got = read(text.encode(enc), lang)
+            check(got == text, f"{lang} in {enc}: {text[-34:]!r}" + ("" if got == text else f" -> {got and got[:40]!r}"))
+for text, enc in (("你在做什么？我不知道，这是他的，不是我们的。你好吗？" * 3, "gb18030"), ("你在做什麼？我不知道，這是他的，不是我們的。你好嗎？" * 3, "big5")):
+    check(read(text.encode(enc), "chi") == text, f"Chinese in {enc}")
+for lang, enc, text in (
+        ("tur", "cp1254", "İyi akşamlar… Çok güzel, değil mi? Işığı söndür, kâğıt"), ("tur", "iso8859_9", "İyi akşamlar. Çok güzel, değil mi?"),
+        ("lit", "cp1257", "Ačiū, ąžuolas – šįvakar"), ("lav", "cp1257", "Paldies, šķiet, ēna ļoti žēl"),
+        ("est", "cp1257", "Õhtu šokolaad, žanr"), ("est", "cp1252", "Õhtu šokolaad, žanr"),
+        ("rum", "cp1250", "Bună ziua, ţară şi oraş… în"), ("bos", "cp1250", "Šta će biti, đače? Žao mi je"),
+        ("srp", "cp1250", "Šta će biti, đače? Žao mi je. Čovek ne zna šta će reći."), ("cat", "cp1252", "Què fas, noi? Això és meu")):
+    got = read(text.encode(enc), lang)
+    check(got == text, f"{lang} in {enc}: {text[:30]}" + ("" if got == text else f" -> {got!r}"))
+greek = "Άντε, πάμε. Σ’ αγαπώ. " + SAY["gre"][1] * 3
+for enc in SAY["gre"][0]:
+    check(read(greek.encode(enc), "gre") == greek, f"the Greek letter that the two pages keep in different places, {enc}")
 
 # ------------------------------------------------------------------ through the app: fix, clean, refuse
 cues = T.talk(600)
