@@ -87,4 +87,12 @@ check(first["kind"] == "offset", f"seed 23, late by 2.2 s: recognised as a const
 first, worst, after = measure(1, late)
 check(first["kind"] == "offset" and worst <= TOL and after["kind"] == "in_sync", "seed 1, late by 2.2 s: measured, fixed, passes")
 
+# ------------------------------------------------------------------ B39, fixed in 0.5.0
+# sync.density added up the dialogue before a moment instead of after it, so the spot chosen for its talking was the one
+# where the talking had just ended. Films with a lot of dialogue hid it; in quiet ones most clips had no speech.
+line = [subs.Cue(100, 102, "x" * 50)]
+starts = [5 * k for k, x in enumerate(sync.density(line, 300)) if x]
+check(starts and min(starts) == 75 and max(starts) == 100,
+      f"a clip that contains the line starts up to 30 s before it, never after -> {starts}")
+
 T.done()

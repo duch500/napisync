@@ -57,7 +57,7 @@ def density(cues, duration, step=5.0, length=30.0):
         if 0 <= k < n:
             starts[k] += len(c.plain)
     w = max(1, int(length // step))
-    return np.convolve(starts, np.ones(w), mode="full")[:n]
+    return np.convolve(starts, np.ones(w), mode="full")[w - 1:w - 1 + n]
 
 
 def best_spot(dens, near, radius, lo, hi, step=5.0, used=()):
@@ -240,10 +240,15 @@ class Checker:
         early, late = self.limits
         return -early <= off <= late
 
+    @property
+    def span(self):
+        """How long it listens at one spot, in seconds."""
+        return self.cfg.clip_seconds if self.text_ok else self.cfg.timing_seconds
+
     def measure(self, t0):
         """Measure the gap at one spot. Returns a window dict; 'status' is ok / nospeech / nomatch / unclear."""
         cfg = self.cfg
-        length = cfg.clip_seconds if self.text_ok else cfg.timing_seconds
+        length = self.span
         samples = self.clip_fn(t0, length)
         w = {"t": round(t0, 1), "at": t0, "len": length}
         if samples is None or samples.size < asr.SR * 2:
@@ -300,8 +305,8 @@ class Checker:
         cfg = self.cfg
         edge = min(cfg.skip_edges, self.duration * 0.1)
         anc, lo, hi = anchors(self.duration, n, edge, phase)
-        hi = max(lo, hi - cfg.clip_seconds)
-        dens = density(self.cues, self.duration)
+        hi = max(lo, hi - self.span)
+        dens = density(self.cues, self.duration, length=self.span)
         spacing = (hi - lo) / max(1, n)
         used, out = [w["t"] for w in self.windows], []
         for i, a in enumerate(anc, 1):
@@ -557,8 +562,12 @@ class LineChecker(Checker):
     def tol(self):
         return self.cfg.tolerance       # line starts are exact, unlike a speech pattern
 
+    @property
+    def span(self):
+        return self.cfg.clip_seconds
+
     def measure(self, t0):
-        length = self.cfg.clip_seconds
+        length = self.span
         start = t0
         if self.probing:                # looking for a cut: a short stretch around this moment
             length = min(length, 120.0)
