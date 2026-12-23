@@ -90,6 +90,26 @@ def others(app, file_id):
     return out
 
 
+def by_item(app):
+    """{item_id: {language: {status: how many files}}}, for the library's covers."""
+    langs, out = languages.wanted(), {}
+    whole = db.q("SELECT item_id, status, COUNT(*) n FROM files WHERE app=? GROUP BY item_id, status", (app,))
+    if len(langs) == 1:
+        for r in whole:
+            out.setdefault(r["item_id"], {langs[0]: {}})[langs[0]][r["status"]] = r["n"]
+        return out
+    for r in whole:
+        out.setdefault(r["item_id"], {code: {"unchecked": 0} for code in langs})
+        for code in langs:
+            out[r["item_id"]][code]["unchecked"] += r["n"]
+    for r in db.q("SELECT f.item_id, r.lang, r.status, COUNT(*) n FROM results r JOIN files f ON f.app=r.app AND f.file_id=r.file_id "
+                  f"WHERE r.app=? AND r.lang IN ({','.join('?' * len(langs))}) GROUP BY f.item_id, r.lang, r.status", (app, *langs)):
+        c = out[r["item_id"]][r["lang"]]
+        c["unchecked"] -= r["n"]       # counted above as if there were no result
+        c[r["status"]] = c.get(r["status"], 0) + r["n"]
+    return {i: {code: {s: n for s, n in c.items() if n} for code, c in x.items()} for i, x in out.items()}
+
+
 def tally():
     """{status: how many results} over all files."""
     langs = languages.wanted()

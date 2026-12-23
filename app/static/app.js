@@ -2,72 +2,98 @@
   "use strict";
   const $ = (s, el) => (el || document).querySelector(s);
   const $$ = (s, el) => Array.from((el || document).querySelectorAll(s));
+  const main = $("#main"), body = document.body;
 
-  function csrf() {
-    const m = document.cookie.match(/(?:^|; )subarr_csrf=([^;]+)/);
+  function cookie(name) {
+    const m = document.cookie.match(new RegExp("(?:^|; )" + name + "=([^;]*)"));
     return m ? decodeURIComponent(m[1]) : "";
   }
-  function toast(msg, err) {
-    let t = $(".toast");
-    if (!t) { t = document.createElement("div"); t.className = "toast"; t.setAttribute("role", "status"); document.body.appendChild(t); }
+  function remember(name, value) { document.cookie = name + "=" + value + "; path=/; max-age=31536000; samesite=lax"; }
+  function toast(msg, bad) {
+    const t = $("#toast");
     t.textContent = msg;
-    t.classList.toggle("err", !!err);
+    t.classList.toggle("bad", !!bad);
     t.classList.add("show");
     clearTimeout(t._h);
-    t._h = setTimeout(() => t.classList.remove("show"), 3500);
+    t._h = setTimeout(() => t.classList.remove("show"), bad ? 6000 : 3500);
   }
   async function api(path, data) {
     const r = await fetch(path, {
       method: "POST", credentials: "same-origin",
-      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf() },
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": cookie("subarr_csrf") },
       body: JSON.stringify(data || {}),
     });
     let j = {};
     try { j = await r.json(); } catch (e) { /* empty */ }
-    if (!r.ok) throw new Error(j.error || (j.errors ? "Check these fields: " + j.errors.join(", ") : "Request failed (" + r.status + ")"));
+    if (!r.ok) throw new Error(j.error || (j.errors ? "Popraw te pola: " + j.errors.map(fieldName).join(", ") : "Nie udało się (błąd " + r.status + ")"));
     return j;
   }
+  function fieldName(k) { const l = $('label[for="s-' + k + '"]'); return l ? l.textContent : k; }
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 
+  // ---------------------------------------------------------- the entrance plays once, not after every refresh
+  setTimeout(() => main && main.classList.remove("enter"), 900);
+
   // ---------------------------------------------------------- menu
-  const side = $("#side"), scrim = $("#scrim"), mb = $("#menu-btn");
-  if (mb) mb.addEventListener("click", () => {
-    if (window.innerWidth > 1100) { document.body.classList.toggle("side-hidden"); return; }
-    const open = !document.body.classList.contains("side-open");
-    document.body.classList.toggle("side-open", open);
-    scrim.hidden = !open;
-    mb.setAttribute("aria-expanded", open);
+  const mb = $("#menu-btn"), phone = window.matchMedia("(max-width:760px)");
+  function openMenu(on) { body.classList.toggle("open", on); if (mb) mb.setAttribute("aria-expanded", on); }
+  function toggleMenu() {
+    if (phone.matches) return openMenu(!body.classList.contains("open"));
+    remember("napisync_nomenu", body.classList.toggle("nomenu") ? "1" : "0");
+  }
+  if (mb) mb.addEventListener("click", toggleMenu);
+  if ($("#scrim")) $("#scrim").addEventListener("click", () => openMenu(false));
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    openMenu(false);
+    $$("details.tbmenu[open]").forEach((d) => { d.open = false; $("summary", d).focus(); });
   });
-  if (scrim) scrim.addEventListener("click", () => { document.body.classList.remove("side-open"); scrim.hidden = true; });
+
+  // ---------------------------------------------------------- the cover grows into the title's page
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest("a.pc");
+    if (!a || body.classList.contains("selecting") || e.ctrlKey || e.metaKey) return;
+    $$(".pc .art").forEach((x) => { x.style.viewTransitionName = ""; });
+    $(".art", a).style.viewTransitionName = "cover";
+  });
 
   // ---------------------------------------------------------- buttons with data-post / bulk actions
   document.addEventListener("click", async (e) => {
-    // close an open toolbar menu when clicking elsewhere
+    if (e.target.closest("[data-menu]")) return toggleMenu();
     $$("details.tbmenu[open]").forEach((d) => { if (!d.contains(e.target)) d.open = false; });
     const sm = e.target.closest("[data-select-mode]");
     if (sm) {
-      const on = document.body.classList.toggle("selecting");
-      sm.classList.toggle("on", on);
-      if (!on) { $$(".sel").forEach((c) => (c.checked = false)); if (selall) selall.checked = false; }
+      const on = body.classList.toggle("selecting");
+      sm.setAttribute("aria-pressed", on);
+      sm.textContent = on ? "Zakończ" : "Zaznacz";
+      if (!on) mark(false);
       selUpdate();
       return;
     }
     if (e.target.closest("[data-select-all],[data-select-none]")) {
-      const all = !!e.target.closest("[data-select-all]");
-      $$(".sel").forEach((c) => (c.checked = all));
-      if (selall) selall.checked = all;
+      mark(!!e.target.closest("[data-select-all]"));
       selUpdate();
       return;
     }
-    if (document.body.classList.contains("selecting")) {
-      const pa = e.target.closest("a.poster");
-      if (pa) {
-        e.preventDefault();
-        const cb = $(".pcheck", pa);
-        if (cb && e.target !== cb) cb.checked = !cb.checked;
+    if (body.classList.contains("selecting")) {
+      const pc = e.target.closest("a.pc");
+      if (pc) {
+        const cb = $(".sel", pc);
+        if (e.target !== cb) { e.preventDefault(); cb.checked = !cb.checked; }
         selUpdate();
         return;
       }
+    }
+    const go = e.target.closest("a[data-clips]");
+    if (go && !e.ctrlKey && !e.metaKey) {      // "Oceń": the click also orders the clips, the page then waits for them
+      e.preventDefault();
+      const d = JSON.parse(go.dataset.clips);
+      try {
+        const r = await (await fetch("/api/clips/" + d.app + "/" + d.file_id + "?change=" + (d.change || 0), { credentials: "same-origin" })).json();
+        if (!r.ready && !r.working) await api("/api/clips", d);
+      } catch (err) { /* the page has its own button */ }
+      location.href = go.href;
+      return;
     }
     const b = e.target.closest("[data-post],[data-bulk]");
     if (!b) return;
@@ -77,80 +103,70 @@
     if (b.dataset.bulk) {
       path = b.dataset.bulk;
       data = { app: $("#selbar").dataset.app, ids: $$(".sel:checked").map((c) => +c.value) };
-      if (!data.ids.length) { toast("Select some first", true); return; }
-      if (b.dataset.extra) { try { Object.assign(data, JSON.parse(b.dataset.extra)); } catch (err) { /* ignore */ } }
-    } else if (b.dataset.body) {
-      try { data = JSON.parse(b.dataset.body); } catch (err) { data = {}; }
-    }
+      if (!data.ids.length) { toast("Najpierw coś zaznacz", true); return; }
+      if (b.dataset.extra) Object.assign(data, JSON.parse(b.dataset.extra));
+    } else if (b.dataset.body) data = JSON.parse(b.dataset.body);
     b.disabled = true;
     try {
       const j = await api(path, data);
-      toast(j.queued != null ? "Queued " + j.queued : "Done");
-      setTimeout(() => location.reload(), 600);
-    } catch (err) { toast(err.message, true); } finally { b.disabled = false; }
+      toast(j.queued != null ? (j.queued ? "Dodano do kolejki: " + j.queued : "Nie było nic do zrobienia") : j.deleted != null ? "Usunięto: " + j.deleted : "Gotowe");
+      if (b.dataset.then) { setTimeout(() => { location.href = b.dataset.then; }, 700); return; }
+      const d = b.closest("details.tbmenu"); if (d) d.open = false;
+      if (b.dataset.bulk) { body.classList.remove("selecting"); mark(false); selUpdate(); }
+      setTimeout(() => (form ? location.reload() : refresh()), 400);
+    } catch (err) { toast(err.message, true); }
+    b.disabled = false;
   });
 
-  const selbar = $("#selbar");
-  const selall = $("#selall");
+  function mark(on) { $$(".sel").forEach((c) => { c.checked = on; }); if ($("#selall")) $("#selall").checked = on; }
   function selUpdate() {
-    const n = $$(".sel:checked").length;
-    if (selbar) {
-      selbar.classList.toggle("show", n > 0 || document.body.classList.contains("selecting"));
-      $("#selcount").textContent = n;
-    }
-    $$(".sel").forEach((c) => { const tr = c.closest("tr"); if (tr) tr.classList.toggle("sel", c.checked); });
+    const n = $$(".sel:checked").length, bar = $("#selbar");
+    if (bar) { bar.classList.toggle("show", n > 0); $("#selcount").textContent = n; }
   }
-  if (selall) selall.addEventListener("change", () => { $$(".sel").forEach((c) => (c.checked = selall.checked)); selUpdate(); });
-  $$(".sel").forEach((c) => c.addEventListener("change", selUpdate));
-
-  // ---------------------------------------------------------- Regenerate menus float above the table
-  document.addEventListener("toggle", (e) => {
-    const d = e.target;
-    if (!d.classList || !d.classList.contains("regen") || !d.open) return;
-    $$("details.regen[open]").forEach((o) => { if (o !== d) o.open = false; });
-    const m = $(".menu", d), r = d.querySelector("summary").getBoundingClientRect();
-    m.style.position = "fixed";
-    m.style.right = "auto";
-    const w = m.offsetWidth || 260;
-    m.style.left = Math.max(8, Math.min(r.right - w, window.innerWidth - w - 12)) + "px";
-    const below = r.bottom + 6, h = m.offsetHeight || 200;
-    m.style.top = (below + h > window.innerHeight ? Math.max(8, r.top - h - 6) : below) + "px";
-  }, true);
-  window.addEventListener("scroll", () => $$("details.regen[open]").forEach((o) => { o.open = false; }), { passive: true });
+  document.addEventListener("change", (e) => {
+    if (e.target.id === "selall") mark(e.target.checked);
+    if (e.target.matches("#selall,.sel")) selUpdate();
+    if (e.target.matches("[data-auto] select")) e.target.form.requestSubmit();
+  });
+  $$("form[data-auto]").forEach((f) => f.addEventListener("submit", () => {      // short addresses
+    $$("[name]", f).forEach((i) => { if (!i.value || (i.name === "show" && i.value === "all")) i.disabled = true; });
+  }));
 
   // ---------------------------------------------------------- copy buttons (work on plain http too)
-  document.addEventListener("click", async (e) => {
-    const b = e.target.closest("[data-copy]");
-    if (!b) return;
-    const input = b.dataset.copy ? $(b.dataset.copy) : b.parentElement.querySelector("input");
-    if (!input) return;
+  async function copy(text) {
+    try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; } } catch (err) { /* the old way */ }
+    const t = el("textarea"); t.value = text; t.style.position = "fixed"; t.style.opacity = "0";
+    body.appendChild(t); t.select();
     let done = false;
-    try {
-      if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(input.value); done = true; }
-    } catch (err) { done = false; }
-    if (!done) {  // http://192.168.x.x isn't a "secure context": fall back to the old way
-      input.focus(); input.select();
-      try { done = document.execCommand("copy"); } catch (err) { done = false; }
-      window.getSelection && window.getSelection().removeAllRanges();
-    }
-    toast(done ? "Copied" : "Couldn't copy: select it and press Ctrl+C", !done);
+    try { done = document.execCommand("copy"); } catch (err) { done = false; }
+    t.remove();
+    return done;
+  }
+  document.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-copy],[data-copy-text]");
+    if (!b) return;
+    const from = b.dataset.copyText ? $(b.dataset.copyText) : b.dataset.copy ? $(b.dataset.copy) : $("input", b.parentElement);
+    const done = await copy(b.dataset.copyText ? $$("p", from).map((p) => p.textContent).join("\n") : from.value);
+    toast(done ? "Skopiowano" : "Nie udało się skopiować: zaznacz tekst i naciśnij Ctrl+C", !done);
   });
 
   // ---------------------------------------------------------- per-show word list
-  const sw = $("#save-words");
-  if (sw) sw.addEventListener("click", async () => {
-    try { const j = await api(sw.dataset.url, { words: $("#words").value }); toast("Saved " + j.count + " word" + (j.count === 1 ? "" : "s")); }
+  document.addEventListener("click", async (e) => {
+    const sw = e.target.closest("#save-words");
+    if (!sw) return;
+    try { const j = await api(sw.dataset.url, { words: $("#words").value }); toast("Zapisano słowa: " + j.count); }
     catch (err) { toast(err.message, true); }
   });
 
   // ---------------------------------------------------------- settings
   const form = $("#settings");
   function collect() {
-    const data = { notify_events: [] };
+    const data = { notify_events: [], check_days: [], languages: [] };
     $$("input,select,textarea", form).forEach((i) => {
       if (!i.name || i.disabled) return;
       if (i.name === "notify_events") { if (i.checked) data.notify_events.push(i.value); return; }
-      if (i.name === "check_days") { data.check_days = data.check_days || []; if (i.checked) data.check_days.push(+i.value); return; }
+      if (i.name === "check_days") { if (i.checked) data.check_days.push(+i.value); return; }
+      if (i.name === "languages") { data.languages.push(i.value); return; }
       if (i.type === "checkbox") data[i.name] = i.checked;
       else if (i.type === "number") data[i.name] = i.value === "" ? null : Number(i.value);
       else data[i.name] = i.value;
@@ -158,14 +174,83 @@
     return data;
   }
   if (form) {
-    form.addEventListener("submit", (e) => e.preventDefault());
+    form.addEventListener("submit", (e) => { e.preventDefault(); $("#save-settings").click(); });
+    let touched = false;
+    form.addEventListener("input", (e) => { if (e.target.name) touched = true; });
+    window.addEventListener("beforeunload", (e) => { if (touched) e.preventDefault(); });
+
+    // one section at a time, or whatever matches the search
+    const cards = $$("[data-sec]", form), find = $("#find"), pick = $("#pick");
+    const known = $$("option", pick).map((o) => o.value);
+    function show() {
+      const q = find.value.trim().toLowerCase();
+      const sec = known.includes(location.hash.slice(1)) ? location.hash.slice(1) : location.search.includes("welcome") ? "con" : "look";
+      let any = false;
+      cards.forEach((c) => {
+        const whole = q && $("h2", c).textContent.toLowerCase().includes(q);
+        let hit = !q ? c.dataset.sec === sec : whole;
+        $$(".f", c).forEach((f) => { const on = !q || whole || f.textContent.toLowerCase().includes(q); f.hidden = !on; if (q && on) hit = true; });
+        if (q && !hit && $("#langs", c)) hit = c.textContent.toLowerCase().includes(q);
+        c.hidden = !hit;
+        any = any || hit;
+      });
+      $("#nothing").hidden = any;
+      $$(".menu a", form).forEach((a) => { if (!q && a.hash === "#" + sec) a.setAttribute("aria-current", "true"); else a.removeAttribute("aria-current"); });
+      pick.value = sec;
+    }
+    find.addEventListener("input", show);
+    pick.addEventListener("change", () => { find.value = ""; location.hash = pick.value; });
+    $$(".menu a", form).forEach((a) => a.addEventListener("click", () => { find.value = ""; show(); }));
+    window.addEventListener("hashchange", () => { show(); window.scrollTo(0, 0); });
+    show();
+
+    // looks: kept by this browser, at once
+    $("#theme").addEventListener("change", (e) => {
+      const v = e.target.value;
+      if (v) document.documentElement.dataset.theme = v; else delete document.documentElement.dataset.theme;
+      remember("napisync_theme", v);
+    });
+    $("#moves").addEventListener("change", (e) => { body.classList.toggle("still", !e.target.checked); remember("napisync_still", e.target.checked ? "0" : "1"); });
+
+    // languages
+    const langs = $("#langs"), add = $("#add-lang");
+    function langsChanged() {
+      const have = $$("input", langs).map((i) => i.value);
+      $$("option", add).forEach((o) => { o.hidden = o.disabled = have.includes(o.value); });
+      const first = $$("option", add).find((o) => !o.disabled);
+      if (first && add.selectedOptions[0] && add.selectedOptions[0].disabled) add.value = first.value;
+      $$("[data-del]", langs).forEach((b) => { b.disabled = have.length < 2; });
+      $$("[data-up]", langs).forEach((b, i) => { b.disabled = i === 0; });
+    }
+    langs.addEventListener("click", (e) => {
+      const row = e.target.closest(".set");
+      if (e.target.closest("[data-del]")) row.remove();
+      else if (e.target.closest("[data-up]") && row.previousElementSibling) { langs.insertBefore(row, row.previousElementSibling); $("[data-up]", row).focus(); }
+      else return;
+      touched = true;
+      langsChanged();
+    });
+    $("#add").addEventListener("click", () => {
+      const o = add.selectedOptions[0];
+      if (!o || o.disabled) return;
+      const row = langs.lastElementChild.cloneNode(true);
+      row.dataset.lang = $("input", row).value = o.value;
+      $("b", row).textContent = o.textContent;
+      $("[data-del]", row).setAttribute("aria-label", "Usuń: " + o.textContent);
+      $("[data-up]", row).setAttribute("aria-label", "Wyżej: " + o.textContent);
+      langs.appendChild(row);
+      touched = true;
+      langsChanged();
+    });
+    langsChanged();
+
     $("#save-settings").addEventListener("click", async () => {
-      try { await api("/api/settings", collect()); toast("Saved"); setTimeout(() => location.reload(), 500); }
+      try { await api("/api/settings", collect()); touched = false; toast("Zapisano. Zmianę widać w Historii."); setTimeout(() => location.reload(), 700); }
       catch (err) { toast(err.message, true); }
     });
     $$("[data-test]").forEach((b) => b.addEventListener("click", async () => {
       const a = b.dataset.test, d = collect();
-      try { const j = await api("/api/settings/test/" + a, { url: d[a + "_url"], api_key: d[a + "_api_key"] }); toast("Connected to " + a + " v" + j.version); }
+      try { const j = await api("/api/settings/test/" + a, { url: d[a + "_url"], api_key: d[a + "_api_key"] }); toast("Połączono: " + a + " " + j.version); }
       catch (err) { toast(err.message, true); }
     }));
     const rk = $("#regen-key");
@@ -175,39 +260,45 @@
       catch (err) { toast(err.message, true); }
     });
     const nh = $("#new-hook");
-    if (nh) nh.addEventListener("click", async () => {
+    nh.addEventListener("click", async () => {
       if (nh.dataset.again === "1" && !confirm("Utworzyć nowy token? Stary przestanie działać: trzeba go podmienić w Sonarrze i Radarrze.")) return;
       try { const j = await api("/api/settings/webhook-token"); $("#hook-token").value = j.token; $("#hook-row").hidden = false; nh.dataset.again = "1"; toast("Skopiuj token teraz: później go nie zobaczysz"); }
       catch (err) { toast(err.message, true); }
     });
     $("#test-notify").addEventListener("click", async () => {
-      try { await api("/api/settings", collect()); const j = await api("/api/settings/test-notify"); toast(j.ok ? "Sent" : "Couldn't send (check the URLs)", !j.ok); }
+      try { await api("/api/settings", collect()); touched = false; const j = await api("/api/settings/test-notify"); toast(j.ok ? "Wysłano" : "Nie udało się wysłać: sprawdź adresy", !j.ok); }
       catch (err) { toast(err.message, true); }
     });
     $("#save-cred").addEventListener("click", async () => {
-      try { await api("/api/settings/credentials", { username: $("#cred-user").value, password: $("#cred-pass").value }); toast("Login changed"); $("#cred-pass").value = ""; }
+      try { await api("/api/settings/credentials", { username: $("#cred-user").value, password: $("#cred-pass").value }); toast("Zmieniono konto"); $("#cred-pass").value = ""; }
       catch (err) { toast(err.message, true); }
     });
     $("#run-diag").addEventListener("click", async (e) => {
-      const out = $("#diag"); out.textContent = "Running… (loading the Whisper model can take a minute the first time)";
+      const out = $("#diag"); out.textContent = "Sprawdzam… Pierwsze wczytanie modelu Whisper może potrwać minutę.";
       e.target.disabled = true;
       try {
         const j = await api("/api/diagnostics");
         out.textContent = "";
         j.checks.forEach((c) => {
-          const row = el("div", "row");
-          row.appendChild(el("span", c.ok ? "g" : "r", c.ok ? "✓" : "✗"));
-          const t = el("div", "t"); t.appendChild(el("b", null, c.name)); t.appendChild(el("small", null, c.msg));
+          const row = el("div", "row"), t = el("div");
+          row.appendChild(el("b", c.ok ? "g" : "r", c.ok ? "✓" : "✗"));
+          t.appendChild(el("b", null, c.name)); t.appendChild(el("small", null, c.msg));
           row.appendChild(t); out.appendChild(row);
         });
       } catch (err) { out.textContent = err.message; } finally { e.target.disabled = false; }
     });
+
+    const gb = (b) => (b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : (b / 1e6).toFixed(b < 1e7 ? 1 : 0) + " MB").replace(".", ",");
+    fetch("/api/backups").then((r) => r.json()).then((u) => {
+      const v = u.videos, s = u.subtitles;
+      $("#backup-usage").textContent = v.n || s.n ? gb(v.bytes + s.bytes) + ". Napisy: " + s.n + ", filmy: " + v.n : "Nie ma żadnych kopii";
+    }).catch(() => { $("#backup-usage").textContent = "Nie udało się policzyć"; });
   }
 
   // ---------------------------------------------------------- keep the view across refreshes
   // Which sections are open and how far down you were, per page, for this browser tab.
-  const VIEW_KEY = "subarr:view:" + location.pathname + location.search;
-  const sections = () => $$("details:not(.tbmenu)");
+  const VIEW_KEY = "napisync:view:" + location.pathname + location.search;
+  const sections = (r) => $$("details:not(.tbmenu)", r);
   const keyOf = (d, i) => d.dataset.key || "d" + i;
   function saveView() {
     try {
@@ -227,26 +318,23 @@
     setTimeout(() => { if (Math.abs(window.scrollY - y) > 4) window.scrollTo(0, y); }, 250);
   }
   if ("scrollRestoration" in history) history.scrollRestoration = "manual";
-  restoreView();
+  if (!form) restoreView();
   let saveTimer = null;
   const saveSoon = () => { clearTimeout(saveTimer); saveTimer = setTimeout(saveView, 150); };
   window.addEventListener("scroll", saveSoon, { passive: true });
   document.addEventListener("toggle", (e) => { if (!e.target.classList.contains("tbmenu")) { saveSoon(); toggleLabels(); } }, true);
   window.addEventListener("pagehide", saveView);
-  window.addEventListener("beforeunload", saveView);
 
-  // Expand all / Collapse all (like Sonarr)
   function toggleLabels() {
     $$("[data-toggle-all]").forEach((b) => {
       const ds = $$(b.dataset.toggleAll);
-      b.textContent = ds.length && ds.every((d) => d.open) ? "Collapse all" : "Expand all";
+      b.textContent = ds.length && ds.every((d) => d.open) ? "Zwiń wszystkie" : "Rozwiń wszystkie";
     });
   }
   document.addEventListener("click", (e) => {
     const b = e.target.closest("[data-toggle-all]");
     if (!b) return;
-    const ds = $$(b.dataset.toggleAll);
-    const open = !ds.every((d) => d.open);
+    const ds = $$(b.dataset.toggleAll), open = !ds.every((d) => d.open);
     ds.forEach((d) => { d.open = open; });
     toggleLabels();
     saveView();
@@ -254,59 +342,76 @@
   toggleLabels();
 
   // ---------------------------------------------------------- live status
-  (function live() {
-    const mode = $(".topmode");
-    if (!mode) return;
-    let lastAct = null;
-    const refreshable = /^\/(series|movies|queue|activity|history|item|tasks)/.test(location.pathname);
-    const onTasks = location.pathname.startsWith("/tasks");
-    async function tick() {
-      try {
-        const r = await fetch("/api/status", { credentials: "same-origin" });
-        if (!r.ok) return;
-        const st = await r.json();
-        mode.textContent = "";
-        if (st.busy) { mode.appendChild(el("span", "g", st.current + "…" + (st.queued ? " (" + st.queued + " queued)" : ""))); mode.appendChild(document.createTextNode(" · ")); }
-        else if (st.paused) { mode.appendChild(el("span", "y", "Paused")); mode.appendChild(document.createTextNode(" · ")); }
-        else if (st.scheduled) { mode.appendChild(el("span", "y", "Waiting for schedule (" + st.queued + " queued)")); mode.appendChild(document.createTextNode(" · ")); }
-        mode.appendChild(st.dry_run ? el("span", "y", "Dry run") : el("span", "g", "Live"));
-        const key = [st.activity, st.results].concat(onTasks ? [st.current, st.queued, st.paused] : []).join("|");
-        if (lastAct === null) lastAct = key;
-        if (key !== lastAct && refreshable) {
-          // in the middle of something (choosing, typing, copying text): lastAct stays, so a later tick catches up
-          if (document.body.classList.contains("selecting") || String(window.getSelection() || "") ||
-              document.querySelector("input:checked.sel, details.tbmenu[open]") ||
-              (document.activeElement && document.activeElement.matches("input,select,textarea"))) return;
-          const html = await (await fetch(location.href, { credentials: "same-origin" })).text();
-          const fresh = new DOMParser().parseFromString(html, "text/html").querySelector("main.main");
-          const cur = $("main.main");
-          if (fresh && cur) {
-            const open = {};
-            $$("details:not(.tbmenu)", cur).forEach((d, i) => { open[keyOf(d, i)] = d.open; });
-            const y = window.scrollY;
-            cur.innerHTML = fresh.innerHTML;
-            $$("details:not(.tbmenu)", cur).forEach((d, i) => { const k = keyOf(d, i); if (k in open) d.open = open[k]; });
-            toggleLabels();
-            window.scrollTo(0, y);
-          }
-        }
-        lastAct = key;
-      } catch (e) { /* next time */ }
-    }
-    tick();
-    setInterval(tick, 4000);
-  })();
-})();
+  const live = $("#mode"), refreshable = /^\/(series|movies|queue|activity|history|item|tasks)/.test(location.pathname);
+  const onTasks = location.pathname.startsWith("/tasks");
+  let last = null, step = null;
 
-// Settings: how much room the backups take
-(() => {
-  const el = document.getElementById("backup-usage");
-  if (!el) return;
-  const gb = b => b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : (b / 1e6).toFixed(0) + " MB";
-  fetch("/api/backups").then(r => r.json()).then(u => {
-    const v = u.videos, s = u.subtitles;
-    el.textContent = (v.n || s.n)
-      ? `${gb(v.bytes + s.bytes)} in ${u.folders} folder(s): ${v.n} original video(s), ${gb(v.bytes)}; ${s.n} subtitle(s), ${gb(s.bytes)}.`
-      : "No backups right now.";
-  }).catch(() => { el.textContent = "Couldn't count the backups."; });
+  // in the middle of something (choosing, typing, copying text): the next tick catches up
+  const occupied = () => body.classList.contains("selecting") || String(window.getSelection() || "") ||
+    $("input:checked.sel, details.tbmenu[open]") || (document.activeElement && document.activeElement.matches("input,select,textarea"));
+
+  async function refresh() {
+    const r = await fetch(location.href, { credentials: "same-origin" });
+    if (!r.ok || r.redirected) return;
+    const doc = new DOMParser().parseFromString(await r.text(), "text/html"), fresh = $("#main", doc);
+    if (!fresh) return;
+    if (refreshable) {
+      const open = {}, y = window.scrollY, was = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.body : null;
+      sections(main).forEach((d, i) => { open[keyOf(d, i)] = d.open; });
+      main.innerHTML = fresh.innerHTML;
+      sections(main).forEach((d, i) => { const k = keyOf(d, i); if (k in open) d.open = open[k]; });
+      if (was) { const b = $$("[data-body]", main).find((x) => x.dataset.body === was); if (b) b.focus({ preventScroll: true }); }
+      toggleLabels();
+      progress(step);
+      window.scrollTo(0, y);
+    }
+    $$("[data-live]").forEach((old) => { const n = $('[data-live="' + old.dataset.live + '"]', doc); if (n) old.innerHTML = n.innerHTML; });
+  }
+
+  function progress(p) {      // on the row being worked on, on Tasks, and where clips are awaited
+    step = p;
+    $$(".prog").forEach((e) => {
+      const file = p ? p.app + "-" + p.file_id : "";
+      const here = !!p && ("any" in e.dataset || (e.dataset.file === file && (!e.dataset.lang || e.dataset.lang === p.lang)));
+      if (e.dataset.keep && !here) return;
+      e.hidden = !here;
+      const row = e.closest(".ln"), st = row && $(":scope > .st", row);
+      if (st) st.hidden = here;
+      if (!here) return;
+      $(".ptext", e).textContent = p.text;
+      const bar = $(".bar", e);
+      bar.setAttribute("aria-valuemax", p.of || 1); bar.setAttribute("aria-valuenow", p.n || 0);
+      bar.firstElementChild.style.width = (p.of ? Math.round(100 * p.n / p.of) : 0) + "%";
+    });
+  }
+
+  async function tick() {
+    let wait = 4000;
+    try {
+      const r = await fetch("/api/status", { credentials: "same-origin" });
+      if (r.ok) {
+        const st = await r.json();
+        const queued = st.queued ? " (" + st.queued + " w kolejce)" : "";
+        $("#now").textContent = st.busy ? st.current + queued : st.paused ? "Wstrzymane" : st.scheduled ? "Czeka na godziny pracy" + queued : "";
+        progress(st.progress);
+        if (st.busy) wait = 1500;
+        const key = [st.activity, st.results, st.current, st.queued, st.paused, st.dry_run].join("|");
+        const small = [st.activity, st.results].concat(onTasks ? [st.current, st.queued, st.paused] : []).join("|");
+        if (last && last.key !== key && !occupied()) {
+          if (last.small !== small || !refreshable) await refresh();
+          else $$("[data-live=menu],[data-live=tabs]").forEach((m) => {      // only the number of tasks changed
+            const a = $('a[href="/tasks"]', m), n = st.queued + (st.busy ? 1 : 0);
+            let em = $("em", a);
+            if (n && !em) em = a.appendChild(el("em"));
+            if (em) { em.textContent = n || ""; }
+          });
+          last = { key, small };
+        } else if (!last) last = { key, small };
+      }
+    } catch (e) { /* next time */ }
+    setTimeout(tick, document.hidden ? 15000 : wait);
+  }
+  if (live) tick();
+
+  window.Napisync = { api, toast };
 })();

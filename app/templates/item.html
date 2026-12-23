@@ -1,123 +1,94 @@
-{% extends "base.html" %}{% from "_macros.html" import badge, summary %}
+{% extends "base.html" %}{% from "_macros.html" import ic, st, badge, prog, watch %}
 {% block title %}{{ item.title }}{% endblock %}
-{% macro bulkbtns(g, where, small) -%}
-{%- set cls = 'btn sm' if small else 'btn' -%}
-{% if small %}<button class="{{ cls }}" data-post="/api/files/check" data-body='{"app":"{{ app_name }}","ids":{{ g.all|tojson }}}' title="Check every file in {{ where }} again">Check all</button>
-{%- else %}<button class="{{ cls }}" data-post="/api/items/check" data-body='{"app":"{{ app_name }}","ids":[{{ item.item_id }}]}' title="Check every file in {{ where }} again">Check all</button>{% endif %}
-{%- if g.fix %} <button class="{{ cls }} pri" data-post="/api/files/fix" data-body='{"app":"{{ app_name }}","ids":{{ g.fix|tojson }}}' data-confirm="{% if dry_run %}Przygotować poprawki dla niezgodnych napisów ({{ g.fix|length }})? Dry run jest włączony, więc trafią tylko na listę „Do zastosowania”.{% else %}Re-time the {{ g.fix|length }} out-of-sync subtitle(s) in {{ where }}?{% endif %}" title="Re-time the files that are out of sync">Fix all ({{ g.fix|length }})</button>{% endif %}
-{%- if features.GENERATE and g.regen %} {{ regenmenu(g.regen, '', 'Regenerate all (' ~ g.regen|length ~ ')', small) }}{% endif %}
-{%- if g.gen and bazarr_on %} <button class="{{ cls }}" data-post="/api/files/bazarr" data-body='{"app":"{{ app_name }}","ids":{{ g.gen|tojson }}}' data-confirm="Ask Bazarr for subtitles for the {{ g.gen|length }} file(s) in {{ where }} that are missing one or can't be fixed? Each one is checked by listening before it's kept. Złe napisy pobrane przez Bazarra trafią na jego czarną listę." title="Bazarr's subtitles, each checked before it's kept; the bad one goes on Bazarr's blacklist">Try Bazarr all ({{ g.gen|length }})</button>{% endif %}
-{%- if features.GENERATE and g.gen %} {{ modelmenu('/api/files/generate', g.gen, 'Generate all (' ~ g.gen|length ~ ')', small, 'Generate new subtitles with Whisper for the ' ~ g.gen|length ~ ' file(s) in ' ~ where ~ ' that are missing one or can\'t be fixed? On a CPU this can take a while.') }}{% endif %}
-{%- if features.REMOVE_TRACKS and g.good %} <button class="{{ cls }}" data-post="/api/files/cleanup" data-body='{"app":"{{ app_name }}","ids":{{ g.good|tojson }}}' data-confirm="For the files in {{ where }} with a subtitle that checked out: remove every other subtitle{% if keep_sdh %} except one SDH and one forced in your language{% endif %}{% if g.extras %} ({{ g.extras }} in all){% endif %} (files next to them and tracks in the videos)? Originals are kept for Restore." title="Keep only the subtitle that checked out">Remove other subtitles{% if g.extras %} ({{ g.extras }}){% endif %}</button>{% endif %}
+{% set tv = app_name == 'sonarr' %}
+{% macro modelmenu(url, ids, label, confirm, used='', with_default=True) -%}
+<details class="more tbmenu"><summary class="btn">{{ label }}</summary><div>
+  {%- set sug = suggest_model(used) if used else '' %}
+  {% if with_default %}<button type="button" data-post="{{ url }}" data-body='{"app":"{{ app_name }}","ids":{{ ids|tojson }}}' data-confirm="{{ confirm }} Model: {{ default_model() }}">Domyślny model<small>{{ default_model() }}</small></button>{% endif %}
+  {% for m, why in REGEN_MODELS %}<button type="button" data-post="{{ url }}" data-body='{"app":"{{ app_name }}","ids":{{ ids|tojson }},"model":"{{ m }}"}' data-confirm="{{ confirm }} Model: {{ m }}">{{ m }}{% if m == sug %} (polecany){% endif %}{% if m == used %} (ostatnio użyty){% endif %}<small>{{ why }}</small></button>{% endfor %}
+</div></details>
 {%- endmacro %}
-{% macro modelmenu(url, ids, label, small, confirm, used='', with_default=True) -%}
-<details class="tbmenu regen"><summary class="btn{{ ' sm' if small }}" title="Pick the Whisper model">{{ label }} ▾</summary>
-  <div class="menu">
-    {%- set sug = suggest_model(used) if used else '' %}
-    {% if with_default %}
-    <button type="button" data-post="{{ url }}" data-body='{"app":"{{ app_name }}","ids":{{ ids|tojson }}}' data-confirm="{{ confirm }} (model: {{ default_model() }})">
-      <b>Default</b> <span class="sub" style="display:inline">({{ default_model() }}, from Settings)</span><br><small>Your usual choice</small></button>
-    {% endif %}
-    {% for m, why in REGEN_MODELS %}
-    <button type="button" data-post="{{ url }}" data-body='{"app":"{{ app_name }}","ids":{{ ids|tojson }},"model":"{{ m }}"}' data-confirm="{{ confirm }} (model: {{ m }})">
-      <b>{{ m }}</b>{% if m == sug %} <span class="g">suggested</span>{% endif %}{% if m == used %} <span class="sub" style="display:inline">(used last time)</span>{% endif %}<br><small>{{ why }}</small></button>
-    {% endfor %}
-  </div>
-</details>
+{% macro regenmenu(ids, used, label) -%}{{ modelmenu('/api/files/regenerate', ids, label, 'Wygenerować ponownie? Obecna wersja zostaje w kopii.', used, False) }}{%- endmacro %}
+{% macro bulkbtns(g, where, whole) -%}
+{% if whole %}<button class="btn" type="button" data-post="/api/items/check" data-body='{"app":"{{ app_name }}","ids":[{{ item.item_id }}]}'>{{ 'Sprawdź wszystko' if tv else 'Sprawdź film' }}</button>
+{%- else %}<button class="btn" type="button" data-post="/api/files/check" data-body='{"app":"{{ app_name }}","ids":{{ g.all|tojson }}}'>Sprawdź cały sezon</button>{% endif %}
+{%- if g.fix %} <button class="btn pri" type="button" data-post="/api/files/fix" data-body='{"app":"{{ app_name }}","ids":{{ g.fix|tojson }}}' data-confirm="{% if dry_run %}Przygotować poprawki dla niezgodnych napisów ({{ g.fix|length }})? Dry run jest włączony, więc trafią tylko na listę „Do zastosowania”.{% else %}Poprawić czasy rozjechanych napisów ({{ g.fix|length }}), {{ where }}? Oryginały zostają w kopii.{% endif %}">Napraw wszystkie ({{ g.fix|length }})</button>{% endif %}
+{%- if g.gen and bazarr_on %} <button class="btn" type="button" data-post="/api/files/bazarr" data-body='{"app":"{{ app_name }}","ids":{{ g.gen|tojson }}}' data-confirm="Szukać w Bazarrze napisów dla plików, w których ich brakuje albo nie da się ich naprawić ({{ g.gen|length }}, {{ where }})? Każde zostaną sprawdzone. Złe napisy pobrane przez Bazarra trafią na jego czarną listę.">Poszukaj w Bazarrze ({{ g.gen|length }})</button>{% endif %}
+{%- if features.GENERATE and g.regen %} {{ regenmenu(g.regen, '', 'Generuj ponownie (' ~ g.regen|length ~ ')') }}{% endif %}
+{%- if features.GENERATE and g.gen %} {{ modelmenu('/api/files/generate', g.gen, 'Generuj wszystkie (' ~ g.gen|length ~ ')', 'Wygenerować napisy tam, gdzie ich brakuje albo nie da się ich naprawić? Na procesorze to trwa.') }}{% endif %}
+{%- if features.REMOVE_TRACKS and g.good %} <button class="btn" type="button" data-post="/api/files/cleanup" data-body='{"app":"{{ app_name }}","ids":{{ g.good|tojson }}}' data-confirm="Usunąć wszystkie inne napisy przy plikach, których napisy są zgodne{% if keep_sdh %}, oprócz jednych dla niesłyszących i jednych wymuszonych w Twoim języku{% endif %}? Oryginały zostają w kopii.">Usuń inne napisy{% if g.extras %} ({{ g.extras }}){% endif %}</button>{% endif %}
 {%- endmacro %}
-{% macro regenmenu(ids, used, label, small) -%}
-{{ modelmenu('/api/files/regenerate', ids, label, small, 'Regenerate ' ~ ids|length ~ ' subtitle' ~ ('s' if ids|length != 1 else '') ~ '? The current version is kept, so Restore original can go back to it.', used, False) }}
-{%- endmacro %}
+{% macro spots(f) %}{% if f.v.windows or f.src.kind %}<details class="spots" data-key="spots-{{ f.file_id }}{{ f.lang }}"><summary>Szczegóły pomiaru{% if f.last_check %}, {{ f.last_check|ago }}{% endif %}</summary>
+  <p class="path">{% if f.src.kind == 'sidecar' %}{{ f.src.path|basename }}
+  {%- elif f.src.kind == 'image' %}Napisy obrazkowe w filmie{% if f.src.n is number %}, ścieżka {{ f.src.n + 1 }}{% endif %}{% if f.src.title %}, „{{ f.src.title }}”{% endif %}{% if f.src.codec %} ({{ f.src.codec }}){% endif %}
+  {%- elif f.src.kind == 'embedded' %}Napisy wbudowane w film{% if f.src.n is number %}, ścieżka {{ f.src.n + 1 }}{% endif %}{% if f.src.title %}, „{{ f.src.title }}”{% endif %}{% if f.src.codec %} ({{ f.src.codec }}){% endif %}{% endif %}
+  {%- if f.src.written %}<br>Zapisane jako: {{ f.src.written|basename }}{% if f.ours and f.model %} (model {{ f.model }}){% endif %}{% endif %}</p>
+  {% if f.v.windows %}<p class="mut">Sposób: {{ {'text':'porównanie słów (Whisper)','timing':'rytm mowy','mixed':'słowa i rytm mowy','lines':'porównanie z innymi napisami'}.get(f.v.mode, f.v.mode) }}, użyte miejsca: {{ f.v.windows|selectattr('status','equalto','ok')|list|length }} z {{ f.v.windows|length }}.</p>
+  <table class="mini"><tr><th>Miejsce</th><th>Różnica</th><th>Uwagi</th></tr>{% for w in f.v.windows %}<tr><td class="num">{{ w.t|mmss }}</td><td class="num">{% if w.status == 'ok' %}{{ w.offset|secs }}{% elif w.status == 'nomatch' %}<span class="r">nie pasuje</span>{% else %}<span class="mut">pominięte</span>{% endif %}</td><td>{{ w.note|pl }}{% if w.probe %}, szukanie miejsca skoku{% endif %}{% if w.try and w.try > 1 %}, próba {{ w.try }}{% endif %}</td></tr>{% endfor %}</table>
+  {% if f.v.accept %}<small>Zgodne to: zbyt wczesne najwyżej o {{ ('%.2f'|format(f.v.accept[0]))|replace('.', ',') }} s, spóźnione najwyżej o {{ ('%.2f'|format(f.v.accept[1]))|replace('.', ',') }} s.</small>{% endif %}{% endif %}</details>{% endif %}{% endmacro %}
+{% macro line(f) %}
+{% set ids = '{"app":"' ~ app_name ~ '","ids":[' ~ f.file_id ~ '],"lang":"' ~ f.lang ~ '"}' %}
+<div class="ln" data-lang="{{ f.lang }}"><span class="lang" title="{{ f.lang|langname }}">{{ f.lang|langshort }}</span>{{ badge(f.status) }}{{ prog(None, file=app_name ~ '-' ~ f.file_id, lang=f.lang, hide=True) }}
+<p>{{ (f.detail or '')|pl }}</p>
+{% if f.watch %}{{ watch('/change/' ~ f.change.id, app_name, f.file_id, 'Przed i po', not f.change.seen, f.change.id) }}{% endif %}
+{% if f.status == 'out_of_sync' %}<button class="btn pri" type="button" data-post="/api/files/fix" data-body='{{ ids }}'>Napraw</button>{% endif %}
+{% if f.status == 'review' %}{{ watch('/rate/' ~ app_name ~ '/' ~ f.file_id ~ '/' ~ f.lang, app_name, f.file_id, 'Oceń', True) }}{% endif %}
+<details class="more tbmenu"><summary class="btn">Więcej</summary><div>
+  {% if f.status not in ('review', 'missing', 'na', 'image_only') %}{{ watch('/rate/' ~ app_name ~ '/' ~ f.file_id ~ '/' ~ f.lang, app_name, f.file_id, 'Posłuchaj i przesuń', cls='') }}{% endif %}
+  {% if f.change and f.change.kind == 'undo' %}<button type="button" data-post="/api/changes/{{ f.change.id }}/restore" data-confirm="Przywrócić poprawkę, którą cofnięto?">Przywróć poprawkę</button>
+  {% elif f.change and f.change_why %}<button type="button" data-post="/api/changes/{{ f.change.id }}/restore" data-body='{"force":true}' data-confirm="Ten plik zmienił się od czasu poprawki, poza Napisync. Przywrócić oryginał mimo to? Obecna wersja trafi do kopii.">Przywróć oryginał mimo zmian</button>
+  {% elif f.change %}<button type="button" data-post="/api/changes/{{ f.change.id }}/restore" data-confirm="Przywrócić oryginalne napisy?">Przywróć oryginał</button>{% endif %}
+  {% if f.status in ('bad','missing','image_only','review','out_of_sync','trusted') %}<button type="button" data-post="/api/files/bazarr" data-body='{{ ids }}' data-confirm="Szukać innych napisów w Bazarrze? Obecne napisy, jeśli pobrał je Bazarr, trafią na jego czarną listę i Bazarr już ich nie wybierze." {{ 'disabled' if not bazarr_on }}>Poszukaj w Bazarrze<small>{{ 'Złe napisy z Bazarra trafią na jego czarną listę' if bazarr_on else 'Bazarr nie jest połączony' }}</small></button>{% endif %}
+  {% if f.others %}<button type="button" data-post="/api/files/set-aside" data-body='{"app":"{{ app_name }}","file_id":{{ f.file_id }},"lang":"{{ f.lang }}","other":null}' data-confirm="Odłożyć ten plik napisów i używać drugiego? Można to cofnąć w Historii." {{ 'disabled' if dry_run }}>Odłóż ten plik<small>{{ 'Najpierw wyłącz dry run' if dry_run else 'Zostanie drugi plik w tym języku' }}</small></button>{% endif %}
+  {% if f.status != 'ignored' %}<button type="button" data-post="/api/files/ignore" data-body='{{ ids }}'>Ignoruj<small>Napisync nie rusza tych napisów</small></button>
+  {% else %}<button type="button" data-post="/api/files/check" data-body='{{ ids }}'>Sprawdzaj znowu</button>{% endif %}
+  {% if features.REMOVE_TRACKS and f.status in ('in_sync','fixed','replaced','generated','trusted') and f.extras != 0 %}<button type="button" data-post="/api/files/cleanup" data-body='{{ ids }}' data-confirm="Usunąć wszystkie inne napisy przy tym pliku? Oryginały zostają w kopii.">Usuń inne napisy{% if f.extras %} ({{ f.extras }}){% endif %}</button>{% endif %}
+</div></details>
+{% if features.GENERATE and f.status in ('bad','missing','image_only','review','out_of_sync','in_sync','trusted','replaced') and not (f.ours and f.status in ('generated','fixed')) %}{{ modelmenu('/api/files/generate', [f.file_id], 'Generuj', 'Wygenerować nowe napisy? Na procesorze to trwa.') }}{% endif %}
+{% if features.GENERATE and f.ours and f.status in ('generated', 'fixed') %}{{ regenmenu([f.file_id], f.model, 'Generuj ponownie') }}{% endif %}
+{% if f.v.content %}<ul>{% for n in f.v.content %}<li>{{ n }}</li>{% endfor %}</ul>{% endif %}
+{{ spots(f) }}</div>
+{% for o in f.others %}<div class="ln"><span class="lang">{{ f.lang|langshort }}</span>{{ st(STATUS.get(o.status, ('', 'off'))[1], 'Kolejny plik') }}<p><span class="path">{{ o.path|basename }}</span><br>{{ STATUS.get(o.status, (o.status,))[0] }}. {{ (o.detail or '')|pl }} Odtwarzacz może wybrać właśnie ten plik.</p>
+<button class="btn" type="button" data-post="/api/files/set-aside" data-body='{"app":"{{ app_name }}","file_id":{{ f.file_id }},"lang":"{{ f.lang }}","other":{{ o.id }}}' data-confirm="Odłożyć ten plik poza bibliotekę? Można to cofnąć w Historii." {{ 'disabled title="Najpierw wyłącz dry run"' if dry_run }}>Odłóż ten plik</button></div>{% endfor %}
+{% endmacro %}
 {% block content %}
-<div class="hero">
-  {% if item.m.has_fanart %}<div class="hero-bg" style="background-image:url('/fanart/{{ app_name }}/{{ item.item_id }}')"></div>{% endif %}
-  <div class="hero-in">
-    <img class="hero-poster" src="/poster/{{ app_name }}/{{ item.item_id }}" alt="">
-    <div class="hero-main">
-      <div class="hero-top"><h1>{{ item.title }}</h1>
-        <div class="hero-actions">
-          {{ bulkbtns(bulk.show, 'this ' ~ ('show' if app_name == 'sonarr' else 'movie'), False) }}
-          {% if item.enabled %}<button class="btn" data-post="/api/items/disable" data-body='{"app":"{{ app_name }}","ids":[{{ item.item_id }}]}'><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z"/></svg> Monitored</button>
-          {% else %}<button class="btn pri" data-post="/api/items/enable" data-body='{"app":"{{ app_name }}","ids":[{{ item.item_id }}]}'><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z"/></svg> Monitor this</button>{% endif %}
-        </div>
-      </div>
-      <div class="chips">{% if item.year %}<span class="chip">{{ item.year }}</span>{% endif %}{% if item.m.network %}<span class="chip">{{ item.m.network }}</span>{% endif %}{% if item.m.original_language %}<span class="chip">Original: {{ item.m.original_language }}</span>{% endif %}<span class="chip b">Checking {{ target }} subtitles</span>{% if item.anime_why %}<span class="chip" title="Checked by timing against the original audio ({{ item.anime_why }})">Anime</span>{% endif %}{% if dubbarr_link %}<a class="chip" href="{{ dubbarr_link }}" target="_blank" rel="noopener">Open in Dubbarr ↗</a>{% endif %}</div>
-      <div>{{ summary(s) }}</div>
-      {% if item.m.overview %}<p class="hero-overview">{{ item.m.overview }}</p>{% endif %}
-    </div>
-  </div>
+<p><a href="{{ '/series' if tv else '/movies' }}">{{ 'Seriale' if tv else 'Filmy' }}</a></p>
+<div class="hero">{% if item.m.has_fanart %}<div class="back" style="background-image:url('/fanart/{{ app_name }}/{{ item.item_id }}')"></div>{% endif %}
+  <img class="art" src="/poster/{{ app_name }}/{{ item.item_id }}" alt="">
+  <div><h1>{{ item.title }}</h1>
+    <div class="tags" style="margin:10px 0">{% if item.year %}<span>{{ item.year }}</span>{% endif %}{% if item.m.network %}<span>{{ item.m.network }}</span>{% endif %}{% if item.m.original_language %}<span>Oryginał: {{ item.m.original_language|langpl }}</span>{% endif %}<span title="{{ target }}">Sprawdzane: {{ plural(langs|length, 'język', 'języki', 'języków') if langs|length > 3 else target }}</span>{% if item.anime_why %}<span title="Czasy są porównywane z oryginalnym dźwiękiem. Powód: {{ item.anime_why|pl }}">Anime</span>{% endif %}{% if dubbarr_link %}<a href="{{ dubbarr_link }}" target="_blank" rel="noopener">Otwórz w Dubbarr</a>{% endif %}</div>
+    <div class="row">{{ bulkbtns(bulk.show, 'cały serial' if tv else 'ten film', True) }}
+      {% if item.enabled %}<button class="btn" type="button" data-post="/api/items/disable" data-body='{"app":"{{ app_name }}","ids":[{{ item.item_id }}]}' title="Kliknij, żeby przestać sprawdzać">{{ ic('mon') }}Monitorowane</button>
+      {% else %}<button class="btn pri" type="button" data-post="/api/items/enable" data-body='{"app":"{{ app_name }}","ids":[{{ item.item_id }}]}'>{{ ic('mon') }}Monitoruj</button>{% endif %}</div>
+    {% if item.m.overview %}<p class="over">{{ item.m.overview }}</p>{% endif %}</div>
 </div>
-{% if not item.enabled %}<div class="flash">Not monitored: Napisync doesn't check this {{ 'show' if app_name == 'sonarr' else 'movie' }} on its own. Press <b>Monitor this</b> to check every file now and every new one as it's imported, or use <b>Check</b> on a single file.</div>{% endif %}
-{% if seasons|length > 1 %}<div class="seasonbar"><button type="button" class="btn sm" data-toggle-all="details.srow">Expand all</button></div>{% endif %}
+{% if not item.enabled %}<div class="flash info">Tytuł nie jest monitorowany, więc Napisync nie sprawdza go sam. „Monitoruj” sprawdzi wszystkie pliki teraz i każdy nowy, a „Sprawdź” tylko wybrany plik.</div>{% endif %}
+{% if seasons|length > 1 %}<div><button type="button" class="btn sm" data-toggle-all="details.srow">Rozwiń wszystkie</button></div>{% endif %}
 {% for season, files in seasons.items() %}
-<details class="srow" data-key="season-{{ season }}" {{ 'open' if loop.first }}>
-  <summary><span class="chev"></span><h2>{% if app_name == 'sonarr' %}{{ 'Specials' if season == 0 else 'Season ' ~ season }}{% else %}File{% endif %}</h2>
-    <span class="sub">{{ files|length }} file{{ 's' if files|length != 1 }}</span>
-    {% if app_name == 'sonarr' %}<span class="sacts">{{ bulkbtns(bulk[season], ('Specials' if season == 0 else 'Season ' ~ season), True) }}</span>{% endif %}</summary>
-  <div class="tablewrap">
-  <table class="eps">
-    <thead><tr>{% if app_name == 'sonarr' %}<th>Episode</th>{% endif %}<th>Status</th><th>What Napisync found</th><th></th></tr></thead>
-    <tbody>
-    {% for file in files %}{% for f in file.results %}
-    <tr>
-      {% if app_name == 'sonarr' %}<td class="mono">{{ f.label if loop.first }}</td>{% endif %}
-      <td>{% if langs|length > 1 %}<span class="chip" title="{{ f.lang|langname }}">{{ f.lang|langshort }}</span> {% endif %}{{ badge(f.status) }}{% if f.last_check %}<div class="sub">{{ f.last_check|ago }}</div>{% endif %}
-        {% if f.dub.label %}<div class="dubchip d-{{ f.dub.class or 'off' }}" title="Dubbarr: {{ f.dub.detail or f.dub.label }}">Dub: {{ f.dub.label }}</div>{% endif %}</td>
-      <td style="max-width:640px">
-        <div>{{ f.detail or '' }}</div>
-        {% if f.src.kind == 'sidecar' %}<div class="sub">File: {{ f.src.path|basename }}</div>
-        {% elif f.src.kind == 'image' %}<div class="sub">Embedded picture track{% if f.src.n is number %} {{ f.src.n + 1 }}{% endif %}{% if f.src.title %} “{{ f.src.title }}”{% endif %} {% if f.src.codec %}({{ f.src.codec }}){% endif %}</div>
-        {% elif f.src.kind == 'embedded' %}<div class="sub">Embedded track{% if f.src.n is number %} {{ f.src.n + 1 }}{% endif %}{% if f.src.title %} “{{ f.src.title }}”{% endif %} ({{ f.src.codec }})</div>{% endif %}
-        {% if f.src.written %}<div class="sub">Wrote: {{ f.src.written|basename }}{% if f.ours and f.model %} · made with the {{ f.model }} model{% endif %}</div>{% endif %}
-        {% if f.v.windows %}
-        <details data-key="spots-{{ f.file_id }}{{ f.lang }}"><summary class="sub">Spots checked ({{ f.v.windows|selectattr('status','equalto','ok')|list|length }} of {{ f.v.windows|length }} usable, {{ f.v.mode }} mode)</summary>
-          <table class="mini"><tbody>
-          {% for w in f.v.windows %}<tr><td class="mono">{{ w.t|mmss }}</td><td>{% if w.status == 'ok' %}<span class="g">{{ '%+.2f'|format(w.offset) }}s</span>{% elif w.status == 'nomatch' %}<span class="r">no match</span>{% else %}<span class="sub" style="display:inline">skipped</span>{% endif %}</td><td class="sub">{{ w.note }}{% if w.probe %} · locating the jump{% endif %}{% if w.try and w.try > 1 %} · retry {{ w.try - 1 }}{% endif %}</td></tr>{% endfor %}
-          </tbody></table>
-          {% if f.v.accept %}<div class="sub">Zgodne to: zbyt wczesne najwyżej o {{ '%.2f'|format(f.v.accept[0]) }} s, spóźnione najwyżej o {{ '%.2f'|format(f.v.accept[1]) }} s.</div>{% endif %}
-        </details>{% endif %}
-      </td>
-      <td class="eacts">
-        {% set ids = '{"app":"' ~ app_name ~ '","ids":[' ~ f.file_id ~ ']' ~ (',"lang":"' ~ f.lang ~ '"' if langs|length > 1 else '') ~ '}' %}
-        <button class="btn sm" data-post="/api/files/check" data-body='{{ ids }}'>Check</button>
-        {% if f.status == 'out_of_sync' %}<button class="btn sm pri" data-post="/api/files/fix" data-body='{{ ids }}'>Fix</button>{% endif %}
-        {% if bazarr_on and f.status in ('bad','missing','image_only','review','out_of_sync','trusted') %}<button class="btn sm" data-post="/api/files/bazarr" data-body='{{ ids }}' data-confirm="Szukać innych napisów w Bazarrze? Obecne napisy, jeśli pobrał je Bazarr, trafią na jego czarną listę i Bazarr już ich nie wybierze." title="Ask Bazarr for another subtitle and check each one">Try Bazarr</button>{% endif %}
-        {% if features.GENERATE and f.status in ('bad','missing','image_only','review','out_of_sync','in_sync','trusted','replaced') and not (f.ours and f.status in ('generated','fixed')) %}{{ modelmenu('/api/files/generate', [f.file_id], 'Generate', True, 'Generate a new subtitle with Whisper? On a CPU this can take a while.') }}{% endif %}
-        {% if features.GENERATE and f.ours and f.status in ('generated', 'fixed') %}{{ regenmenu([f.file_id], f.model, 'Regenerate', True) }}{% endif %}
-        {% if features.REMOVE_TRACKS and f.status in ('in_sync','fixed','replaced','generated','trusted') and f.extras != 0 %}<button class="btn sm" data-post="/api/files/cleanup" data-body='{{ ids }}' data-confirm="Remove every other subtitle from this episode (other files next to it and other tracks in the video), keeping the one that checked out{% if keep_sdh %} plus one SDH and one forced in your language{% endif %}? Originals are kept for Restore." title="Keep only the subtitle that checked out">Remove other subtitles{% if f.extras %} ({{ f.extras }}){% endif %}</button>{% endif %}
-        {% if f.change and f.change.kind == 'undo' %}<button class="btn sm" data-post="/api/changes/{{ f.change.id }}/restore" data-confirm="Przywrócić poprawkę, którą cofnięto?">Przywróć poprawkę</button>
-        {% elif f.change and f.change_why %}<button class="btn sm danger" data-post="/api/changes/{{ f.change.id }}/restore" data-body='{"force":true}' data-confirm="Ten plik zmienił się od czasu poprawki, poza Napisync. Przywrócić oryginał mimo to? Obecna wersja trafi do kopii.">Przywróć oryginał mimo zmian</button>
-        {% elif f.change %}<button class="btn sm danger" data-post="/api/changes/{{ f.change.id }}/restore" data-confirm="Put the original subtitle back?">Restore original</button>{% endif %}
-        {% if f.status not in ('ignored',) %}<button class="btn sm" data-post="/api/files/ignore" data-body='{{ ids }}' title="Leave this file alone">Ignore</button>{% endif %}
-      </td>
-    </tr>
-    {% endfor %}
-    {% endfor %}
-    </tbody>
-  </table>
-  </div>
-</details>
+{% set sname = 'Odcinki specjalne' if season == 0 else 'Sezon ' ~ season %}
+{% if tv %}<details class="srow" data-key="season-{{ season }}" {{ 'open' if loop.first }}><summary><h2>{{ sname }}</h2><small>{{ plural(files|length, 'odcinek', 'odcinki', 'odcinków') }}{% if bulk[season].fix %}, rozjechane: {{ bulk[season].fix|length }}{% endif %}</small></summary>
+<div class="row sacts">{{ bulkbtns(bulk[season], sname|lower, False) }}</div>{% endif %}
+<div class="card">{% for file in files %}
+<article class="ep" style="--i:{{ [loop.index0, 14]|min }}"><h2>{{ file.label if tv else 'Plik filmu' }}</h2>
+<div class="acts"><button class="btn" type="button" data-post="/api/files/check" data-body='{"app":"{{ app_name }}","ids":[{{ file.file_id }}]}' title="Sprawdza wszystkie języki, bo porównuje je ze sobą">Sprawdź</button></div>
+{% if file.dub.label %}<p class="dub ln" title="Dubbarr: {{ file.dub.detail or file.dub.label }}">Dubbing: {{ file.dub.label }}</p>{% endif %}
+{% for f in file.shown %}{{ line(f) }}{% endfor %}
+{% if file.folded %}<div class="ln"><details data-key="more-{{ file.file_id }}" style="padding-left:0"><summary>Bez uwag w {{ file.folded|length }} pozostałych językach</summary>{% for f in file.folded %}{{ line(f) }}{% endfor %}</details></div>{% endif %}
+</article>{% endfor %}</div>{% if tv %}</details>{% endif %}
 {% else %}
-<div class="card empty">No files yet. Napisync picks them up on the next sync{% if not item.enabled %} (this {{ 'show' if app_name == 'sonarr' else 'movie' }} isn't monitored){% endif %}.</div>
+<p class="card">Nie ma jeszcze listy plików. Pojawi się po synchronizacji{% if not item.enabled %} (tytuł nie jest monitorowany){% endif %}.</p>
 {% endfor %}
-{% if features.GENERATE %}<div class="card pad"><h2>Names &amp; words for Whisper</h2>
-  <p class="sub">When Napisync generates subtitles for this {{ 'show' if app_name == 'sonarr' else 'movie' }}, Whisper is told these spellings first. It already picks up names from the old subtitle and the {{ 'show and episode titles' if app_name == 'sonarr' else 'title' }}; add anything it still gets wrong. Commas or one per line.</p>
-  <textarea class="input" id="words" rows="3" placeholder="e.g. Hiro Nakamura, Claire Bennet, Odessa">{{ item.words or '' }}</textarea>
-  <div style="margin-top:8px"><button type="button" class="btn sm" id="save-words" data-url="/api/items/{{ app_name }}/{{ item.item_id }}/words">Save words</button></div>
-</div>
-{% endif %}<div class="card pad"><h2>Anime</h2>
-  <p class="sub">Anime subtitles are usually translated from the Japanese, so an English dub's words won't match them even when the timing is right. For anime, Napisync checks the timing against the original audio instead of comparing words, leaves signs, songs and notes out,.
-  {% if item.anime_auto %}Detected automatically: {{ item.anime_auto }}.{% else %}Not detected as anime.{% endif %}</p>
+{% if features.GENERATE %}<div class="card"><h2>Nazwy i słowa dla Whispera</h2>
+  <p class="mut">Whisper dostaje te słowa przed generowaniem napisów. Imiona ze starych napisów i tytułów zna sam. Rozdziel przecinkami albo po jednym w linii.</p>
+  <div class="f" style="display:block;border:0;padding:0"><textarea id="words" rows="3" aria-label="Nazwy i słowa" placeholder="Hiro Nakamura, Claire Bennet, Odessa">{{ item.words or '' }}</textarea></div>
+  <button type="button" class="btn" id="save-words" data-url="/api/items/{{ app_name }}/{{ item.item_id }}/words">Zapisz słowa</button></div>
+{% endif %}<details class="card" data-key="anime"><summary>Anime: {% if item.anime is none %}{{ 'rozpoznane automatycznie' if item.anime_auto else 'nie' }}{% else %}{{ 'zawsze' if item.anime == 1 else 'nigdy' }}{% endif %}</summary>
+  <p class="mut">Napisy do anime są zwykle tłumaczone z japońskiego, więc słowa dubbingu do nich nie pasują nawet przy dobrych czasach. Dla anime Napisync porównuje czasy z oryginalnym dźwiękiem i pomija piosenki oraz napisy na ekranie.
+  {% if item.anime_auto %}Rozpoznane automatycznie: {{ item.anime_auto|pl }}.{% else %}Nie rozpoznano jako anime.{% endif %}</p>
   {%- set am = 'auto' if item.anime is none else ('on' if item.anime == 1 else 'off') %}
-  <div class="seg">
-    <button type="button" class="{{ 'on' if am == 'auto' }}" data-post="/api/items/{{ app_name }}/{{ item.item_id }}/anime" data-body='{"mode":"auto"}'>Auto{% if item.anime_auto %} (anime){% endif %}</button>
-    <button type="button" class="{{ 'on' if am == 'on' }}" data-post="/api/items/{{ app_name }}/{{ item.item_id }}/anime" data-body='{"mode":"on"}'>Always anime</button>
-    <button type="button" class="{{ 'on' if am == 'off' }}" data-post="/api/items/{{ app_name }}/{{ item.item_id }}/anime" data-body='{"mode":"off"}'>Never</button>
-  </div>
-  <p class="sub" style="margin-top:8px">A change applies to the next check. Use Check all to re-check the files now.</p>
-</div>
-{% if log %}
-<div class="card pad"><h2>History</h2>
-{% for r in log %}<div class="log"><span class="dot k-{{ r.kind }}"></span><div><b>{{ r.title }}</b> <span class="sub" style="display:inline">{{ r.ts|dt }}</span><div class="sub">{{ r.message }}</div></div></div>{% endfor %}
-</div>{% endif %}
+  <div class="seg">{% for k, n in (('auto', 'Automatycznie'), ('on', 'Zawsze anime'), ('off', 'Nigdy')) %}<button type="button" aria-pressed="{{ 'true' if am == k else 'false' }}" data-post="/api/items/{{ app_name }}/{{ item.item_id }}/anime" data-body='{"mode":"{{ k }}"}'>{{ n }}</button>{% endfor %}</div>
+  <p><small>Zmiana działa od następnego sprawdzenia.</small></p>
+</details>
+{% if log %}<details class="card" data-key="log"><summary>Co się działo z tym tytułem ({{ log|length }})</summary>
+{% for r in log %}<article class="ep"><div><b>{{ r.title|pl }}</b><p>{{ r.message|pl }}</p><small>{{ r.ts|dt }}</small></div></article>{% endfor %}</details>{% endif %}
 {% endblock %}

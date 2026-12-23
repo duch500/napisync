@@ -220,7 +220,7 @@ with TestClient(app, base_url="http://localhost") as c:
         r = c.post(url, headers=H, json=body)
         check(r.status_code == 400 and engine.queue_size() == 0, f"{url} is refused -> {r.json().get('error')}")
     pages = c.get("/movies").text + c.get("/item/radarr/1").text + c.get("/item/radarr/3").text + c.get("/settings").text
-    left = [w for w in ("Generate all", "Generate ▾", "Remove other subtitles", "subs_only_mine", "remove_bad_embedded",
+    left = [w for w in ("Generuj", "Usuń inne napisy", "usuń inne napisy", "subs_only_mine", "remove_bad_embedded",
                         "auto_generate", "dubbarr_url") if w in pages]
     check(not left, f"the pages don't offer the switched-off functions -> {left}")
     check("czarną listę" in c.get("/item/radarr/2").text, "Try Bazarr says it blacklists")
@@ -231,7 +231,7 @@ with TestClient(app, base_url="http://localhost") as c:
     T.drain()
     check(r.status_code == 200 and T.sums() == before and len(history.planned()) == 1, "Fix may be pressed in dry run: the list again")
     page = c.get("/history").text
-    check("Do zastosowania · 1" in page and "Przed i po" in page, "the list is on the History page")
+    check("Do zastosowania: 1" in page and "Przed i po" in page, "the list is on the History page")
     r = c.post("/api/planned/apply", headers=H, json={"all": True})
     check(r.status_code == 400 and not engine.queue_size(), f"it can't be applied in dry run -> {r.json().get('error')}")
     settings.set("dry_run", False)

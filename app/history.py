@@ -85,15 +85,36 @@ def setting_change(cid):
 
 # ------------------------------------------------------------------ the page
 
+TIMES = ("retime", "manual", "bazarr", "realign")      # changes worth watching afterwards
+
+
+def unseen(app=None):
+    """Fixes you haven't looked at yet: [{id, app, item_id, file_id, lang}]"""
+    return db.q(f"SELECT id, app, item_id, file_id, lang FROM changes WHERE status='active' AND COALESCE(seen, 0)=0 AND kind IN {TIMES} "
+                "AND (? IS NULL OR app=?) ORDER BY id DESC", (app, app))
+
+
+def change(cid):
+    """One change with what its page shows, or None."""
+    r = db.q1("SELECT c.*, f.label, i.title FROM changes c LEFT JOIN files f ON f.app=c.app AND f.file_id=c.file_id "
+              "LEFT JOIN items i ON i.app=c.app AND i.item_id=c.item_id WHERE c.id=? AND c.status!='pending'", (cid,))
+    return _full(r) if r else None
+
+
+def _full(r):
+    x = db.jload(r["extra"], {}) or {}
+    r.update(detail=x.get("detail") or x.get("picked") or "", preview=x.get("preview") or [], of=x.get("of"),
+             conflict=x.get("conflict"), lang=r["lang"] or x.get("lang"))
+    return r
+
+
 def listed(limit=200):
     """Changes to files and settings, newest first; ones made together under one heading: [{ts, batch, rows}]."""
     rows = db.q("SELECT c.*, f.label, i.title FROM changes c LEFT JOIN files f ON f.app=c.app AND f.file_id=c.file_id "
                 "LEFT JOIN items i ON i.app=c.app AND i.item_id=c.item_id WHERE c.status!='pending' "
                 "ORDER BY c.id DESC LIMIT ?", (limit,))
     for r in rows:
-        x = db.jload(r["extra"], {}) or {}
-        r.update(detail=x.get("detail") or x.get("picked") or "", preview=x.get("preview") or [], of=x.get("of"),
-                 conflict=x.get("conflict"), lang=r["lang"] or x.get("lang"))
+        _full(r)
     for r in db.q("SELECT * FROM setting_changes ORDER BY id DESC LIMIT ?", (limit,)):
         rows.append({"kind": "settings", **setting_change(r["id"]), "batch": None})
     out = {}

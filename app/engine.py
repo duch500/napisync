@@ -65,17 +65,17 @@ def ep_label(eps):
     return lab
 
 
-JOB_NAMES = {"full_scan": "Sync library", "list_library": "Read the library list", "list_item": "List files",
-             "hook_item": "Sync", "survey_now": "Check (report)", "cleanup": "Delete old backups",
-             "confirm_removal": "Remove missing titles", "sync_item": "Sync", "survey_item": "Check (report)", "check": "Check",
-             "check_once": "Check (report)", "check_now": "Check", "fix_now": "Fix", "generate": "Generate",
-             "generate_now": "Generate", "bazarr_now": "Try Bazarr", "bazarr": "Try Bazarr", "restore": "Restore",
-             "clips": "Make clips", "clips_later": "Make clips", "adjust": "Shift", "set_aside": "Put a file aside",
-             "tidy": "Tidy subtitles", "tidy_now": "Remove other subtitles"}
+JOB_NAMES = {"full_scan": "Synchronizacja biblioteki", "list_library": "Lista tytułów", "list_item": "Lista plików",
+             "hook_item": "Synchronizacja", "survey_now": "Sprawdzenie", "cleanup": "Usunięcie starych kopii",
+             "confirm_removal": "Usunięcie brakujących tytułów", "sync_item": "Synchronizacja", "survey_item": "Sprawdzenie",
+             "check": "Sprawdzenie", "check_once": "Sprawdzenie", "check_now": "Sprawdzenie", "fix_now": "Naprawa",
+             "generate": "Generowanie", "generate_now": "Generowanie", "bazarr_now": "Napisy z Bazarra", "bazarr": "Napisy z Bazarra",
+             "restore": "Przywrócenie", "clips": "Klipy", "clips_later": "Klipy", "adjust": "Przesunięcie",
+             "set_aside": "Odłożenie pliku", "tidy": "Porządkowanie napisów", "tidy_now": "Usunięcie innych napisów"}
 
 
 def job_text(job):
-    """'Generate Futurama S01E02' etc."""
+    """'Generowanie: Futurama S01E02' etc."""
     if not job:
         return ""
     lab = JOB_NAMES.get(job[0], job[0].replace("_", " ").capitalize())
@@ -83,12 +83,15 @@ def job_text(job):
         return lab
     if job[0] in ("sync_item", "survey_item", "survey_now", "hook_item", "list_item") and len(job) >= 3:
         it = db.q1("SELECT title FROM items WHERE app=? AND item_id=?", (job[1], job[2]))
-        return f"{lab} {it['title']}" if it else lab
-    if len(job) >= 3:
+        return f"{lab}: {it['title']}" if it else lab
+    at = job[1:3]
+    if job[0] == "restore":
+        at = tuple((db.q1("SELECT app, file_id FROM changes WHERE id=?", (job[1],)) or {}).values())
+    if len(at) == 2:
         f = db.q1("SELECT f.label, i.title, f.app FROM files f JOIN items i ON i.app=f.app AND i.item_id=f.item_id "
-                  "WHERE f.app=? AND f.file_id=?", (job[1], job[2]))
+                  "WHERE f.app=? AND f.file_id=?", at)
         if f:
-            lab += f" {f['title']}" + (f" {f['label']}" if f["app"] == "sonarr" else "")
+            lab += f": {f['title']}" + (f" {f['label']}" if f["app"] == "sonarr" else "")
     return lab
 
 
@@ -1433,6 +1436,12 @@ class Engine:
     def job_clips_later(self, app, file_id):
         self.job_clips(app, file_id)
 
+    def clips_wanted(self, app, file_id):
+        """Are clips of this file being made, or waiting their turn?"""
+        with self.pending_lock:
+            jobs = [j for lane in self.lanes.values() for _, j in lane]
+        return any(j and j[0] in ("clips", "clips_later") and j[1:3] == (app, file_id) for j in (*jobs, self.current))
+
     def job_clips(self, app, file_id, change_id=None):
         """A few short clips of the film and the subtitle lines around them, for the page where you judge by ear."""
         f = db.q1("SELECT * FROM files WHERE app=? AND file_id=?", (app, file_id))
@@ -1472,15 +1481,16 @@ class Engine:
             return
         os.makedirs(clips.folder(app, file_id), exist_ok=True)
         if old and old.get("audio_n") == track["n"]:
-            times, made = old["times"], old["made"]
+            times, made, speech = old["times"], old["made"], old.get("speech") or []
         else:
             good = next((x for s, _, x in found.values() if s in OK_STATES), None) or next(iter(found.values()))[2]
-            times, made = clips.moments(good.speech_cues(), duration), now()
+            times, made, speech = clips.moments(good.speech_cues(), duration), now(), []
             for n, t in enumerate(times):
                 self.checkpoint()
                 self.on_spot(n + 1, len(times))
                 clips.cut(local, track["n"], t, clips.path(app, file_id, n))
-        m = {"stamp": stamp, "audio_n": track["n"], "times": times, "made": made, "length": clips.LENGTH, "changes": (old or {}).get("changes") or {},
+                speech.append(self.heard(local, track["n"], t))
+        m = {"stamp": stamp, "sig": local_sig(local), "audio_n": track["n"], "times": times, "speech": speech, "made": made, "length": clips.LENGTH, "changes": (old or {}).get("changes") or {},
              "subs": {code: {"sha": sub.sha or stamp, "cues": clips.lines(sub, times)} for code, (_, _, sub) in found.items()}}
         if change_id:
             both = self.both_versions(change_id, local)
@@ -1488,6 +1498,14 @@ class Engine:
                 m["changes"][str(change_id)] = [clips.lines(x, times) for x in both]
         clips.save(app, file_id, m)
         clips.prune(keep=clips.folder(app, file_id))
+
+    def heard(self, local, audio_n, t):
+        """Where somebody talks in a clip, in seconds from the start of the film; [] if it can't be told."""
+        try:
+            return [[round(t + a, 2), round(t + b, 2)] for a, b in asr.backend.vad(self.clip_fn(local, audio_n)(t, clips.LENGTH))]
+        except Exception as e:  # noqa: BLE001
+            log.warning("no speech track for the clips of %s: %s", local, e)
+            return []
 
     def both_versions(self, change_id, local):
         """(the subtitle before a change, after it), or None."""

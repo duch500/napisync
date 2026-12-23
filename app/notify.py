@@ -1,17 +1,11 @@
 """Notifications through Apprise (Discord, Pushover, ntfy, Telegram, email, ...)."""
 import logging
 
-from . import settings
+from . import polish, settings
 
 log = logging.getLogger("subarr.notify")
 
-EVENTS = {
-    "fixed": "Subtitle re-timed",
-    "generated": "Subtitle generated",
-    "review": "Needs review",
-    "failed": "Couldn't fix",
-    "digest": "Test / digest",
-}
+EVENTS = {**polish.EVENTS, "digest": "Próbna wiadomość"}
 
 
 def send(event, title, body, force=False):
@@ -29,7 +23,7 @@ def send(event, title, body, force=False):
     for u in urls:
         ap.add(u)
     try:
-        return bool(ap.notify(title=f"Napisync: {title}", body=body))
+        return bool(ap.notify(title=f"Napisync: {polish.tr(title)}", body=polish.tr(body)))
     except Exception as e:  # noqa: BLE001
         log.warning("notification failed: %s", e.__class__.__name__)
         return False

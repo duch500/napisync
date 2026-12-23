@@ -1,169 +1,136 @@
-{% extends "base.html" %}
-{% block title %}Settings{% endblock %}
-{% macro tog(key, label, help='') -%}
-<div class="row"><label class="toggle"><input type="checkbox" name="{{ key }}" {{ 'checked' if s[key] }} {{ 'disabled' if s[key ~ '_from_env'] }}><span></span></label>
-<div class="t"><b>{{ label }}</b>{% if help %}<small>{{ help }}</small>{% endif %}</div></div>
-{%- endmacro %}
-{% macro inp(key, label, type='text', help='', ph='') -%}
-<label class="field">{{ label }}<input class="input" type="{{ type }}" name="{{ key }}" value="{{ s[key] if s[key] is not none }}" placeholder="{{ ph }}" {{ 'step=any' if type == 'number' }} {{ 'disabled title="Set by environment variable"' if s[key ~ '_from_env'] }}>{% if help %}<small>{{ help }}</small>{% endif %}</label>
-{%- endmacro %}
-{% macro copyfield(label, value) -%}
-<div class="field">{{ label }}
-  <div class="keyrow">
-    <input class="input mono" readonly value="{{ value }}" aria-label="{{ label }}">
-    <button type="button" class="iconbtn" data-copy title="Copy" aria-label="Copy {{ label }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button>
-  </div>
-</div>
-{%- endmacro %}
+{% extends "base.html" %}{% from "_macros.html" import ic %}
+{% block title %}Ustawienia{% endblock %}
+{% macro lab(key, name, help='') %}<div><label for="s-{{ key }}">{{ name }}</label>{% if help %}<small>{{ help }}</small>{% endif %}{% if s[key ~ '_from_env'] %}<small class="y">Ustawione w pliku .env.</small>{% endif %}</div>{% endmacro %}
+{% macro tog(key, name, help='') %}<div class="f t">{{ lab(key, name, help) }}<span class="sw"><input type="checkbox" id="s-{{ key }}" name="{{ key }}" {{ 'checked' if s[key] }} {{ 'disabled' if s[key ~ '_from_env'] }}><i></i></span></div>{% endmacro %}
+{% macro inp(key, name, type='text', help='', ph='', test='') %}<div class="f">{{ lab(key, name, help) }}<div class="row" style="flex-wrap:nowrap"><input id="s-{{ key }}" type="{{ type }}" name="{{ key }}" value="{{ s[key] if s[key] is not none }}" placeholder="{{ ph }}" autocomplete="{{ 'new-password' if type == 'password' else 'off' }}" {{ 'step=any' if type == 'number' }} {{ 'disabled' if s[key ~ '_from_env'] }}>{% if test %}<button type="button" class="btn" data-test="{{ test }}">Test</button>{% endif %}</div></div>{% endmacro %}
+{% macro sel(key, name, opts, help='') %}<div class="f">{{ lab(key, name, help) }}<select id="s-{{ key }}" name="{{ key }}" {{ 'disabled' if s[key ~ '_from_env'] }}>{% for v, n in opts %}<option value="{{ v }}" {{ 'selected' if s[key] == v }}>{{ n }}</option>{% endfor %}</select></div>{% endmacro %}
+{% macro area(key, name, help='', ph='') %}<div class="f">{{ lab(key, name, help) }}<textarea id="s-{{ key }}" name="{{ key }}" placeholder="{{ ph }}" {{ 'disabled' if s[key ~ '_from_env'] }}>{{ s[key] }}</textarea></div>{% endmacro %}
+{% macro act(name, help='') %}<div class="f"><div><b>{{ name }}</b>{% if help %}<small>{{ help }}</small>{% endif %}</div><div class="row">{{ caller() }}</div></div>{% endmacro %}
+{% macro copyfield(name, value) %}{% call act(name) %}<div class="row" style="flex-wrap:nowrap;width:100%"><input readonly value="{{ value }}" aria-label="{{ name }}"><button type="button" class="btn" data-copy>Kopiuj</button></div>{% endcall %}{% endmacro %}
+{% set SECS = [('look','Wygląd i animacje'),('pol','Naprawianie'),('lang','Języki i napisy'),('con','Połączenia'),('time','Harmonogram'),('meas','Pomiar i klipy'),('back','Kopie'),('not','Powiadomienia'),('sec','Bezpieczeństwo'),('diag','Diagnostyka')] %}
 {% block content %}
-<div class="bar"><h1>Settings</h1><div class="right"><button class="btn pri" id="save-settings">Save</button></div></div>
-{% if welcome %}<div class="flash">Welcome! Connect Sonarr and/or Radarr below, then press Save. Napisync starts in dry-run mode: it checks your library and shows what it would do without changing anything.</div>{% endif %}
-<form id="settings" class="grid2">
+<div class="row"><h1>Ustawienia</h1><button class="btn pri push" type="button" id="save-settings">Zapisz</button></div>
+{% if welcome %}<div class="flash info">Połącz Sonarra lub Radarra i kliknij „Zapisz”. Dry run jest włączony: Napisync sprawdza bibliotekę i pokazuje, co by zmienił, ale nic nie zapisuje.</div>{% endif %}
+<input type="search" id="find" placeholder="Szukaj ustawienia" aria-label="Szukaj ustawienia" style="width:100%;max-width:420px">
+<form id="settings" class="sets">
+<div class="menu" role="navigation" aria-label="Działy ustawień">{% for k, n in SECS %}<a href="#{{ k }}">{{ n }}</a>{% endfor %}</div>
+<select class="pick" id="pick" aria-label="Dział ustawień">{% for k, n in SECS %}<option value="{{ k }}">{{ n }}</option>{% endfor %}</select>
+<div style="display:grid;gap:18px">
 
-<div class="card pad"><h2>Sonarr</h2>
-  {{ inp('sonarr_url', 'URL', ph='http://192.168.1.10:8989') }}
-  {{ inp('sonarr_api_key', 'API key', 'password') }}
-  <button type="button" class="btn sm" data-test="sonarr">Test</button>
-  <h2 style="margin-top:18px">Radarr</h2>
-  {{ inp('radarr_url', 'URL', ph='http://192.168.1.10:7878') }}
-  {{ inp('radarr_api_key', 'API key', 'password') }}
-  <button type="button" class="btn sm" data-test="radarr">Test</button>
-  <h2 style="margin-top:18px">Bazarr</h2>
-  {{ inp('bazarr_url', 'URL', ph='http://192.168.1.10:6767') }}
-  {{ inp('bazarr_api_key', 'API key', 'password', 'Bazarr → Settings → General → Security.') }}
-  <button type="button" class="btn sm" data-test="bazarr">Test</button>
-  {% if features.DUBBARR %}<h2 style="margin-top:18px">Dubbarr</h2>
-  <p class="sub">Optional. Napisync uses what Dubbarr heard on each audio track, shows each episode's dub status, and the two take turns when both want to rewrite the same video. In Dubbarr, add this Napisync's URL (port 6464) and its API key (Security, below).</p>
-  {{ inp('dubbarr_url', 'URL', help='Dubbarr runs on port 6363 unless you changed it.', ph='http://192.168.1.10:6363') }}
-  {{ inp('dubbarr_api_key', 'API key', 'password', 'Dubbarr → Settings → Security.') }}
-  <button type="button" class="btn sm" data-test="dubbarr">Test</button>{% endif %}
-  <label class="field" style="margin-top:12px">Path mappings (one per line: path in Sonarr=path in Napisync)
-    <textarea class="input" name="path_mappings" placeholder="/tv=/media/tv">{{ s.path_mappings }}</textarea></label>
-</div>
+<div class="card" data-sec="look"><h2>Wygląd i animacje</h2>
+  <p class="mut">Zapamiętywane w tej przeglądarce, działa od razu.</p>
+  <div class="f"><div><label for="theme">Motyw</label></div><select id="theme">{% for v, n in (('','Systemowy'),('light','Jasny'),('dark','Ciemny')) %}<option value="{{ v }}" {{ 'selected' if v == theme }}>{{ n }}</option>{% endfor %}</select></div>
+  <div class="f t"><div><label for="moves">Animacje</label><small>Płynne przejścia, wysuwane menu i ruch przycisków. Ustawienie systemu „ogranicz ruch” zawsze je wyłącza.</small></div><span class="sw"><input type="checkbox" id="moves" {{ 'checked' if not still }}><i></i></span></div></div>
 
-<div class="card pad"><h2>What to do</h2>
-  <label class="field">Język napisów
-    <select class="input" name="subtitle_language">{% for c, n in lang_choices() %}<option value="{{ c }}" {{ 'selected' if s.subtitle_language == c }}>{{ n }}</option>{% endfor %}</select></label>
-  <label class="field">Drugi język
-    <select class="input" name="second_language"><option value="">brak</option>{% for c, n in lang_choices() %}<option value="{{ c }}" {{ 'selected' if s.second_language == c }}>{{ n }}</option>{% endfor %}</select></label>
-  {{ tog('monitor_new', 'Monitor new shows and movies', 'When Sonarr/Radarr add something new, start checking it right away. Off: you pick shows one by one (Monitor button).') }}
-  {{ tog('dry_run', 'Dry run', 'Check and report only. Nothing is written until you turn this off.') }}
-  {{ tog('auto_fix', 'Re-time out-of-sync subtitles automatically', 'Shifts, stretches or splits the timing, then re-checks it at new spots before saving.') }}
-  {% if features.GENERATE %}{{ tog('auto_generate_bad', "Generate a new subtitle when one can't be fixed", 'Wrong episode, wrong language, or a timing mess. The old one is kept in the backup folder.') }}{% endif %}
-  {{ tog('bazarr_replace', 'Ask Bazarr for a better subtitle automatically', "When a subtitle can't be fixed, try Bazarr's other subtitles for the file, checking each one. Nothing is blacklisted in Bazarr on its own: only the Try Bazarr button does that.") }}
-  {{ tog('bazarr_set_profile', 'Set up shows in Bazarr when needed', "When you press Try Bazarr (or Napisync asks on its own) and Bazarr doesn't have the show or movie, or it has no languages profile, Napisync asks Bazarr to sync it and gives it a profile with your language, then searches. From then on Bazarr also looks after it itself.") }}
-  {{ inp('bazarr_profile', 'Bazarr languages profile to use', help='Name or ID of a profile in Bazarr. Empty: the one that has only your language (else the smallest that includes it).') }}
-  {{ inp('bazarr_candidates', 'Bazarr downloads to try per file', 'number') }}
-  {{ inp('bazarr_daily_limit', 'Bazarr downloads per day (all files)', 'number', 'Subtitle sites limit free accounts (OpenSubtitles: about 20 a day). When the limit is reached, Napisync waits until tomorrow.') }}
-  {% if features.DUBBARR %}{{ tog('dubbarr_nodub', 'Look after files with no dub (needs Dubbarr)', "When Dubbarr finds a file without audio in your language, its subtitles are all you have: Napisync checks it first and fixes or generates as usual, even if the show isn't monitored here.") }}{% endif %}
-  {% if features.GENERATE %}{{ tog('auto_generate_missing', 'Generate subtitles for files that have none', 'Uses the full Whisper model on the whole file. Slow on a CPU: consider setting a Schedule.') }}{% endif %}
-  {{ tog('assume_untagged_sidecar', 'Treat subtitle files with no language in the name as your language') }}
-  {{ tog('trust_disc_subs', 'Trust disc subtitles (PGS / VobSub)', "Picture subtitles from Blu-ray/DVD count as good unless the quick timing check shows they're clearly off. Off: they go to Needs review.") }}
-  {{ tog('anime_detect', 'Handle anime differently', "Anime subtitles are usually translated from the Japanese, so a dub's words won't match them. For shows Sonarr types as Anime, tagged anime, or with the genre Anime, Napisync checks the timing against the original audio instead, leaving out signs, songs and translator notes. Each show's page can override this.") }}
-  {% if features.GENERATE %}{{ tog('anime_auto_generate', 'Let Whisper generate for anime on its own', "Off: for anime only Bazarr is asked automatically (human subtitles are much better than Whisper's translation); Generate still works when you press it.") }}{% endif %}
-  {{ inp('anime_dub_tolerance', 'Anime: allowed gap when only a dub can be checked (seconds)', 'number', "With no Japanese track, the timing is checked against the dub, whose lines are close to the original's but not exact. Default 0.75.") }}
-  {{ tog('check_forced', 'Also check forced subtitles', 'Forced tracks only cover signs and foreign lines, so there is usually too little to check.') }}
-  {% if features.REMOVE_TRACKS %}{{ tog('keep_sdh_forced', 'Keep SDH and forced subtitles in my language', "When you press Remove other subtitles, one SDH (hearing impaired / CC) and one forced subtitle in your language stay alongside the one that checked out. The automatic clean-up always keeps them.") }}{% endif %}
-  {{ tog('clean_codes', 'Clean formatting codes out of subtitle files', "Some .srt files carry codes from another format, like \\h or {\\i1}, which most players show as text. Napisync removes them from the files it checks or writes (italics are kept). Timing and words don't change, and the original can be restored.") }}
-  {% if features.REMOVE_TRACKS %}{{ tog('subs_only_mine', 'Keep only my language\'s subtitles', "For monitored shows and movies: remove subtitles in other languages (embedded tracks and files next to the video), and extra copies of your language, so what's left is one regular, one SDH and one forced. Once a subtitle checks out, other regular ones in your language go too, including a bad one Napisync replaced. Untagged subtitles are kept. Remux only, never re-encoded; originals are kept for Restore. With Dubbarr connected, Dubbarr follows this too and does the remux. Turn off to keep every subtitle.") }}{% endif %}
-  {% if features.REMOVE_TRACKS %}{{ inp('subs_also_keep', 'Also keep subtitles in', help='Languages to keep besides yours, e.g. "jpn" or "Japanese, Spanish". Empty: only yours.') }}{% endif %}
-  {% if features.REMOVE_TRACKS %}{{ tog('remove_bad_embedded', 'Remove bad embedded tracks', 'When an embedded subtitle (text or Blu-ray PGS) was found to be out of sync or wrong and Napisync has written a replacement, remux the video without it. No re-encode, about a minute per file; needs free space the size of the file. Never removes a track that checked out fine. Skipped for files still seeding.') }}{% endif %}
-  {{ inp('scan_interval_min', 'Library scan every (minutes)', 'number') }}
-  {% if features.REMOVE_TRACKS %}{{ inp('video_backup_days', 'Keep original videos for (days)', 'number', 'Used when Napisync removes subtitle tracks from a video. Each one is a full copy of the episode, so this is shorter.') }}{% endif %}
-  <div class="field">Backups <small>Oryginały zmienionych napisów leżą w folderze danych Napisync (podfolder originals) i zostają, dopóki sam ich nie usuniesz.</small>
-    <p class="sub" id="backup-usage" style="margin:4px 0 8px">Counting…</p>
-    <button class="btn" type="button" data-post="/api/backups/clear" data-body='{"what":"videos"}' data-confirm="Delete every original video Napisync kept? Restore no longer works for those videos.">Clear video backups</button>
-    <button class="btn danger" type="button" data-post="/api/backups/clear" data-body='{"what":"all"}' data-confirm="Usunąć WSZYSTKIE kopie oryginałów? Żadnej dotychczasowej zmiany napisów nie da się już cofnąć, a poprzednich wersji nie będzie skąd odzyskać. Tego nie można cofnąć.">Clear all backups</button>
-  </div>
-  <p class="sub">{% if media_writable is none %}Dostęp do zapisu w bibliotece nie był jeszcze sprawdzany (sprawdzi go skan).{% elif media_writable %}<span class="g">Media is writable:</span> fixing and generating will work.{% else %}<span class="r">Media looks read-only:</span> checking works, but fixing and generating need the media folder mounted read/write.{% endif %}</p>
-</div>
+<div class="card" data-sec="pol"><h2>Zapis</h2>
+  {{ tog('dry_run', 'Dry run', 'Tylko sprawdza i pokazuje, co by zmienił. Nic nie jest zapisywane, dopóki tego nie wyłączysz.') }}
+  {{ tog('auto_fix', 'Naprawiaj czasy bez pytania', 'Przesuwa lub rozciąga napisy i sprawdza wynik w innych miejscach. Zalecane dopiero po kalibracji na Twoich plikach.') }}
+  {{ tog('monitor_new', 'Monitoruj nowe seriale i filmy', 'Nowe tytuły z Sonarra i Radarra są od razu sprawdzane. Wyłączone: wybierasz je pojedynczo.') }}
+  {% if features.GENERATE %}{{ tog('auto_generate_bad', 'Generuj nowe napisy, gdy starych nie da się naprawić') }}
+  {{ tog('auto_generate_missing', 'Generuj napisy, gdy ich nie ma', 'Na procesorze trwa to długo. Ustaw godziny w Harmonogramie.') }}{% endif %}
+  {% if features.DUBBARR %}{{ tog('dubbarr_nodub', 'Pilnuj plików bez dubbingu (wymaga Dubbarr)', 'Takie pliki są sprawdzane w pierwszej kolejności, nawet gdy tytuł nie jest monitorowany.') }}{% endif %}
+  {% if features.REMOVE_TRACKS %}{{ tog('subs_only_mine', 'Zostaw tylko napisy w moim języku', 'Usuwa napisy w innych językach z monitorowanych tytułów. Oryginały zostają w kopii.') }}
+  {{ inp('subs_also_keep', 'Zostaw też napisy w językach', help='Na przykład: jpn, Spanish.') }}
+  {{ tog('keep_sdh_forced', 'Zostaw napisy dla niesłyszących i wymuszone') }}
+  {{ tog('remove_bad_embedded', 'Usuwaj złe ścieżki napisów z filmów', 'Tylko gdy Napisync zapisał lepsze. Obraz i dźwięk zostają bez zmian.') }}{% endif %}</div>
+<div class="card" data-sec="pol"><h2>Bazarr</h2><p class="mut">{{ 'Połączony.' if bazarr_on else 'Wymaga połączenia z Bazarrem.' }}</p>
+  {{ tog('bazarr_replace', 'Szukaj lepszych napisów w Bazarrze', 'Gdy napisów nie da się naprawić, sprawdza inne propozycje. Na czarną listę nic nie trafia bez kliknięcia.') }}
+  {{ tog('bazarr_set_profile', 'Dodawaj tytuły do Bazarra, gdy ich tam nie ma', 'Prosi Bazarra o synchronizację i ustawia profil z Twoim językiem. Potem Bazarr sam pilnuje tych tytułów.') }}
+  {{ inp('bazarr_profile', 'Profil językowy w Bazarrze', help='Nazwa lub ID. Puste: najmniejszy profil z Twoim językiem.') }}
+  {{ inp('bazarr_candidates', 'Ile napisów próbować na plik', 'number') }}
+  {{ inp('bazarr_daily_limit', 'Ile pobrań dziennie', 'number', 'Serwisy z napisami mają limity, np. OpenSubtitles ok. 20 dziennie.') }}</div>
 
-<div class="card pad"><h2>Whisper</h2>
-  <p class="sub">{% if not whisper_ok %}<span class="r">Whisper isn't installed in this image.</span>{% elif cuda %}<span class="g">NVIDIA GPU found.</span>{% else %}No GPU found: running on the CPU.{% endif %}</p>
-  <label class="field">Device
-    <select class="input" name="whisper_device" {{ 'disabled' if s.whisper_device_from_env }}>{% for d in ('auto','cpu','cuda') %}<option {{ 'selected' if s.whisper_device == d }}>{{ d }}</option>{% endfor %}</select></label>
-  <label class="field">Model for sync checks <small>small is the sweet spot; base is faster but matches fewer words.</small>
-    <select class="input" name="check_model">{% for m in models %}<option {{ 'selected' if s.check_model == m }}>{{ m }}</option>{% endfor %}</select></label>
-  {% if features.GENERATE %}<label class="field">Model for generating subtitles
-    <small>Bigger models make fewer mistakes. If generated subtitles get the phrasing wrong (like "into" where it should be "in two"), use a bigger model for more accuracy: large-v3-turbo (fast on a GPU) or large-v3 (the most accurate, and the best one for translating foreign audio into English). On a CPU, large models are several times slower than small. auto = large-v3-turbo with a GPU, small on a CPU.</small>
-    <select class="input" name="generate_model">{% for m in gen_models %}<option {{ 'selected' if s.generate_model == m }}>{{ m }}</option>{% endfor %}</select></label>{% endif %}
-  {{ inp('cpu_threads', 'CPU threads (0 = automatic)', 'number', 'Lower this to leave cores free for Plex.') }}
-  {{ inp('whisper_idle_minutes', 'Release the GPU after (minutes idle)', 'number', "Whisper runs in its own process that stops when there's nothing to do, so an idle Napisync holds no GPU memory and doesn't show as using the GPU. Starting it again takes a few seconds.") }}
-  {% if features.GENERATE %}{{ inp('max_line_chars', 'Characters per subtitle line', 'number') }}{% endif %}
-</div>
+<div class="card" data-sec="lang"><h2>Sprawdzane języki</h2>
+  <p class="mut">Dowolna liczba. Każdy język ma osobny wynik. Pierwsze dwa są zawsze mierzone z dźwiękiem, kolejne najpierw porównywane z już sprawdzonymi.</p>
+  {% if s.subtitle_language_from_env %}<p class="y">Pierwszy język jest ustawiony w pliku .env.</p>{% endif %}
+  <div id="langs">{% for c in wanted %}<div class="set" data-lang="{{ c }}"><input type="hidden" name="languages" value="{{ c }}"><div><b>{{ c|langname|capitalize }}</b></div><button class="btn" type="button" data-up aria-label="Wyżej: {{ c|langname }}">{{ ic('up') }}</button><button class="btn" type="button" data-del aria-label="Usuń: {{ c|langname }}">{{ ic('x') }}Usuń</button></div>{% endfor %}</div>
+  <div class="row" style="padding-top:12px"><select id="add-lang" aria-label="Język do dodania">{% for c, n in lang_choices() %}<option value="{{ c }}">{{ n|capitalize }}</option>{% endfor %}</select><button class="btn" type="button" id="add">{{ ic('plus') }}Dodaj język</button></div></div>
+<div class="card" data-sec="lang"><h2>Które napisy sprawdzać</h2>
+  {{ tog('assume_untagged_sidecar', 'Plik bez języka w nazwie to pierwszy język z listy') }}
+  {{ tog('trust_disc_subs', 'Ufaj napisom z płyt (PGS, VobSub)', 'Są uznawane za dobre, jeśli szybki test nie pokaże wyraźnej różnicy. Wyłączone: trafiają do oceny.') }}
+  {{ tog('check_forced', 'Sprawdzaj też napisy wymuszone', 'To tylko tabliczki i obce kwestie, zwykle za mało do pomiaru.') }}
+  {{ tog('clean_codes', 'Usuwaj śmieciowe kody z plików', 'Na przykład \\h albo {\\i1}, które odtwarzacze pokazują jako tekst. Da się cofnąć.') }}</div>
+<div class="card" data-sec="lang"><h2>Anime</h2>
+  {{ tog('anime_detect', 'Traktuj anime inaczej', 'Porównuje czasy z oryginalnym dźwiękiem, bez piosenek i napisów na ekranie. Na stronie serialu można to zmienić.') }}
+  {% if features.GENERATE %}{{ tog('anime_auto_generate', 'Generuj napisy do anime bez pytania', 'Tłumaczenie Whispera z japońskiego jest słabe.') }}{% endif %}
+  {{ inp('anime_dub_tolerance', 'Dopuszczalna różnica, gdy jest tylko dubbing (sekundy)', 'number', 'Domyślnie 0,75.') }}</div>
 
-<div class="card pad"><h2>Schedule</h2>
-  <p class="sub">When Napisync may work on its own: library scans, new imports, checks and clean-up of old backups. A task still running when the hours end stops and waits. Buttons on a single title or file always run right away; Check All for the whole library keeps to these hours.</p>
-  <div class="field">Days
-    <div class="days">{% for d in ('Mon','Tue','Wed','Thu','Fri','Sat','Sun') %}<label class="day"><input type="checkbox" name="check_days" value="{{ loop.index0 }}" {{ 'checked' if loop.index0 in (s.check_days or []) }}><span>{{ d }}</span></label>{% endfor %}</div></div>
-  {{ inp('check_hours', 'Run checks between (hours, 24h)', help='e.g. 1-7 checks from 1am to 7am; 22-6 wraps past midnight. Empty = any time on the days above.', ph='any time') }}
-  {% if features.GENERATE %}{{ inp('quiet_hours', 'Generate subtitles between (hours, 24h)', help='Full generations are the heavy part. e.g. 1-7. Empty = any time on the days above.', ph='any time') }}{% endif %}
-</div>
-
-<div class="card pad"><h2>Sync check (advanced)</h2>
-  {{ inp('check_clips', 'Spots to check per file', 'number') }}
-  {{ inp('min_clips', 'Minimum usable spots for a verdict', 'number', 'Fewer than this and the file goes to Needs review.') }}
-  {{ inp('clip_seconds', 'Clip length (seconds)', 'number') }}
-  {{ inp('accept_late', 'Zgodne, gdy spóźnione najwyżej o (sekundy)', 'number', 'Napisy, które pojawiają się po wypowiedzi. Oko zauważa to szybko.') }}
-  {{ inp('accept_early', 'Zgodne, gdy zbyt wczesne najwyżej o (sekundy)', 'number', 'Napisy, które wyprzedzają wypowiedź. Przeszkadza to mniej.') }}
-  {{ inp('sync_tolerance', 'Zgodność punktów pomiaru (sekundy)', 'number', 'Tak blisko siebie muszą być punkty, żeby uznać je za stałe przesunięcie, rozjazd lub skok.') }}
-  {{ inp('skip_edges_sec', 'Skip the first/last (seconds)', 'number', 'Openings and end credits.') }}
-</div>
-
-<div class="card pad"><h2>Connect Sonarr/Radarr webhooks</h2>
-  <p class="sub">In Sonarr/Radarr: Settings → Connect → + → Webhook. Tick <b>On Import</b> and <b>On Upgrade</b>. New files are then checked in the working hours, without waiting for the next library scan.</p>
+{% for a, n, port in (('sonarr', 'Sonarr', 8989), ('radarr', 'Radarr', 7878), ('bazarr', 'Bazarr', 6767)) %}<div class="card" data-sec="con"><h2>{{ n }}</h2>
+  {{ inp(a ~ '_url', 'Adres', ph='http://192.168.1.10:' ~ port) }}
+  {{ inp(a ~ '_api_key', 'Klucz API', 'password', 'Bazarr → Settings → General → Security.' if a == 'bazarr' else '', test=a) }}</div>{% endfor %}
+{% if features.DUBBARR %}<div class="card" data-sec="con"><h2>Dubbarr</h2><p class="mut">Napisync korzysta z tego, co Dubbarr usłyszał na ścieżkach dźwiękowych, i pokazuje stan dubbingu.</p>
+  {{ inp('dubbarr_url', 'Adres', ph='http://192.168.1.10:6363') }}
+  {{ inp('dubbarr_api_key', 'Klucz API', 'password', test='dubbarr') }}</div>{% endif %}
+<div class="card" data-sec="con"><h2>Jellyfin i Plex</h2><p class="mut">Nowe napisy widać od razu, bez czekania na skan biblioteki.</p>
+  {{ inp('jellyfin_url', 'Adres Jellyfina', ph='http://192.168.1.10:8096') }}
+  {{ inp('jellyfin_api_key', 'Klucz API Jellyfina', 'password') }}
+  {{ inp('plex_url', 'Adres Plexa', ph='http://192.168.1.10:32400') }}
+  {{ inp('plex_token', 'Token Plexa', 'password') }}</div>
+<div class="card" data-sec="con"><h2>Ścieżki</h2><p class="mut">Potrzebne tylko, gdy programy widzą bibliotekę pod różnymi ścieżkami.</p>
+  {{ area('path_mappings', 'Sonarr i Radarr', 'Jedna na linię: ścieżka w Sonarrze=ścieżka w Napisync', '/tv=/media/tv') }}
+  {{ area('plex_path_mappings', 'Jellyfin i Plex', 'Jedna na linię: ścieżka w Sonarrze=ścieżka w Jellyfinie', '/tv=/data/tv') }}</div>
+<div class="card" data-sec="con"><h2>Webhooki</h2><p class="mut">Nowe pliki trafiają do kolejki bez czekania na skan. W Sonarrze i Radarrze: Settings → Connect → Webhook, zaznacz On Import i On Upgrade.</p>
   {{ copyfield('Adres dla Sonarra', base_url ~ '/api/webhook/sonarr') }}
   {{ copyfield('Adres dla Radarra', base_url ~ '/api/webhook/radarr') }}
-  <div class="field">Token webhooka <small>W Sonarrze i Radarrze włącz <b>Show Advanced</b> i w polu <b>Headers</b> dodaj nagłówek <b>X-Webhook-Token</b> z tą wartością. Token widać tylko raz, zaraz po utworzeniu. {% if s.webhook_token %}Token jest ustawiony.{% else %}Token nie jest jeszcze utworzony, więc webhooki są odrzucane.{% endif %}</small>
-    <div class="keyrow" id="hook-row" hidden>
-      <input class="input mono" id="hook-token" readonly aria-label="Token webhooka">
-      <button type="button" class="btn sm" data-copy="#hook-token">Kopiuj</button>
-    </div>
-    <button type="button" class="btn sm" id="new-hook" data-again="{{ 1 if s.webhook_token else 0 }}">{{ 'Utwórz nowy token' if s.webhook_token else 'Utwórz token' }}</button>
-  </div>
-</div>
+  {% call act('Token webhooka', 'Włącz Show Advanced i w polu Headers dodaj nagłówek X-Webhook-Token z tą wartością. Token widać tylko raz. ' ~ ('Token jest ustawiony.' if s.webhook_token else 'Token nie jest jeszcze utworzony, więc webhooki są odrzucane.')) %}
+    <div class="row" id="hook-row" style="flex-wrap:nowrap;width:100%" hidden><input class="mono" id="hook-token" readonly aria-label="Token webhooka"><button type="button" class="btn" data-copy="#hook-token">Kopiuj</button></div>
+    <button type="button" class="btn" id="new-hook" data-again="{{ 1 if s.webhook_token else 0 }}">{{ 'Utwórz nowy token' if s.webhook_token else 'Utwórz token' }}</button>{% endcall %}</div>
 
-<div class="card pad"><h2>Plex / Jellyfin (optional)</h2>
-  <p class="sub">So new subtitles show up right away instead of at the next library scan.</p>
-  {{ inp('plex_url', 'Plex URL', ph='http://192.168.1.10:32400') }}
-  {{ inp('plex_token', 'Plex token', 'password') }}
-  {{ inp('jellyfin_url', 'Jellyfin URL', ph='http://192.168.1.10:8096') }}
-  {{ inp('jellyfin_api_key', 'Jellyfin API key', 'password') }}
-  <label class="field">Media server path mappings (path in Sonarr=path in Plex/Jellyfin)
-    <textarea class="input" name="plex_path_mappings" placeholder="/tv=/data/tv">{{ s.plex_path_mappings }}</textarea></label>
-</div>
+<div class="card" data-sec="time"><h2>Kiedy pracować w tle</h2><p class="mut">Skany, nowe pliki i kolejka. Zadanie, którego nie zdąży skończyć, przerywa i czeka. Przyciski przy pojedynczym tytule działają zawsze.</p>
+  <div class="f"><div><b>Dni</b></div><div class="days">{% for d in ('Pn','Wt','Śr','Cz','Pt','So','Nd') %}<label><input type="checkbox" name="check_days" value="{{ loop.index0 }}" aria-label="{{ d }}" {{ 'checked' if loop.index0 in (s.check_days or []) }}><span>{{ d }}</span></label>{% endfor %}</div></div>
+  {{ inp('check_hours', 'Godziny', help='Na przykład 10-19 albo 22-6. Puste: cała doba.', ph='cała doba') }}
+  {% if features.GENERATE %}{{ inp('quiet_hours', 'Godziny generowania napisów', help='Na przykład 1-7. Puste: cała doba.', ph='cała doba') }}{% endif %}
+  {{ inp('scan_interval_min', 'Skan biblioteki co (minuty)', 'number') }}</div>
 
-<div class="card pad"><h2>Notifications</h2>
-  <label class="field">Apprise URLs (one per line) <small>Discord, Pushover, ntfy, Telegram, email…</small>
-    <textarea class="input" name="notify_urls">{{ s.notify_urls }}</textarea></label>
-  {% for k, label in events.items() if k != 'digest' %}
-  <div class="row"><label class="toggle"><input type="checkbox" name="notify_events" value="{{ k }}" {{ 'checked' if k in s.notify_events }}><span></span></label><div class="t">{{ label }}</div></div>
-  {% endfor %}
-  <button type="button" class="btn sm" id="test-notify">Send test</button>
-</div>
+<div class="card" data-sec="meas"><h2>Kiedy napisy są zgodne</h2>
+  {{ inp('accept_late', 'Spóźnione najwyżej o (sekundy)', 'number', 'Oko szybko to zauważa.') }}
+  {{ inp('accept_early', 'Zbyt wczesne najwyżej o (sekundy)', 'number', 'Przeszkadza to mniej.') }}
+  {{ inp('sync_tolerance', 'Zgodność punktów pomiaru (sekundy)', 'number', 'Tak blisko siebie muszą być punkty, żeby uznać je za przesunięcie, rozjazd lub skok.') }}</div>
+<div class="card" data-sec="meas"><h2>Próbki</h2>
+  {{ inp('check_clips', 'Miejsca sprawdzane w pliku', 'number') }}
+  {{ inp('min_clips', 'Najmniej dobrych miejsc do wyniku', 'number', 'Przy mniejszej liczbie plik trafia do oceny.') }}
+  {{ inp('clip_seconds', 'Długość próbki (sekundy)', 'number') }}
+  {{ inp('skip_edges_sec', 'Pomijaj początek i koniec (sekundy)', 'number', 'Czołówka i napisy końcowe.') }}</div>
+<div class="card" data-sec="meas"><h2>Klipy do oceny</h2><p class="mut">Krótkie fragmenty filmu na stronie oceny. Leżą w danych Napisync, nie w bibliotece.</p>
+  {{ tog('clips_auto', 'Przygotowuj klipy z wyprzedzeniem', 'W godzinach pracy, dla plików, które trafią do oceny. Wyłączone: powstają po kliknięciu „Oceń”.') }}
+  {{ inp('clip_max_mb', 'Najwyżej tyle miejsca (MB)', 'number', 'Najstarsze znikają pierwsze.') }}
+  {{ inp('clip_max_days', 'Trzymaj przez (dni)', 'number') }}
+  {% call act('Zajęte miejsce', 'Filmy: %s, %s'|format(*clip_usage)) %}<button type="button" class="btn" data-post="/api/clips/clear" data-confirm="Usunąć wszystkie klipy? Można je przygotować ponownie.">Usuń klipy</button>{% endcall %}</div>
+<div class="card" data-sec="meas"><h2>Whisper</h2>
+  <p class="mut">{% if not whisper_ok %}<span class="r">Whispera nie ma w tym obrazie.</span>{% elif cuda %}Znaleziono kartę NVIDIA.{% else %}Nie znaleziono karty graficznej: działa na procesorze.{% endif %}</p>
+  {{ sel('whisper_device', 'Urządzenie', (('auto','auto'),('cpu','cpu'),('cuda','cuda'))) }}
+  {{ sel('check_model', 'Model do sprawdzania', models|map('string')|list|zipself, 'small to dobry kompromis. base jest szybszy, ale rozpoznaje mniej słów.') }}
+  {% if features.GENERATE %}{{ sel('generate_model', 'Model do generowania', gen_models|map('string')|list|zipself, 'Większy myli się rzadziej, ale na procesorze jest kilka razy wolniejszy. auto: large-v3-turbo z kartą graficzną, small bez niej.') }}
+  {{ inp('max_line_chars', 'Znaki w linii napisów', 'number') }}{% endif %}
+  {{ inp('cpu_threads', 'Wątki procesora', 'number', '0: automatycznie. Mniejsza liczba zostawia moc innym usługom.') }}
+  {{ inp('whisper_idle_minutes', 'Zwalniaj pamięć po (minuty bezczynności)', 'number', 'Ponowny start trwa kilka sekund.') }}</div>
 
-<div class="card pad"><h2>Security</h2>
-  <label class="field">Authentication
-    <select class="input" name="auth_method">{% for v, n in (('forms','Forms (login page)'),('basic','Basic (browser popup)'),('external','External (reverse proxy handles it)')) %}<option value="{{ v }}" {{ 'selected' if s.auth_method == v }}>{{ n }}</option>{% endfor %}</select></label>
-  <label class="field">Authentication required
-    <select class="input" name="auth_required">{% for v, n in (('enabled','Enabled'),('disabled_for_local','Disabled for local addresses')) %}<option value="{{ v }}" {{ 'selected' if s.auth_required == v }}>{{ n }}</option>{% endfor %}</select></label>
-  <div class="field">Klucz API <small>Dla skryptów, w nagłówku X-Api-Key. Pełny klucz widać tylko raz, zaraz po utworzeniu nowego.{% if s.api_key_from_env %} Ustawiony przez SUBARR_API_KEY.{% endif %}</small>
-    <div class="keyrow">
-      <input class="input mono" id="api-key" readonly value="{{ s.api_key }}" aria-label="Klucz API">
-      <button type="button" class="btn sm" id="copy-key" data-copy="#api-key" hidden>Kopiuj</button>
-      {% if not s.api_key_from_env %}<button type="button" class="btn sm danger" id="regen-key">Utwórz nowy</button>{% endif %}
-    </div>
-  </div>
-  <h2 style="margin-top:14px">Change login</h2>
-  <label class="field">Username<input class="input" id="cred-user" value="{{ username }}" autocomplete="username"></label>
-  <label class="field">New password<input class="input" id="cred-pass" type="password" autocomplete="new-password"></label>
-  <button type="button" class="btn sm" id="save-cred">Change login</button>
-</div>
+<div class="card" data-sec="back"><h2>Oryginały napisów</h2><p class="mut">Leżą w danych Napisync (podfolder originals), poza biblioteką, i zostają, dopóki sam ich nie usuniesz.</p>
+  {% call act('Zajęte miejsce') %}<b id="backup-usage">Liczę…</b>{% endcall %}
+  {% call act('Dostęp do biblioteki') %}<b>{% if media_writable is none %}Jeszcze niesprawdzony{% elif media_writable %}<span class="g">Zapis możliwy</span>{% else %}<span class="r">Tylko odczyt: sprawdzanie działa, naprawianie nie</span>{% endif %}</b>{% endcall %}
+  {% if features.REMOVE_TRACKS %}{{ inp('video_backup_days', 'Kopie filmów trzymaj przez (dni)', 'number', 'Każda to pełny plik filmu.') }}{% endif %}
+  {% call act('Usuń kopie filmów', 'Potem nie da się przywrócić tych filmów.') %}<button class="btn" type="button" data-post="/api/backups/clear" data-body='{"what":"videos"}' data-confirm="Usunąć wszystkie kopie filmów? Tych filmów nie da się już przywrócić.">Usuń</button>{% endcall %}
+  {% call act('Usuń wszystkie kopie', 'Żadnej dotychczasowej zmiany nie da się już cofnąć.') %}<button class="btn warn" type="button" data-post="/api/backups/clear" data-body='{"what":"all"}' data-confirm="Usunąć WSZYSTKIE kopie oryginałów? Żadnej dotychczasowej zmiany napisów nie da się już cofnąć, a poprzednich wersji nie będzie skąd odzyskać. Tego nie można cofnąć.">Usuń wszystkie</button>{% endcall %}</div>
 
-<div class="card pad"><h2>Diagnostics</h2>
-  <p class="sub">Checks ffmpeg, Whisper (loads the model once), GPU, and whether Napisync can see your media.</p>
-  <button type="button" class="btn sm" id="run-diag">Run checks</button>
-  <div id="diag"></div>
-</div>
-</form>
+<div class="card" data-sec="not"><h2>Dokąd wysyłać</h2>
+  {{ area('notify_urls', 'Adresy Apprise', 'Jeden na linię: Discord, Pushover, ntfy, Telegram, e-mail. Zawierają tokeny, więc nie trafiają do logów ani historii.', 'discord://…') }}
+  {% call act('Próbna wiadomość', 'Najpierw zapisuje ustawienia.') %}<button type="button" class="btn" id="test-notify">Wyślij</button>{% endcall %}</div>
+<div class="card" data-sec="not"><h2>O czym powiadamiać</h2>{% for k, n in events.items() if k != 'digest' and (k != 'generated' or features.GENERATE) %}
+  <div class="f t"><div><label for="ev-{{ k }}">{{ n }}</label></div><span class="sw"><input type="checkbox" id="ev-{{ k }}" name="notify_events" value="{{ k }}" {{ 'checked' if k in s.notify_events }}><i></i></span></div>{% endfor %}</div>
+
+<div class="card" data-sec="sec"><h2>Logowanie</h2>
+  {{ sel('auth_method', 'Sposób logowania', (('forms','Formularz'),('basic','Okno przeglądarki (Basic)'),('external','Zewnętrzne (reverse proxy)'))) }}
+  {{ sel('auth_required', 'Wymagaj logowania', (('enabled','Zawsze'),('disabled_for_local','Poza siecią lokalną'))) }}</div>
+<div class="card" data-sec="sec"><h2>Zmiana konta</h2>
+  <div class="f"><div><label for="cred-user">Użytkownik</label></div><input id="cred-user" value="{{ username }}" autocomplete="username"></div>
+  <div class="f"><div><label for="cred-pass">Nowe hasło</label><small>Co najmniej 8 znaków.</small></div><input id="cred-pass" type="password" autocomplete="new-password"></div>
+  <div class="row"><button type="button" class="btn push" id="save-cred">Zmień konto</button></div></div>
+<div class="card" data-sec="sec"><h2>Klucz API</h2><p class="mut">Dla skryptów, w nagłówku X-Api-Key. Pełny klucz widać tylko raz, zaraz po utworzeniu nowego.{% if s.api_key_from_env %} Ustawiony przez SUBARR_API_KEY.{% endif %}</p>
+  <div class="f" style="display:block"><div class="row" style="justify-content:flex-start"><input class="mono" id="api-key" readonly value="{{ s.api_key }}" aria-label="Klucz API" style="max-width:360px">
+  <button type="button" class="btn" id="copy-key" data-copy="#api-key" hidden>Kopiuj</button>{% if not s.api_key_from_env %}<button type="button" class="btn" id="regen-key">Utwórz nowy</button>{% endif %}</div></div></div>
+
+<div class="card" data-sec="diag"><h2>Diagnostyka</h2><p class="mut">Sprawdza ffmpeg, Whispera, kartę graficzną i dostęp do biblioteki. Może obudzić dyski NAS-a.</p>
+  <button type="button" class="btn" id="run-diag">Sprawdź działanie</button><div id="diag"></div></div>
+<p class="card" id="nothing" hidden>Nie ma takiego ustawienia.</p>
+</div></form>
 {% endblock %}

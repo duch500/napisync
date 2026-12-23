@@ -334,7 +334,7 @@ with TestClient(app, base_url="http://localhost") as c:
     drain()
     check(db.q1("SELECT enabled FROM items WHERE item_id=1")["enabled"] == 0 and fstat(1) is None,
           "new shows start unmonitored; nothing is checked")
-    check("Monitor this" in c.get("/item/sonarr/1").text, "item page offers Monitor this")
+    check(">Monitoruj</button>" in c.get("/item/sonarr/1").text, "item page offers Monitor this")
     drain()
     check(fstat(1) is not None and fstat(1)["status"] == "unchecked", "opening an unmonitored show lists its files, unchecked")
 
@@ -347,7 +347,7 @@ with TestClient(app, base_url="http://localhost") as c:
     check(fstat(1)["status"] != "unchecked", "Check button runs outside the schedule")
     engine.enqueue("check", "sonarr", 102)                                       # automatic: waits
     check(engine.waiting_for_schedule(), "automatic check waits for the schedule")
-    check("Waiting for schedule" in c.get("/series").text, "top bar says it's waiting for the schedule")
+    check("Czeka na godziny pracy" in c.get("/series").text, "top bar says it's waiting for the schedule")
     c.post("/api/settings", headers=H, json={"check_hours": "", "check_days": [0, 1, 2, 3, 4, 5, 6]})
     check(not engine.waiting_for_schedule(), "clearing the schedule lets it run")
     c.post("/api/items/enable", headers=H, json={"app": "sonarr", "ids": [1]})
@@ -427,7 +427,7 @@ with TestClient(app, base_url="http://localhost") as c:
 
     # ---- Regenerate with a bigger model: uses the ORIGINAL subtitle, not Subarr's own earlier output
     r = c.get("/item/sonarr/1")
-    check("Regenerate" in r.text and "suggested" in r.text, "Regenerate menu shown on generated episodes")
+    check("Generuj ponownie" in r.text and "(polecany)" in r.text, "Regenerate menu shown on generated episodes")
     before8 = open(stem[8] + ".en.srt").read()
     c.post("/api/files/regenerate", headers=H, json={"app": "sonarr", "ids": [108], "model": "large-v3"})
     drain()
@@ -448,7 +448,7 @@ with TestClient(app, base_url="http://localhost") as c:
     drain()
     check(state.get("model") == "small", "Generate without a choice uses the Settings default (auto = small on CPU)")
     page = c.get("/item/sonarr/1").text
-    check("Generate all" in page or "Generate ▾" in page or "Default" in page, "Generate menus show the model choices")
+    check("Generuj wszystkie" in page or ">Generuj</summary>" in page and "Domyślny model" in page, "Generate menus show the model choices")
     c.post("/api/files/regenerate", headers=H, json={"app": "sonarr", "ids": [103], "model": "nope"})
     check(fstat(3)["status"] == "generated", "an unknown model is refused")
 
@@ -483,8 +483,8 @@ with TestClient(app, base_url="http://localhost") as c:
         r = c.get(p)
         check(r.status_code == 200 and "Subarr" in r.text, f"page {p} renders")
     r = c.get("/item/sonarr/1")
-    check("Check all" in r.text and "sacts" in r.text, "show and season headers have Check all")
-    check("Spots checked" in r.text and "Restore original" in r.text, "item page shows checked spots and restore")
+    check("Sprawdź wszystko" in r.text and "sacts" in r.text and "Sprawdź cały sezon" in r.text, "show and season headers have Check all")
+    check("Szczegóły pomiaru" in r.text and "Przywróć oryginał" in r.text, "item page shows checked spots and restore")
     r = c.post("/api/webhook/sonarr", json={"eventType": "Test"})
     check(r.status_code == 401, "webhook needs its token")
     hook = c.post("/api/settings/webhook-token", headers=H, json={}).json()["token"]
@@ -509,7 +509,7 @@ with TestClient(app, base_url="http://localhost") as c:
     check(open(stem[1] + ".en.srt").read() == ORIG2, "...and nothing was changed on disk")
     check(fstat(2)["status"] == "ignored", "episodes you set to Ignore are left out of Check All")
     page = c.get("/series").text
-    check('class="report"' in page and "Out of sync" in page and "Check<br>All" in page,
+    check('class="report"' in page and "Rozjechane" in page and "Sprawdź wszystko" in page,
           "library shows the report tiles and a Check All button")
 
 with TestClient(app, base_url="http://localhost") as c:
@@ -531,7 +531,7 @@ with TestClient(app, base_url="http://localhost") as c:
 
     # ---- each shows the other's status
     page = c.get("/item/sonarr/1").text
-    check("Dub: English ✓" in page and "Open in Dubbarr" in page, "episode page shows Dubbarr's dub status and a link")
+    check("Dubbing: English ✓" in page and "Otwórz w Dubbarr" in page, "episode page shows Dubbarr's dub status and a link")
     pf = c.get("/api/peer/files?app=sonarr&item_id=1", headers={"X-Api-Key": key}).json()
     check(pf["files"]["101"]["label"] and pf["url"] == "/item/sonarr/1", "Dubbarr can read Subarr's subtitle status")
 
@@ -582,7 +582,7 @@ with TestClient(app, base_url="http://localhost") as c:
     db.x("UPDATE files SET source=? WHERE app='sonarr' AND file_id=106", ('{"kind": "image", "codec": "hdmv_pgs_subtitle", "lang": "eng"}',))
     db.x("UPDATE files SET source=? WHERE app='sonarr' AND file_id=105", ('{"kind": "embedded", "lang": "eng"}',))
     r = c.get("/item/sonarr/1")
-    check(r.status_code == 200 and "Embedded picture track" in r.text, "episode page works with old saved results")
+    check(r.status_code == 200 and "Napisy obrazkowe w filmie" in r.text, "episode page works with old saved results")
 
     # ---- library selection: Fix all re-times the out-of-sync files of the selected shows
     D["nodub"] = []          # (earlier: "no dub" makes Subarr act on its own; here we press the buttons)
@@ -660,7 +660,7 @@ with TestClient(app, base_url="http://localhost") as c:
     check(f1["status"] == "in_sync" and "Anime" in (f1["detail"] or ""),
           f"anime: timing checked against the dub with slack -> {f1['status']}: {(f1['detail'] or '')[-120:]}")
     page = c.get("/item/sonarr/1").text
-    check('>Anime</span>' in page and "Always anime" in page, "show page has the Anime chip and switch")
+    check('>Anime</span>' in page and "Zawsze anime" in page, "show page has the Anime chip and switch")
     # an anime translation 2.5 s late: re-timed and confirmed the same way (timing, signs left out)
     with open(stem[1] + ".en.srt", "w") as fh:
         fh.write(fixtures.srt([(s_ + 2.5, e_ + 2.5, t_) for s_, e_, t_ in sorted(trans)]))
@@ -855,10 +855,10 @@ with TestClient(app, base_url="http://localhost") as c:
     page = c.get("/item/sonarr/1").text
     db.x("UPDATE files SET extras=0 WHERE app='sonarr'")
     page = c.get("/item/sonarr/1").text
-    check("Remove other subtitles" not in page, "no other subtitles anywhere: no button, no number")
+    check("Usuń inne napisy" not in page, "no other subtitles anywhere: no button, no number")
     db.x("UPDATE files SET extras=3 WHERE app='sonarr' AND file_id=105")
     page = c.get("/item/sonarr/1").text
-    check("Remove other subtitles (3)" in page, "the number is how many other subtitles there are, not episodes")
+    check("Usuń inne napisy (3)" in page, "the number is how many other subtitles there are, not episodes")
 
     # a re-timed embedded subtitle: the file Subarr wrote is the good one, the bad track is the extra
     mux([([(s_ - 1.5, e_ - 1.5, t_) for s_, e_, t_ in truth if s_ > 2], "eng", ""), (spa, "spa", "")])
@@ -923,7 +923,7 @@ with TestClient(app, base_url="http://localhost") as c:
     check(st["queued"] == 3 and len(gens) == 2 and "Test Show S01E02" in gens[0]["label"],
           f"Tasks lists what's queued -> {[j['label'] for l in st['lanes'] for j in l['jobs']]}")
     page = c.get("/tasks").text
-    check(page.count("Cancel</button>") == 3 and "Run next" in page and "Model ▾" in page, "Tasks page renders")
+    check(page.count(">Usuń</button>") == 3 and ">Następne</button>" in page and ">Model</summary>" in page, "Tasks page renders")
     r = c.post("/api/tasks/model", headers=H, json={"id": gens[1]["id"], "model": "large-v3"})
     st = c.get("/api/tasks", headers=H).json()
     m = [j["model"] for l in st["lanes"] for j in l["jobs"] if j["id"] == gens[1]["id"]]
@@ -979,7 +979,7 @@ with TestClient(app, base_url="http://localhost") as c:
     # ---- Backups: see how much room they take, clear them
     u = c.get("/api/backups", headers=H).json()
     check(u["subtitles"]["n"] > 0 and u["folders"] > 0, f"backups counted -> {u}")
-    check("Clear all backups" in c.get("/settings").text, "Settings has the Clear backups buttons")
+    check("Usuń wszystkie kopie" in c.get("/settings").text, "Settings has the Clear backups buttons")
     r = c.post("/api/backups/clear", headers=H, json={"what": "videos"})
     u2 = c.get("/api/backups", headers=H).json()
     check(r.status_code == 200 and u2["videos"]["n"] == 0 and u2["subtitles"]["n"] == u["subtitles"]["n"],

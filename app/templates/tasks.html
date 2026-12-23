@@ -1,66 +1,35 @@
-{% extends "base.html" %}
-{% block title %}Tasks{% endblock %}
+{% extends "base.html" %}{% from "_macros.html" import prog, ic %}
+{% block title %}Zadania{% endblock %}
 {% block content %}
-<div class="bar"><h1>Tasks</h1>
-  <div class="right">
-    {% if t.paused %}<button class="btn pri" type="button" data-post="/api/pause" data-body='{"paused": false}'>Resume</button>
-    {% else %}<button class="btn" type="button" data-post="/api/pause" data-body='{"paused": true}' title="Background work waits; buttons you press still run">Pause</button>{% endif %}
-    <button class="btn" type="button" data-post="/api/tasks/cancel" data-body='{"all": true}' data-confirm="Cancel all {{ t.queued }} waiting task(s)? Scheduled scans and checks come back on their own; anything you clicked would need clicking again." {{ 'disabled' if not t.queued }}>Cancel all</button>
-  </div>
+<div class="row"><h1>Zadania</h1><div class="row push">
+<button class="btn{{ ' pri' if t.paused }}" type="button" data-post="/api/pause" data-body='{"paused": {{ 'false' if t.paused else 'true' }}}' title="Dotyczy pracy w tle. Twoje kliknięcia działają zawsze">{{ 'Wznów' if t.paused else 'Wstrzymaj' }}</button>
+<button class="btn" type="button" data-post="/api/tasks/cancel" data-body='{"all": true}' data-confirm="Usunąć z kolejki wszystko, co czeka ({{ t.queued }})? Skany i sprawdzenia z harmonogramu wrócą same, a kliknięte trzeba kliknąć jeszcze raz." {{ 'disabled' if not t.queued }}>Wyczyść kolejkę</button></div></div>
+{% if t.paused %}<div class="flash">Praca w tle jest wstrzymana. Twoje kliknięcia nadal działają.</div>{% endif %}
+
+<div class="card" id="task-now">
+{% if t.now %}<div class="row"><h2>{{ t.now.label }}{% if t.now.stopping %} (zatrzymuję…){% endif %}</h2><button class="btn warn push" type="button" data-post="/api/tasks/stop" data-confirm="Zatrzymać: {{ t.now.label }}? Nic niedokończonego nie zostanie zapisane, a to, co już skończone, zostaje." {{ 'disabled' if t.now.stopping }}>Zatrzymaj</button></div>
+{{ prog(progress, any=True, hide=not progress) }}<small>Trwa {{ t.now.for // 60 }} min {{ t.now.for % 60 }} s</small>
+{% else %}<h2>Teraz nic nie działa</h2>{% if t.queued and not t.paused %}<p class="mut">Zadania w kolejce czekają na godziny pracy z harmonogramu.</p>{% endif %}{% endif %}
 </div>
 
-{% if t.paused %}<div class="flash warn">Paused. Background work waits until you press Resume. Buttons you press still run.</div>{% endif %}
-
-<section class="card pad" id="task-now">
-  <h2 style="margin:0 0 8px">Running now</h2>
-  {% if t.now %}
-  <div class="bar" style="margin:0">
-    <div><div>{{ t.now.label }}{% if t.now.stopping %} <span class="y">(stopping…)</span>{% endif %}</div>
-      <div class="sub">Running for {{ t.now.for // 60 }} min {{ t.now.for % 60 }} s</div></div>
-    <div class="right"><button class="btn danger" type="button" data-post="/api/tasks/stop" data-confirm="Stop {{ t.now.label }}? Nothing half-done is saved; anything it already finished is kept." {{ 'disabled' if t.now.stopping }}>Stop</button></div>
-  </div>
-  {% else %}
-  <p class="sub" style="margin:0">Nothing running.{% if t.queued and not t.paused %} The waiting tasks below are outside your schedule.{% endif %}</p>
-  {% endif %}
-</section>
-
-{% set idle = t.lanes|selectattr('total', 'equalto', 0)|map(attribute='title')|list %}
 {% for l in t.lanes if l.total %}
-<section class="card pad" style="margin-top:16px">
-  <div class="bar" style="margin:0 0 6px">
-    <h2 style="margin:0">{{ l.title }} · {{ l.total }}</h2>
-    {% if l.total %}<div class="right"><button class="btn sm" type="button" data-post="/api/tasks/cancel" data-body='{"lane":"{{ l.lane }}"}' data-confirm="Cancel all {{ l.total }} task(s) in {{ l.title }}?">Cancel all</button></div>{% endif %}
-  </div>
-  <p class="sub" style="margin:0 0 10px">{{ l.note }}
-    {% if l.lane == 'light' and l.total and not t.checks_open %}<span class="y">Outside your check hours right now.</span>{% endif %}
-    {% if l.lane == 'heavy' and l.total and not t.gen_open %}<span class="y">Outside your generation hours right now.</span>{% endif %}</p>
-  {% if l.total %}
-    {% if l.kinds|length > 1 %}
-    <div class="chips" style="margin-bottom:10px">{% for k in l.kinds %}
-      <span class="chip">{{ k.name }} · {{ k.n }} <button type="button" class="kbtn" data-post="/api/tasks/cancel" data-body='{"lane":"{{ l.lane }}","kind":"{{ k.kind }}"}' data-confirm="Cancel all {{ k.n }} “{{ k.name }}” task(s)?" title="Cancel all of these" aria-label="Cancel all {{ k.name }}">×</button></span>
-    {% endfor %}</div>
-    {% endif %}
-    <div class="tablewrap"><table>
-      <thead><tr><th style="width:3em">#</th><th>Task</th><th style="text-align:right">Edit</th></tr></thead>
-      <tbody>{% for j in l.jobs %}
-        <tr><td class="sub">{{ loop.index }}</td>
-          <td>{{ j.label }}{% if j.gen %} <span class="sub">· {{ j.model or ('default: ' ~ default_model()) }}</span>{% endif %}</td>
-          <td style="text-align:right;white-space:nowrap">
-            {% if not (l.lane == 'urgent' and loop.first) %}<button class="btn sm" type="button" data-post="/api/tasks/next" data-body='{"id": {{ j.id }}}' title="Run this next, whatever the schedule">Run next</button>{% endif %}
-            {% if j.gen %}<details class="tbmenu regen"><summary class="btn sm" title="Change the Whisper model">Model ▾</summary>
-              <div class="menu">
-                <button type="button" data-post="/api/tasks/model" data-body='{"id": {{ j.id }}, "model": ""}'><b>Default</b> <span class="sub" style="display:inline">({{ default_model() }})</span></button>
-                {% for m, why in REGEN_MODELS %}<button type="button" data-post="/api/tasks/model" data-body='{"id": {{ j.id }}, "model": "{{ m }}"}'><b>{{ m }}</b>{% if m == j.model %} <span class="g">current</span>{% endif %}<br><small>{{ why }}</small></button>{% endfor %}
-              </div></details>{% endif %}
-            <button class="btn sm danger" type="button" data-post="/api/tasks/cancel" data-body='{"ids": [{{ j.id }}]}'>Cancel</button>
-          </td></tr>
-      {% endfor %}</tbody>
-    </table></div>
-    {% if l.total > l.jobs|length %}<p class="sub" style="margin:8px 0 0">…and {{ l.total - l.jobs|length }} more.</p>{% endif %}
-  {% endif %}
-</section>
+<div class="card">
+  <div class="row"><h2>{{ l.title }}: {{ l.total }}</h2><button class="btn push" type="button" data-post="/api/tasks/cancel" data-body='{"lane":"{{ l.lane }}"}' data-confirm="Usunąć z kolejki całą grupę „{{ l.title }}” ({{ l.total }})?">Usuń wszystkie</button></div>
+  <p class="mut">{{ l.note }}
+    {% if l.lane == 'light' and not t.checks_open %}<b class="y">Teraz jest poza godzinami pracy.</b>{% endif %}
+    {% if l.lane == 'heavy' and not t.gen_open %}<b class="y">Teraz jest poza godzinami generowania.</b>{% endif %}</p>
+  {% if l.kinds|length > 1 %}<div class="row">{% for k in l.kinds %}<button class="chip" type="button" data-post="/api/tasks/cancel" data-body='{"lane":"{{ l.lane }}","kind":"{{ k.kind }}"}' data-confirm="Usunąć z kolejki zadania „{{ k.name }}” ({{ k.n }})?" title="Usuń te zadania">{{ k.name }}: {{ k.n }} ✕</button>{% endfor %}</div>{% endif %}
+  <div>{% for j in l.jobs %}
+    <div class="set"><div><b>{{ j.label }}</b>{% if j.gen %}<small>Model: {{ j.model or ('domyślny, ' ~ default_model()) }}</small>{% endif %}</div>
+      {% if not (l.lane == 'urgent' and loop.first) %}<button class="btn" type="button" data-post="/api/tasks/next" data-body='{"id": {{ j.id }}}' title="Uruchom jako następne, bez względu na harmonogram">Następne</button>{% endif %}
+      {% if j.gen %}<details class="more tbmenu"><summary class="btn">Model</summary><div>
+        <button type="button" data-post="/api/tasks/model" data-body='{"id": {{ j.id }}, "model": ""}'>Domyślny <small>{{ default_model() }}</small></button>
+        {% for m, why in REGEN_MODELS %}<button type="button" data-post="/api/tasks/model" data-body='{"id": {{ j.id }}, "model": "{{ m }}"}'>{{ m }}{% if m == j.model %} (wybrany){% endif %}<small>{{ why }}</small></button>{% endfor %}</div></details>{% endif %}
+      <button class="btn" type="button" data-post="/api/tasks/cancel" data-body='{"ids": [{{ j.id }}]}'>Usuń</button></div>
+  {% endfor %}</div>
+  {% if l.total > l.jobs|length %}<small>I jeszcze {{ l.total - l.jobs|length }}.</small>{% endif %}
+</div>
 {% endfor %}
-{% if not t.queued %}<section class="card pad" style="margin-top:16px"><h2 style="margin:0 0 6px">Waiting · 0</h2><p class="sub" style="margin:0">Nothing waiting.</p></section>
-{% elif idle %}<p class="sub" style="margin-top:12px">Nothing waiting in: {{ idle|join(', ') }}.</p>{% endif %}
-<p class="sub" style="margin-top:12px">The queue isn't kept across restarts, except generations, which pick up again. Cancelled generations and Bazarr requests put the file back to how it was.</p>
+{% if not t.queued %}<div class="card"><h2>Kolejka jest pusta</h2></div>{% endif %}
+<small>Kolejka nie przetrwa restartu programu, a skany i sprawdzenia z harmonogramu wrócą same.</small>
 {% endblock %}

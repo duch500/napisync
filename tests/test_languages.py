@@ -162,8 +162,8 @@ check("kwestia" not in out.getvalue() and "lines" not in out.getvalue() and "F.m
 with TestClient(app, base_url="http://localhost") as c:
     H = T.login(c)
     html = unescape(c.get(f"/item/radarr/{m}").text)
-    check('"lang":"pol"' in html and '"lang":"eng"' in html and "Checking Polish and English" in html, "the page has a row for each language")
-    check("zbyt wczesne najwyżej o 0.70 s, spóźnione najwyżej o 0.30 s" in html, "...and shows the limits that were used")
+    check('"lang":"pol"' in html and '"lang":"eng"' in html and "Sprawdzane: polski, angielski" in html, "the page has a row for each language")
+    check("zbyt wczesne najwyżej o 0,70 s, spóźnione najwyżej o 0,30 s" in html, "...and shows the limits that were used")
     q = c.get("/queue?tab=out_of_sync").text
     check(q.count(f'/item/radarr/{m}"') == 1 and ">PL<" in q, "the list names the language")
     check("Nie dotyczy" not in q + c.get("/queue?tab=missing").text, "files that don't matter are in no list")
@@ -182,7 +182,7 @@ with TestClient(app, base_url="http://localhost") as c:
     c.post("/api/settings", headers=H, json={"subtitle_language": "pol", "second_language": "eng"})
     check(state(3)["status"] == "missing", "both: the worse one again")
     page = c.get("/settings").text
-    check('name="second_language"' in page and 'name="accept_early"' in page, "the settings are on the page")
+    check(page.count('name="languages"') == 2 and 'name="accept_early"' in page, "the settings are on the page")
     # B26: a result that writes nothing to Activity (in sync) still has to reach an open page
     was = c.get("/api/status").json()
     engine.enqueue("check_now", "radarr", 1)

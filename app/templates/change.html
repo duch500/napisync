@@ -1,0 +1,23 @@
+{% extends "base.html" %}{% from "_macros.html" import ic, player, cliplist, noclips, beforeafter %}
+{% block title %}Przed i po: {{ ch.title or ch.path|basename }}{% endblock %}
+{% block content %}
+<p><a href="/history">Historia</a></p>
+<h1>{{ ch.title or ch.path|basename }}{% if ch.app == 'sonarr' and ch.label %} {{ ch.label }}{% endif %}{% if ch.lang %}, napisy {{ ch.lang|langshort }}{% endif %}</h1>
+<p>{{ kinds.get(ch.kind, ch.kind) }}{% if ch.detail %}. {{ ch.detail|pl }}{% endif %}</p>
+<p><small>{{ ch.ts|dt }}, {{ change_status.get(ch.status, ch.status) }}. Plik: {{ ch.path|basename }}{% if ch.seen %}. Zatwierdzone.{% endif %}</small></p>
+{% set ready = clip and clip.both and ch.lang in clip.subs %}
+{% macro acts() %}{% if ch.status == 'active' %}<div class="row">
+  {% if not ch.seen %}<button class="btn pri" type="button" data-post="/api/changes/seen" data-body='{"ids":[{{ ch.id }}]}' data-then="/history">{{ ic('ok') }}Zatwierdź</button>{% endif %}
+  <button class="btn warn" type="button" data-post="/api/changes/{{ ch.id }}/restore" {% if ch.conflict %}data-body='{"force":true}' data-confirm="Plik zmienił się od tamtej pory poza Napisync. Przywrócić poprzednią wersję mimo to? Obecna trafi do kopii."{% else %}data-confirm="Cofnąć tę zmianę? Wróci oryginał."{% endif %} data-then="/history">Cofnij</button>
+  {% if editable %}<a class="btn" href="/rate/{{ ch.app }}/{{ ch.file_id }}/{{ ch.lang }}">Edytuj</a>{% endif %}</div>{% endif %}{% endmacro %}
+{% if ready %}
+{% set second = (langs|reject('equalto', ch.lang)|select('in', clip.subs)|list + [''])[0] %}
+<script type="application/json" id="clipdata">{{ {'clip': clip, 'tracks': [ch.lang, second] if second else [ch.lang]}|tojson }}</script>
+<div class="rate" id="rate"><div class="card">
+  <div class="seg" role="group" aria-label="Wersja"><button type="button" data-b="0" aria-pressed="false">Przed</button><button type="button" data-b="1" aria-pressed="true">Po</button></div>
+  {{ player([ch.lang|langshort, second|langshort] if second else [ch.lang|langshort]) }}{{ acts() }}</div>
+  <div class="card first"><h2>Klipy po 10 s</h2>{{ cliplist(clip) }}</div></div>
+{% else %}{% if there and ch.status == 'active' and ch.lang %}{{ noclips(ch.app, ch.file_id, ch.id) }}{% endif %}{{ acts() }}{% endif %}
+{% if ch.preview %}<div class="card"><h2>Kilka linii z początku, środka i końca</h2>{{ beforeafter(ch.preview) }}</div>{% endif %}
+{% endblock %}
+{% block script %}<script src="/static/rate.js?v={{ version }}"></script>{% endblock %}
