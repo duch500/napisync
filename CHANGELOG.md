@@ -1,5 +1,19 @@
 # Changelog
 
+## Napisync 0.7.0
+
+Struktura bazy bez zmian. Nowych zmiennych w `.env` nie ma.
+
+- Podmiana przez Bazarra czeka, aż Bazarr naprawdę skończy. Dotąd Napisync sprawdzał plik od razu, kasował swoją kopię, a napisy, które przyszły później, nie dały się cofnąć. Spóźniony plik też trafia do Historii i można go cofnąć
+- Napisy z Bazarra są porównywane ze zgodnym drugim językiem, gdy sam dźwięk nie wystarczy
+- „Inne napisy”: lista z Bazarra (serwis, wydanie, ocena), z której wybierasz sam. Niepewny wynik trafia do oceny
+- „Przetłumacz z angielskiego”: tłumaczenie automatyczne przez Bazarra, tylko po kliknięciu i tylko gdy angielskie napisy są zgodne
+- Raport tygodniowy w sobotę o 19:00 na adresy z Powiadomień (na przykład Discord). Wiadomości o pojedynczych plikach są domyślnie wyłączone, zapisane ustawienia zostają
+- Adresy powiadomień są w ustawieniach zasłonięte, widać tylko ich końcówki
+- Filtr „Uwagi do treści” w bibliotece: uszkodzone znaki, nieprzetłumaczone linie, długie przerwy
+- Jellyfin i Plex: błąd odświeżania widać w Logach, a „Test” Jellyfina porównuje też ścieżki plików
+- Codzienna kopia bazy jest sprawdzana, zanim zastąpi poprzednią. Nieudana kopia jest w Aktywności
+
 ## Napisync 0.6.0
 
 Zmienia strukturę bazy (wersja 5). Kopia bazy powstaje sama przed zmianą. Nowych zmiennych w `.env` nie ma.
