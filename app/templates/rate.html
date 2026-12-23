@@ -25,7 +25,7 @@
   <div style="display:grid;gap:18px">
     <div class="card first"><h2>Klipy po 10 s</h2>{{ cliplist(clip) }}<small>Sprawdź kilka. Jeśli rozjeżdża się tylko koniec, wybierz „Koniec” i popraw go osobno.</small></div>
     <div class="card"><h2>Twoja decyzja</h2><div class="ask">
-      <button class="btn pri" type="button" id="okb">{{ ic('ok') }}<span id="okt">Napisy pasują</span><small id="oks">Nic nie zmieniam. Plik znika z listy „Do oceny”.</small></button>
+      <button class="btn pri" type="button" id="okb">{{ ic('ok') }}<span id="okt">Napisy pasują</span><small id="oks">Nic nie zmieniam. Plik znika z listy „Do oceny”, a „Sprawdź” nie nadpisze Twojej oceny.</small></button>
       <button class="btn" type="button" id="wrongb" aria-expanded="false" aria-controls="wrong">{{ ic('x') }}<span>To nie są napisy do tego filmu</span><small>Mówią co innego, niż jest w napisach. Pokaż, co można zrobić.</small></button>
       <div class="ask in" id="wrong" hidden>
         <button class="btn" type="button" data-post="/api/files/bazarr" data-body='{{ body }}' data-then="{{ after }}" data-confirm="Szukać innych napisów w Bazarrze? Obecne napisy, jeśli pobrał je Bazarr, trafią na jego czarną listę i Bazarr już ich nie wybierze." {{ 'disabled' if not bazarr_on or dry_run }}>{{ ic('ser') }}<span>Znajdź inne napisy</span><small>Bazarr poszuka innych, a Napisync je sprawdzi.{% if not bazarr_on %} Najpierw połącz Bazarra w Ustawieniach.{% elif dry_run %} Najpierw wyłącz dry run.{% endif %}</small></button>

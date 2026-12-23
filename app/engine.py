@@ -71,7 +71,7 @@ JOB_NAMES = {"full_scan": "Synchronizacja biblioteki", "list_library": "Lista ty
              "check": "Sprawdzenie", "check_once": "Sprawdzenie", "check_now": "Sprawdzenie", "fix_now": "Naprawa",
              "generate": "Generowanie", "generate_now": "Generowanie", "bazarr_now": "Napisy z Bazarra", "bazarr": "Napisy z Bazarra",
              "restore": "Przywrócenie", "clips": "Klipy", "clips_later": "Klipy", "adjust": "Przesunięcie",
-             "set_aside": "Odłożenie pliku", "tidy": "Porządkowanie napisów", "tidy_now": "Usunięcie innych napisów"}
+             "set_aside": "Odłożenie pliku", "compare_judged": "Porównanie języków", "tidy": "Porządkowanie napisów", "tidy_now": "Usunięcie innych napisów"}
 
 
 def job_text(job):
@@ -137,7 +137,7 @@ class Engine:
         threading.Thread(target=self._backfill_extras, daemon=True, name="subarr-extras").start()
 
     URGENT = ("tidy_now", "restore", "fix_now", "check_now", "generate_now", "sync_item", "bazarr_now", "survey_now",
-              "list_item", "list_library", "confirm_removal", "clips", "adjust", "set_aside")
+              "list_item", "list_library", "confirm_removal", "clips", "adjust", "set_aside", "compare_judged")
     SYNC = ("full_scan", "survey_item", "hook_item")  # these read folders in the library, so they keep to the hours too
     HEAVY = ("generate",)
 
@@ -998,14 +998,71 @@ class Engine:
         f = db.q1("SELECT * FROM files WHERE app=? AND file_id=?", (app, file_id))
         if not f:
             return
-        original = self.original_language(db.q1("SELECT * FROM items WHERE app=? AND item_id=?", (app, f["item_id"])))
+        item = db.q1("SELECT * FROM items WHERE app=? AND item_id=?", (app, f["item_id"])) or {}
+        original = self.original_language(item)
         self.in_sync = {}     # language -> (its subtitle, how far it is from the speech), for this file
+        if item.get("enabled") or manual or forced:
+            judged = self.judged(app, f, original)
+            langs = [c for c in langs if c not in judged]
         for code in sorted(langs, key=lambda c: (c != original, c not in langs[:2], c == languages.HOME)):
             if len(langs) > 1 and results.rows(app, file_id)[code]["status"] in self.HANDS_OFF:
                 continue
             self.at(app, f, "check", lang=code)
             with languages.using(code):
                 self.check_language(app, file_id, manual and lang in (None, code), forced)
+
+    def judged(self, app, f, original):
+        """Languages in which you said yourself that the subtitle fits. That stays until the files change. The other
+        languages are measured as always, and can be compared with these when the sound doesn't decide."""
+        known = results.rows(app, f["file_id"])
+        if not any(results.judged(r) for r in known.values()):
+            return []
+        local = settings.map_path(f["path"])
+        sig = local_sig(local)
+        out = [code for code, r in known.items() if sig and results.judged(r, sig)]
+        for code in out if len(out) < len(known) else ():
+            with languages.using(code):
+                ch, err = self.choose(local, self.dub_info(app, f), original)
+                if err or not ch["source"] or ch["source"]["kind"] == "image":
+                    continue
+                try:
+                    self.in_sync[code] = (self.load_sub(local, ch["source"]), 0.0)
+                except (subs.Unsure, OSError, RuntimeError) as e:
+                    log.warning("can't compare with the %s subtitle of %s: %s", code, local, e)
+        return out
+
+    def job_compare_judged(self, app, file_id):
+        """You said one language fits: compare the others with it whose own measurement didn't lead anywhere."""
+        f = db.q1("SELECT * FROM files WHERE app=? AND file_id=?", (app, file_id))
+        if not f:
+            return
+        item = db.q1("SELECT * FROM items WHERE app=? AND item_id=?", (app, f["item_id"])) or {}
+        self.require_library(item)
+        local, original = settings.map_path(f["path"]), self.original_language(item)
+        sig, self.in_sync = local_sig(local), {}
+        self.judged(app, f, original)
+        if not self.in_sync:
+            return
+        name = f"{item.get('title', '?')} {f['label'] if app == 'sonarr' else ''}".strip()
+        for code, r in results.rows(app, file_id).items():
+            v, src = db.jload(r["verdict"], None), db.jload(r["source"], None)
+            if r["status"] != "review" or r["sig"] != sig or not v or not src or src.get("kind") == "image" or (r["detail"] or "").startswith("Dwa pomiary"):
+                continue
+            self.at(app, f, "check", lang=code)
+            with languages.using(code):
+                ch, err = self.choose(local, self.dub_info(app, f), original)
+                if err:
+                    continue
+                try:
+                    sub = self.load_sub(local, src)
+                except (subs.Unsure, OSError, RuntimeError):
+                    continue
+                w = self.compare_languages(v, sub, code, ch["info"]["duration"])
+                if w["kind"] in ("in_sync",) + sync.FIXABLE and results.rows(app, file_id)[code]["status"] == "review":
+                    w["content"] = v.get("content")
+                    self.apply_verdict(app, results.file(app, file_id), item, name, local, sig, src, sub, w, ch["info"]["duration"],
+                                       False, report=not item.get("enabled"))
+        self.refresh_item(app, f["item_id"])
 
     def check_language(self, app, file_id, manual, forced):
         f = results.file(app, file_id)

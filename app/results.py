@@ -6,6 +6,7 @@ view and the counts. With a single language the file's own row is the result, ju
 from . import db, languages
 
 COLS = ("sig", "status", "detail", "verdict", "source", "last_check", "updated_at")
+JUDGED = "Ocenione przez Ciebie: napisy pasują."      # as the detail of a result: you listened and said so
 QUEUED = ("gen_queued", "bazarr_queued", "bazarr_wait")
 WORST_FIRST = (*QUEUED, "error", "out_of_sync", "bad", "missing", "review", "image_only", "unchecked", "fixed", "replaced",
                "generated", "trusted", "in_sync", "na", "ignored")
@@ -28,6 +29,11 @@ def file(app, file_id):
     if f:
         f.update(rows(app, file_id).get(languages.primary(), {}))
     return f
+
+
+def judged(r, sig=None):
+    """Is this result your own verdict (sig: and are the files still the same)?"""
+    return r["status"] == "in_sync" and r["detail"] == JUDGED and (sig is None or r["sig"] == sig)
 
 
 def put(app, file_id, lang=None, **kw):

@@ -17,7 +17,7 @@ from fastapi.templating import Jinja2Templates
 from . import arr, asr, auth, bazarr, clips, db, features, history, languages, logs, notify, peer, polish, redact, results, settings, vocab, writer
 from .engine import JOB_NAMES, engine, job_text
 
-__version__ = "0.4.2"
+__version__ = "0.4.3"
 UPSTREAM = "Subarr 0.18.1"
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
@@ -71,6 +71,7 @@ templates.env.filters["basename"] = lambda p: os.path.basename(p or "")
 templates.env.filters["mmss"] = lambda t: f"{int(t // 60)}:{int(t % 60):02d}" if t is not None else ""
 templates.env.globals["STATUS"] = STATUS
 templates.env.globals["TABS"] = TABS
+templates.env.globals["judged"] = results.judged
 templates.env.globals["PAUSE"] = ("Wstrzymuje albo wznawia skany i kolejkę z harmonogramu. Rozpoczęte zadanie się dokończy. "
                                   "Pojedyncze pliki nadal sprawdzisz i naprawisz od razu. Po restarcie praca w tle wraca sama.")
 templates.env.globals["version"] = __version__
@@ -1058,7 +1059,7 @@ def clip(app_name: str, file_id: int, n: int):
 
 @app.post("/api/rate/{action}")
 async def api_rate(request: Request, action: str):
-    """Your verdict about one subtitle: it fits ("good"), or it fits after a shift ("shift")."""
+    """Your verdict about one subtitle: it fits ("good"), it fits after a shift ("shift"), or never mind ("forget")."""
     data = await body(request)
     at = one_file(data)
     if not at:
@@ -1068,9 +1069,17 @@ async def api_rate(request: Request, action: str):
         r = results.rows(app_name, fid)[lang]
         if r["status"] in (*results.QUEUED, "missing", "na"):
             return JSONResponse({"error": "Nie ma czego ocenić."}, 400)
-        results.put(app_name, fid, lang, status="in_sync", detail="Ocenione przez Ciebie: napisy pasują.", updated_at=time.time())
+        results.put(app_name, fid, lang, status="in_sync", detail=results.JUDGED, updated_at=time.time())
         history.unplan(app_name, fid, lang)
         engine.refresh_item(app_name, db.q1("SELECT item_id FROM files WHERE app=? AND file_id=?", (app_name, fid))["item_id"])
+        if any(x["status"] == "review" for x in results.rows(app_name, fid).values()):
+            engine.enqueue("compare_judged", app_name, fid)
+        return {"ok": True}
+    if action == "forget":
+        if not results.judged(results.rows(app_name, fid)[lang]):
+            return JSONResponse({"error": "Tych napisów nie oceniono."}, 400)
+        results.put(app_name, fid, lang, status="unchecked", detail="", updated_at=time.time())
+        engine.enqueue("check_now", app_name, fid)
         return {"ok": True}
     if action != "shift":
         return JSONResponse({"error": "Nieznane działanie."}, 400)

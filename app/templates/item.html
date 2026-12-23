@@ -35,6 +35,7 @@
 {% if f.status == 'review' %}{{ watch('/rate/' ~ app_name ~ '/' ~ f.file_id ~ '/' ~ f.lang, app_name, f.file_id, 'Oceń', True) }}{% endif %}
 <details class="more tbmenu"><summary class="btn">Więcej</summary><div>
   {% if f.status not in ('review', 'missing', 'na', 'image_only') %}{{ watch('/rate/' ~ app_name ~ '/' ~ f.file_id ~ '/' ~ f.lang, app_name, f.file_id, 'Posłuchaj i przesuń', cls='') }}{% endif %}
+  {% if judged(f) %}<button type="button" data-post="/api/rate/forget" data-body='{"app":"{{ app_name }}","file_id":{{ f.file_id }},"lang":"{{ f.lang }}"}'>Cofnij ocenę<small>Napisync zmierzy te napisy od nowa</small></button>{% endif %}
   {% if f.change and f.change.kind == 'undo' %}<button type="button" data-post="/api/changes/{{ f.change.id }}/restore" data-confirm="Przywrócić poprawkę, którą cofnięto?">Przywróć poprawkę</button>
   {% elif f.change and f.change_why %}<button type="button" data-post="/api/changes/{{ f.change.id }}/restore" data-body='{"force":true}' data-confirm="Ten plik zmienił się od czasu poprawki, poza Napisync. Przywrócić oryginał mimo to? Obecna wersja trafi do kopii.">Przywróć oryginał mimo zmian</button>
   {% elif f.change %}<button type="button" data-post="/api/changes/{{ f.change.id }}/restore" data-confirm="Przywrócić oryginalne napisy?">Przywróć oryginał</button>{% endif %}

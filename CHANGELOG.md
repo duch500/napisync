@@ -1,5 +1,12 @@
 # Changelog
 
+## Napisync 0.4.3
+
+Baza i ustawienia bez zmian.
+
+- „Napisy pasują” zostaje: „Sprawdź” nie nadpisuje Twojej oceny, dopóki film i napisy obok niego się nie zmienią. „Więcej” → „Cofnij ocenę” mierzy je od nowa
+- Napisy ocenione przez Ciebie są wzorcem dla drugiego języka z tego samego filmu, gdy jego własny pomiar nie dał odpowiedzi. Każdy język nadal jest mierzony osobno
+
 ## Napisync 0.4.2
 
 Baza i ustawienia bez zmian.

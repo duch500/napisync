@@ -117,7 +117,7 @@
     sum.textContent = !moved ? "Bez korekty" : Math.abs(a - b) < .05 ? "Cały film: " + pn(a) : "Początek: " + pn(a) + ", koniec: " + pn(b) + ", pomiędzy płynnie";
     $("#zero").hidden = !moved;
     $("#okt").textContent = moved ? "Zapisz to przesunięcie" : "Napisy pasują";
-    $("#oks").textContent = !moved ? "Nic nie zmieniam. Plik znika z listy „Do oceny”." : D.dry
+    $("#oks").textContent = !moved ? "Nic nie zmieniam. Plik znika z listy „Do oceny”, a „Sprawdź” nie nadpisze Twojej oceny." : D.dry
       ? sum.textContent + ". Dry run jest włączony, więc poprawka trafi na listę w Historii."
       : sum.textContent + ". Oryginał zostaje w kopii, można to cofnąć.";
   }
