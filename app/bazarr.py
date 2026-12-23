@@ -14,11 +14,12 @@ later. So whoever orders one of them has to wait() for it.
 """
 import logging
 import os
+import re
 import time
 
 import httpx
 
-from . import settings
+from . import redact, settings
 
 log = logging.getLogger("subarr.bazarr")
 
@@ -39,6 +40,22 @@ class BazarrError(Exception):
 
 class Late(BazarrError):
     """Bazarr is still at it. Its file may come at any time."""
+
+
+def explain(message):
+    """What Bazarr said, for people: without addresses, which may have an API key in them (Gemini's do)."""
+    text = str(message or "")
+    who = "serwer Google" if re.search(r"(?i)googleapis|gemini", text) else "serwis, z którego korzysta Bazarr,"
+    if re.search(r"\b503\b", text):
+        return f"{who[0].upper()}{who[1:]} jest przeciążony (503). Spróbuj później."
+    if re.search(r"\b429\b", text):
+        return "Limit zapytań wyczerpany (429). Spróbuj później."
+    text = re.sub(r"(?i)\s*(?:\b(?:for )?url:?\s*)?\bhttps?:/\S*", "", text)
+    return redact.redact(text).strip()[:200]
+
+
+def _said(job):
+    return explain(job.get("progress_message"))
 
 
 def _active(job):
@@ -68,7 +85,7 @@ class Bazarr:
         if r.status_code == 401:
             raise BazarrError("Bazarr rejected the API key")
         if r.status_code >= 400:
-            msg = r.text.strip().strip('"')[:200] if r.text else ""
+            msg = explain(r.text.strip().strip('"')) if r.text else ""
             raise BazarrError(f"Bazarr {path} returned HTTP {r.status_code}" + (f": {msg}" if msg else ""), r.status_code)
         if not r.content:
             return None
@@ -111,8 +128,9 @@ class Bazarr:
     def _twins(jobs, order):
         return {} if order.get("ids") else {i: jobs[i] for i in order.get("twins") or [] if i in jobs}
 
-    def wait(self, order, limit, step=lambda: None, found=lambda ids: None):
-        """Until Bazarr has done it: (True, "" or why it failed). (False, ""): still at it after `limit` seconds."""
+    def wait(self, order, limit, step=lambda: None, found=lambda ids: None, tell=lambda n, of: None):
+        """Until Bazarr has done it: (True, "" or what it said, in case there's no file). (False, ""): still at it after `limit`
+        seconds. tell: how far it is."""
         quiet, end = 0, time.monotonic() + limit
         heard = time.monotonic()
         while True:
@@ -130,16 +148,34 @@ class Bazarr:
                 twins = self._twins(jobs, order)
                 if any(map(_active, [*mine.values(), *twins.values()])):
                     quiet = 0
+                    at = next((j for j in [*mine.values(), *twins.values()] if j.get("status") == "running"), {})
+                    if at.get("progress_max"):
+                        tell(at.get("progress_value") or 0, at["progress_max"])
                 elif mine and len(mine) == len(order["ids"]):
                     failed = [j for j in mine.values() if j["status"] != "completed"]
-                    return True, (str(failed[0].get("progress_message") or "")[:200] or "zadanie w Bazarrze się nie udało") if failed else ""
+                    return True, (_said(failed[0]) or "zadanie w Bazarrze się nie udało") if failed else self._last_words(mine)
                 else:
                     quiet += 1
                     if quiet >= QUIET:
-                        return True, next((str(j.get("progress_message") or "")[:200] for j in twins.values() if j["status"] == "failed"), "")
+                        return True, next((_said(j) for j in twins.values() if j["status"] == "failed"), "") or self._last_words(twins)
             if time.monotonic() > min(end, heard + AWAY):
                 return False, ""
             time.sleep(POLL)
+
+    @staticmethod
+    def _last_words(jobs):
+        """A job without a file can still be "completed": then this is all there is to go by."""
+        said = next(filter(None, map(_said, jobs.values())), "")
+        return f"Bazarr nie zapisał napisów. Jego ostatni komunikat: {said}" if said else ""
+
+    def outcome(self, order):
+        """Why a finished order brought nothing, if Bazarr still knows."""
+        try:
+            jobs = self.jobs() or {}
+        except BazarrError:
+            return ""
+        jobs = self._ours(jobs, order) or self._twins(jobs, order)
+        return next((_said(j) for j in jobs.values() if j["status"] == "failed"), "") or self._last_words(jobs)
 
     def working(self, order):
         """Might this order still bring a file? Yes too when Bazarr doesn't answer."""
