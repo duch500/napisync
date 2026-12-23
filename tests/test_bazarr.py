@@ -416,6 +416,40 @@ settings.set("check_hours", "")
 check(len(changes(i)) == 1, "...and the file is accounted for")
 engine.WAIT_TRANSLATION = 30
 
+# ------------------------------------------------------------------ B50: a search you clicked isn't queued a second time
+i, path, b = film()
+b.offers = [offer("good")]
+seen, real = [], bazarr.Bazarr.wait
+bazarr.Bazarr.wait = watched2 = lambda self, *a, **k: (engine.see_to_searches(), seen.append(engine.queue_size()), real(self, *a, **k))[2]
+results.put("radarr", i, "pol", status="bazarr_queued")
+engine.enqueue("bazarr_now", "radarr", i, False)
+engine.see_to_searches()
+check(engine.queue_size() == 1, f"it's waiting for its turn already -> {engine.queue_size()} in the queue")
+T.drain()
+bazarr.Bazarr.wait = real
+check(seen == [0], f"it's running already -> {seen} in the queue")
+i, path, b = film()
+results.put("radarr", i, "pol", status="bazarr_wait")
+engine.see_to_searches()
+check(engine.queue_size() == 1, "one that's waiting for tomorrow's limit is still taken up")
+b.offers = []
+T.drain()
+
+# ------------------------------------------------------------------ B51: what the page says after undoing
+i, path, b = translatable()
+b.offers = [offer("good", release="Moje.Wydanie")]
+post("offers", i)
+post("pick", i, at=engine.offers["radarr", i, "pol"]["at"], n=0)
+mine = raw(path)
+b.write = lambda what: T.write(path, [(x, y, f"Maszynowo {z}") for x, y, z in PL])
+post("translate", i)
+html = c.get(f"/item/radarr/{i}").text
+check("Moje.Wydanie" not in html and raw(path) != mine, "a translation isn't from that release any more")
+undo(i)
+html = c.get(f"/item/radarr/{i}").text
+check(raw(path) == mine and "Z Bazarra: napisy24, Moje.Wydanie" in html, "the translation undone: it says again where these are from")
+check(not (db.jload(pol(i)["verdict"], {}) or {}).get("windows"), "...and the measurement of the translation isn't shown for them")
+
 # ------------------------------------------------------------------ what the line at the top says
 now = settings.local_now()
 settings.set("check_hours", f"{(now.hour + 2) % 24}-{(now.hour + 3) % 24}")
@@ -451,6 +485,12 @@ T.engine_mod.db.x = looks
 post("offers", i)
 T.engine_mod.db.x = put
 check(bool(seen) and "Od.Razu" in seen[0], "the page that looks at that very moment gets the list")
+engine.offers.pop(("radarr", i, "pol"))
+engine.enqueue("offers", "radarr", i, "pol")
+engine.current = ("check_now", "radarr", i)
+check("Czeka w kolejce, bo najpierw kończy się: Sprawdzam" in page(i), "a list that waits for something else says so")
+engine.current = None
+T.drain()
 check("Inne napisy: polskie" in page(i) and "Inne napisy: angielskie" in page(i, "eng"), "it says which language it's about")
 
 check(post("translate", i, lang="eng").status_code == 400, "English isn't translated into English")

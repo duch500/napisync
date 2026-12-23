@@ -387,10 +387,7 @@ class Engine:
             self.enqueue("generate", r["app"], r["file_id"])
         while True:
             try:
-                waiting = db.q("SELECT app, file_id FROM files WHERE status IN ('bazarr_queued','bazarr_wait')")
-                if waiting and self.bazarr_downloads_today() < int(settings.get("bazarr_daily_limit") or 20):
-                    for r in waiting:
-                        self.enqueue("bazarr", r["app"], r["file_id"], bool(settings.get("auto_generate_bad")))
+                self.see_to_searches()
                 self.see_to_orders()
                 interval = max(15, int(settings.get("scan_interval_min") or 360)) * 60
                 if now() >= self.next_full_scan:
@@ -403,6 +400,16 @@ class Engine:
             except Exception:  # noqa: BLE001
                 log.exception("scheduler tick failed")
             time.sleep(60)
+
+    def see_to_searches(self):
+        """Files that wait for Bazarr: again after a restart, or on another day. Not the ones you clicked that are at it already."""
+        waiting = db.q("SELECT app, file_id FROM files WHERE status IN ('bazarr_queued','bazarr_wait')")
+        if waiting and self.bazarr_downloads_today() < int(settings.get("bazarr_daily_limit") or 20):
+            with self.pending_lock:
+                clicked = {job[1:3] for job in (*self.pending, self.current or ()) if job[:1] == ("bazarr_now",)}
+            for r in waiting:
+                if (r["app"], r["file_id"]) not in clicked:
+                    self.enqueue("bazarr", r["app"], r["file_id"], bool(settings.get("auto_generate_bad")))
 
     def see_to_orders(self):
         """Orders to Bazarr that nobody waits for any longer: once Bazarr is done, there may be a file to account for.
@@ -2730,7 +2737,7 @@ class Engine:
             lang = ch["lang"] or (db.jload(ch["extra"], {}) or {}).get("lang")
             results.resign(at[0], at[2], sig, local_sig(local))       # the other language isn't touched by this
             results.change(at[0], at[2], lang if lang in languages.wanted() else None, status="unchecked" if again else "ignored",
-                           sig=local_sig(local), updated_at=now(),
+                           sig=local_sig(local), updated_at=now(), verdict="{}",
                            detail="Przywrócono plik, czeka na sprawdzenie." if again else
                            "Restored the original. Napisync leaves this file alone until you press Check.")
             self.refresh_item(at[0], f["item_id"])

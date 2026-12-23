@@ -31,6 +31,36 @@
   function fieldName(k) { const l = $('label[for="s-' + k + '"]'); return l ? l.textContent : k; }
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 
+  // ---------------------------------------------------------- "are you sure?" in our own window: resolves to true or false
+  const BANG = "M12 8v5M12 16.5h.01M12 3a9 9 0 100 18 9 9 0 000-18", BIN = "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5";
+  function ask(text, label, danger) {
+    return new Promise((done) => {
+      const cut = text.search(/\?(\s|$)/) + 1, d = el("dialog", "dlg" + (danger ? " danger" : ""));
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), path = document.createElementNS(svg.namespaceURI, "path");
+      svg.setAttribute("class", "i"); svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("aria-hidden", "true");
+      path.setAttribute("d", danger ? BIN : BANG); svg.append(path);
+      const mark = el("span", "mark"), h = el("h2", "", cut ? text.slice(0, cut) : text), rest = cut ? text.slice(cut).trim() : "";
+      const no = el("button", "btn", "Anuluj"), yes = el("button", "btn pri", label || "OK"), acts = el("div", "acts");
+      mark.append(svg); h.id = "dlg-h"; no.type = yes.type = "button";
+      d.setAttribute("role", "alertdialog"); d.setAttribute("aria-labelledby", "dlg-h");
+      acts.append(no, yes); d.append(mark, h);
+      if (rest) { const p = el("p", "", rest); p.id = "dlg-p"; d.setAttribute("aria-describedby", "dlg-p"); d.append(p); }
+      d.append(acts);
+      let sure = false;
+      no.addEventListener("click", () => d.close());
+      yes.addEventListener("click", () => { sure = true; d.close(); });
+      d.addEventListener("click", (e) => {        // beside the window
+        const r = d.getBoundingClientRect();
+        if (e.target === d && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) d.close();
+      });
+      d.addEventListener("close", () => { done(sure); setTimeout(() => d.remove(), 400); });
+      body.append(d);
+      d.showModal();
+      (danger ? no : yes).focus();
+    });
+  }
+  const labelOf = (b) => b.dataset.ok || Array.from(b.childNodes).filter((n) => n.nodeType === 3).map((n) => n.data).join(" ").trim();
+
   // ---------------------------------------------------------- the entrance plays once, not after every refresh
   setTimeout(() => main && main.classList.remove("enter"), 900);
 
@@ -44,7 +74,7 @@
   if (mb) mb.addEventListener("click", toggleMenu);
   if ($("#scrim")) $("#scrim").addEventListener("click", () => openMenu(false));
   document.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape") return;
+    if (e.key !== "Escape" || $("dialog[open]")) return;
     openMenu(false);
     $$("details.tbmenu[open]").forEach((d) => { d.open = false; $("summary", d).focus(); });
   });
@@ -59,6 +89,7 @@
 
   // ---------------------------------------------------------- buttons with data-post / bulk actions
   document.addEventListener("click", async (e) => {
+    if (e.target.closest(".dlg")) return;
     if (e.target.closest("[data-menu]")) return toggleMenu();
     $$("details.tbmenu[open]").forEach((d) => { if (!d.contains(e.target)) d.open = false; });
     const sm = e.target.closest("[data-select-mode]");
@@ -98,7 +129,7 @@
     const b = e.target.closest("[data-post],[data-bulk]");
     if (!b) return;
     e.preventDefault();
-    if (b.dataset.confirm && !confirm(b.dataset.confirm)) return;
+    if (b.dataset.confirm && !(await ask(b.dataset.confirm, labelOf(b), "danger" in b.dataset))) return;
     let path = b.dataset.post, data = {};
     if (b.dataset.bulk) {
       path = b.dataset.bulk;
@@ -109,7 +140,7 @@
     b.disabled = true;
     try {
       const j = await api(path, data);
-      toast(j.queued != null ? (j.queued ? "Dodano do kolejki: " + j.queued : "Nie było nic do zrobienia") : j.deleted != null ? "Usunięto: " + j.deleted : "Gotowe");
+      toast(j.queued != null ? (j.queued ? "Dodano do kolejki: " + j.queued : "Nie było nic do zrobienia") : j.deleted != null ? "Usunięto: " + j.deleted : b.dataset.done || "Gotowe");
       if (b.dataset.then) { setTimeout(() => { location.href = b.dataset.then; }, 700); return; }
       const d = b.closest("details.tbmenu"); if (d) d.open = false;
       if (b.dataset.bulk) { body.classList.remove("selecting"); mark(false); selUpdate(); }
@@ -255,13 +286,13 @@
     }));
     const rk = $("#regen-key");
     if (rk) rk.addEventListener("click", async () => {
-      if (!confirm("Utworzyć nowy klucz API? Stary przestanie działać.")) return;
+      if (!(await ask("Utworzyć nowy klucz API? Stary przestanie działać.", "Utwórz"))) return;
       try { const j = await api("/api/settings/regenerate-key"); $("#api-key").value = j.api_key; $("#copy-key").hidden = false; toast("Skopiuj klucz teraz: później go nie zobaczysz"); }
       catch (err) { toast(err.message, true); }
     });
     const nh = $("#new-hook");
     nh.addEventListener("click", async () => {
-      if (nh.dataset.again === "1" && !confirm("Utworzyć nowy token? Stary przestanie działać: trzeba go podmienić w Sonarrze i Radarrze.")) return;
+      if (nh.dataset.again === "1" && !(await ask("Utworzyć nowy token? Stary przestanie działać: trzeba go podmienić w Sonarrze i Radarrze.", "Utwórz"))) return;
       try { const j = await api("/api/settings/webhook-token"); $("#hook-token").value = j.token; $("#hook-row").hidden = false; nh.dataset.again = "1"; toast("Skopiuj token teraz: później go nie zobaczysz"); }
       catch (err) { toast(err.message, true); }
     });
@@ -349,7 +380,7 @@
   const awaiting = () => !!$("[data-awaits]", main);      // a page with nothing on it yet: it wants its answer
   // in the middle of something (choosing, typing, copying text): the next tick catches up
   const occupied = () => body.classList.contains("selecting") || (!awaiting() && String(window.getSelection() || "")) ||
-    $("input:checked.sel, details.tbmenu[open]") || (document.activeElement && document.activeElement.matches("input,select,textarea"));
+    $("input:checked.sel, details.tbmenu[open], dialog[open]") || (document.activeElement && document.activeElement.matches("input,select,textarea"));
 
   async function refresh() {
     const r = await fetch(location.href, { credentials: "same-origin" });

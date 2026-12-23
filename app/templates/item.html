@@ -5,8 +5,8 @@
 {% macro modelmenu(url, ids, label, confirm, used='', with_default=True) -%}
 <details class="more tbmenu"><summary class="btn">{{ label }}</summary><div>
   {%- set sug = suggest_model(used) if used else '' %}
-  {% if with_default %}<button type="button" data-post="{{ url }}" data-body='{"app":"{{ app_name }}","ids":{{ ids|tojson }}}' data-confirm="{{ confirm }} Model: {{ default_model() }}">Domyślny model<small>{{ default_model() }}</small></button>{% endif %}
-  {% for m, why in REGEN_MODELS %}<button type="button" data-post="{{ url }}" data-body='{"app":"{{ app_name }}","ids":{{ ids|tojson }},"model":"{{ m }}"}' data-confirm="{{ confirm }} Model: {{ m }}">{{ m }}{% if m == sug %} (polecany){% endif %}{% if m == used %} (ostatnio użyty){% endif %}<small>{{ why }}</small></button>{% endfor %}
+  {% if with_default %}<button type="button" data-post="{{ url }}" data-body='{"app":"{{ app_name }}","ids":{{ ids|tojson }}}' data-ok="Generuj" data-confirm="{{ confirm }} Model: {{ default_model() }}">Domyślny model<small>{{ default_model() }}</small></button>{% endif %}
+  {% for m, why in REGEN_MODELS %}<button type="button" data-post="{{ url }}" data-body='{"app":"{{ app_name }}","ids":{{ ids|tojson }},"model":"{{ m }}"}' data-ok="Generuj" data-confirm="{{ confirm }} Model: {{ m }}">{{ m }}{% if m == sug %} (polecany){% endif %}{% if m == used %} (ostatnio użyty){% endif %}<small>{{ why }}</small></button>{% endfor %}
 </div></details>
 {%- endmacro %}
 {% macro regenmenu(ids, used, label) -%}{{ modelmenu('/api/files/regenerate', ids, label, 'Wygenerować ponownie? Obecna wersja zostaje w kopii.', used, False) }}{%- endmacro %}
@@ -18,18 +18,20 @@
 {%- if g.gen and bazarr_on %} <button class="btn" type="button" data-post="/api/files/bazarr" data-body='{"app":"{{ app_name }}","ids":{{ g.gen|tojson }}}' data-confirm="Szukać w Bazarrze napisów dla plików, w których ich brakuje albo nie da się ich naprawić ({{ g.gen|length }}, {{ where }})? Każde zostaną sprawdzone. Złe napisy pobrane przez Bazarra trafią na jego czarną listę.">Poszukaj w Bazarrze ({{ g.gen|length }})</button>{% endif %}
 {%- if features.GENERATE and g.regen %} {{ regenmenu(g.regen, '', 'Generuj ponownie (' ~ g.regen|length ~ ')') }}{% endif %}
 {%- if features.GENERATE and g.gen %} {{ modelmenu('/api/files/generate', g.gen, 'Generuj wszystkie (' ~ g.gen|length ~ ')', 'Wygenerować napisy tam, gdzie ich brakuje albo nie da się ich naprawić? Na procesorze to trwa.') }}{% endif %}
-{%- if features.REMOVE_TRACKS and g.good %} <button class="btn" type="button" data-post="/api/files/cleanup" data-body='{"app":"{{ app_name }}","ids":{{ g.good|tojson }}}' data-confirm="Usunąć wszystkie inne napisy przy plikach, których napisy są zgodne{% if keep_sdh %}, oprócz jednych dla niesłyszących i jednych wymuszonych w Twoim języku{% endif %}? Oryginały zostają w kopii.">Usuń inne napisy{% if g.extras %} ({{ g.extras }}){% endif %}</button>{% endif %}
+{%- if features.REMOVE_TRACKS and g.good %} <button class="btn" type="button" data-post="/api/files/cleanup" data-body='{"app":"{{ app_name }}","ids":{{ g.good|tojson }}}' data-danger data-confirm="Usunąć wszystkie inne napisy przy plikach, których napisy są zgodne{% if keep_sdh %}, oprócz jednych dla niesłyszących i jednych wymuszonych w Twoim języku{% endif %}? Oryginały zostają w kopii.">Usuń inne napisy{% if g.extras %} ({{ g.extras }}){% endif %}</button>{% endif %}
 {%- endmacro %}
-{% macro measured(windows) %}<table class="mini"><tr><th>Miejsce</th><th>Różnica</th><th>Uwagi</th></tr>{% for w in windows %}<tr><td class="num">{{ w.t|mmss }}</td><td class="num">{% if w.status == 'ok' %}{{ w.offset|secs }}{% elif w.status == 'nomatch' %}<span class="r">nie pasuje</span>{% else %}<span class="mut">pominięte</span>{% endif %}</td><td>{{ w.note|pl }}{% if w.probe %}, szukanie miejsca skoku{% endif %}{% if w.try and w.try > 1 %}, próba {{ w.try }}{% endif %}</td></tr>{% endfor %}</table>{% endmacro %}
-{% macro spots(f) %}{% if f.v.windows or f.src.kind %}<details class="spots" data-key="spots-{{ f.file_id }}{{ f.lang }}"><summary>Szczegóły pomiaru{% if f.last_check %}, {{ f.last_check|ago }}{% endif %}</summary>
+{% macro spotrows(windows) %}<table class="mini"><tr><th>Miejsce</th><th>Różnica</th><th>Uwagi</th></tr>{% for w in windows %}<tr><td class="num">{{ w.t|mmss }}</td><td class="num">{% if w.status == 'ok' %}{{ w.offset|secs }}{% elif w.status == 'nomatch' %}<span class="r">nie pasuje</span>{% else %}<span class="mut">pominięte</span>{% endif %}</td><td>{{ w.note|pl }}{% if w.probe %}, szukanie miejsca skoku{% endif %}{% if w.try and w.try > 1 %}, próba {{ w.try }}{% endif %}</td></tr>{% endfor %}</table>{% endmacro %}
+{% macro measured(windows, key) %}{% set used = windows|selectattr('status', 'in', ('ok', 'nomatch'))|list %}{% set skipped = windows|rejectattr('status', 'in', ('ok', 'nomatch'))|list %}
+{% if used %}{{ spotrows(used) }}{% endif %}{% if skipped %}<details data-key="skipped-{{ key }}"><summary>Pominięte miejsca: {{ skipped|length }}</summary>{{ spotrows(skipped) }}</details>{% endif %}{% endmacro %}
+{% macro spots(f) %}{% if f.v.windows or f.src.kind %}<details class="spots" data-key="spots-{{ f.file_id }}{{ f.lang }}"><summary>Szczegóły pomiaru{% if f.last_check and f.v.windows %}, {{ f.last_check|ago }}{% endif %}</summary>
   <p class="path">{% if f.src.kind == 'sidecar' %}{{ f.src.path|basename }}
   {%- elif f.src.kind == 'image' %}Napisy obrazkowe w filmie{% if f.src.n is number %}, ścieżka {{ f.src.n + 1 }}{% endif %}{% if f.src.title %}, „{{ f.src.title }}”{% endif %}{% if f.src.codec %} ({{ f.src.codec }}){% endif %}
   {%- elif f.src.kind == 'embedded' %}Napisy wbudowane w film{% if f.src.n is number %}, ścieżka {{ f.src.n + 1 }}{% endif %}{% if f.src.title %}, „{{ f.src.title }}”{% endif %}{% if f.src.codec %} ({{ f.src.codec }}){% endif %}{% endif %}
   {%- if f.src.written %}<br>Zapisane jako: {{ f.src.written|basename }}{% if f.ours and f.model %} (model {{ f.model }}){% endif %}{% endif %}</p>
   {% if f.v.windows %}<p class="mut">Sposób: {{ {'text':'porównanie słów (Whisper)','timing':'rytm mowy','mixed':'słowa i rytm mowy','lines':'porównanie z innymi napisami'}.get(f.v.mode, f.v.mode) }}, użyte miejsca: {{ f.v.windows|selectattr('status','equalto','ok')|list|length }} z {{ f.v.windows|length }}.</p>
-  {{ measured(f.v.windows) }}
+  {{ measured(f.v.windows, f.file_id ~ f.lang) }}
   {%- if f.v.audio_windows %}<p class="mut">Sam dźwięk, przed porównaniem z innymi napisami:</p>
-  {{ measured(f.v.audio_windows) }}{% endif %}
+  {{ measured(f.v.audio_windows, 'audio-' ~ f.file_id ~ f.lang) }}{% endif %}
   {% if f.v.accept %}<small>Zgodne to: zbyt wczesne najwyżej o {{ ('%.2f'|format(f.v.accept[0]))|replace('.', ',') }} s, spóźnione najwyżej o {{ ('%.2f'|format(f.v.accept[1]))|replace('.', ',') }} s.</small>{% endif %}{% endif %}</details>{% endif %}{% endmacro %}
 {% macro line(f) %}
 {% set ids = '{"app":"' ~ app_name ~ '","ids":[' ~ f.file_id ~ '],"lang":"' ~ f.lang ~ '"}' %}
@@ -42,16 +44,16 @@
 <details class="more tbmenu"><summary class="btn">Więcej</summary><div>
   {% if f.status not in ('review', 'missing', 'na', 'image_only') %}{{ watch('/rate/' ~ app_name ~ '/' ~ f.file_id ~ '/' ~ f.lang, app_name, f.file_id, 'Posłuchaj i przesuń', cls='') }}{% endif %}
   {% if judged(f) %}<button type="button" data-post="/api/rate/forget" data-body='{"app":"{{ app_name }}","file_id":{{ f.file_id }},"lang":"{{ f.lang }}"}'>Cofnij ocenę<small>Napisync zmierzy te napisy od nowa</small></button>{% endif %}
-  {% if f.change and f.change.kind == 'undo' %}<button type="button" data-post="/api/changes/{{ f.change.id }}/restore" data-confirm="Przywrócić poprawkę, którą cofnięto?">Przywróć poprawkę</button>
+  {% if f.change and f.change.kind == 'undo' %}<button type="button" data-post="/api/changes/{{ f.change.id }}/restore" data-done="Cofam. Można to odwrócić w Historii">Przywróć poprawkę</button>
   {% elif f.change and f.change_why %}<button type="button" data-post="/api/changes/{{ f.change.id }}/restore" data-body='{"force":true}' data-confirm="Ten plik zmienił się od czasu poprawki, poza Napisync. Przywrócić oryginał mimo to? Obecna wersja trafi do kopii.">Przywróć oryginał mimo zmian</button>
-  {% elif f.change %}<button type="button" data-post="/api/changes/{{ f.change.id }}/restore" data-confirm="Przywrócić oryginalne napisy?">Przywróć oryginał</button>{% endif %}
+  {% elif f.change %}<button type="button" data-post="/api/changes/{{ f.change.id }}/restore" data-done="Cofam. Można to odwrócić w Historii">Przywróć oryginał</button>{% endif %}
   {% if f.status in ('bad','missing','image_only','review','out_of_sync','trusted') %}<button type="button" data-post="/api/files/bazarr" data-body='{{ ids }}' data-confirm="Szukać innych napisów w Bazarrze? Obecne napisy, jeśli pobrał je Bazarr, trafią na jego czarną listę i Bazarr już ich nie wybierze." {{ 'disabled' if not bazarr_on }}>Poszukaj w Bazarrze<small>{{ 'Złe napisy z Bazarra trafią na jego czarną listę' if bazarr_on else 'Bazarr nie jest połączony' }}</small></button>{% endif %}
   {% if bazarr_on %}<a href="/offers/{{ app_name }}/{{ f.file_id }}/{{ f.lang }}">Inne napisy<small>Lista z Bazarra, wybierasz sam</small></a>
   {% if f.lang != 'eng' %}<button type="button" data-post="/api/bazarr/translate" data-body='{"app":"{{ app_name }}","file_id":{{ f.file_id }},"lang":"{{ f.lang }}"}' data-confirm="Przetłumaczyć angielskie napisy w Bazarrze? To tłumaczenie automatyczne, więc tekst może mieć błędy. Obecne napisy trafią do kopii i można je przywrócić. Może to potrwać kilka minut albo dłużej." {{ 'disabled' if dry_run or not f.translate }}>Przetłumacz z angielskiego<small>{{ 'Najpierw wyłącz dry run' if dry_run else 'Automatycznie, przez Bazarra' if f.translate else 'Najpierw angielskie muszą być zgodne' }}</small></button>{% endif %}{% endif %}
   {% if f.others %}<button type="button" data-post="/api/files/set-aside" data-body='{"app":"{{ app_name }}","file_id":{{ f.file_id }},"lang":"{{ f.lang }}","other":null}' data-confirm="Odłożyć ten plik napisów i używać drugiego? Można to cofnąć w Historii." {{ 'disabled' if dry_run }}>Odłóż ten plik<small>{{ 'Najpierw wyłącz dry run' if dry_run else 'Zostanie drugi plik w tym języku' }}</small></button>{% endif %}
   {% if f.status != 'ignored' %}<button type="button" data-post="/api/files/ignore" data-body='{{ ids }}'>Ignoruj<small>Napisync nie rusza tych napisów</small></button>
   {% else %}<button type="button" data-post="/api/files/check" data-body='{{ ids }}'>Sprawdzaj znowu</button>{% endif %}
-  {% if features.REMOVE_TRACKS and f.status in ('in_sync','fixed','replaced','generated','trusted') and f.extras != 0 %}<button type="button" data-post="/api/files/cleanup" data-body='{{ ids }}' data-confirm="Usunąć wszystkie inne napisy przy tym pliku? Oryginały zostają w kopii.">Usuń inne napisy{% if f.extras %} ({{ f.extras }}){% endif %}</button>{% endif %}
+  {% if features.REMOVE_TRACKS and f.status in ('in_sync','fixed','replaced','generated','trusted') and f.extras != 0 %}<button type="button" data-post="/api/files/cleanup" data-body='{{ ids }}' data-danger data-confirm="Usunąć wszystkie inne napisy przy tym pliku? Oryginały zostają w kopii.">Usuń inne napisy{% if f.extras %} ({{ f.extras }}){% endif %}</button>{% endif %}
 </div></details>
 {% if features.GENERATE and f.status in ('bad','missing','image_only','review','out_of_sync','in_sync','trusted','replaced') and not (f.ours and f.status in ('generated','fixed')) %}{{ modelmenu('/api/files/generate', [f.file_id], 'Generuj', 'Wygenerować nowe napisy? Na procesorze to trwa.') }}{% endif %}
 {% if features.GENERATE and f.ours and f.status in ('generated', 'fixed') %}{{ regenmenu([f.file_id], f.model, 'Generuj ponownie') }}{% endif %}
@@ -86,7 +88,7 @@
 <p>{{ file.cc_note or 'Film ma ukryte napisy CC zaszyte w obrazie. Jellyfin w przeglądarce pokazuje je razem z wybranymi napisami.' }}</p>
 {% if file.cc == 1 %}<button class="btn" type="button" data-post="/api/files/cut-cc" data-body='{"app":"{{ app_name }}","ids":[{{ file.file_id }}]}' data-confirm="{{ cutting }}" {{ 'disabled title="Najpierw wyłącz dry run"' if dry_run }}>Wytnij CC</button>{% endif %}</div>{% endif %}
 {% if file.cut %}<div class="ln">{{ st('ok', 'CC wycięte') }}<p>Obejrzyj film i przewiń go w kilku miejscach. Oryginał nadal zajmuje {{ file.cut.size|filesize }}.</p>
-<button class="btn pri" type="button" data-post="/api/changes/{{ file.cut.id }}/drop-original" data-confirm="Usunąć oryginał tego filmu ({{ file.cut.size|filesize }})? Tego nie da się cofnąć." {{ 'disabled title="Najpierw wyłącz dry run"' if dry_run }}>Wygląda dobrze, usuń oryginał</button>
+<button class="btn pri" type="button" data-post="/api/changes/{{ file.cut.id }}/drop-original" data-danger data-confirm="Usunąć oryginał tego filmu ({{ file.cut.size|filesize }})? Tego nie da się cofnąć." {{ 'disabled title="Najpierw wyłącz dry run"' if dry_run }}>Wygląda dobrze, usuń oryginał</button>
 <button class="btn" type="button" data-post="/api/changes/{{ file.cut.id }}/restore" data-confirm="Przywrócić oryginalny film? CC wróci do obrazu.">Przywróć oryginał</button></div>{% endif %}
 {% if file.folded %}<div class="ln"><details data-key="more-{{ file.file_id }}" style="padding-left:0"><summary>Bez uwag w {{ file.folded|length }} pozostałych językach</summary>{% for f in file.folded %}{{ line(f) }}{% endfor %}</details></div>{% endif %}
 </article>{% endfor %}</div>{% if tv %}</details>{% endif %}
@@ -97,13 +99,13 @@
   <p class="mut">Whisper dostaje te słowa przed generowaniem napisów. Imiona ze starych napisów i tytułów zna sam. Rozdziel przecinkami albo po jednym w linii.</p>
   <div class="f" style="display:block;border:0;padding:0"><textarea id="words" rows="3" aria-label="Nazwy i słowa" placeholder="Hiro Nakamura, Claire Bennet, Odessa">{{ item.words or '' }}</textarea></div>
   <button type="button" class="btn" id="save-words" data-url="/api/items/{{ app_name }}/{{ item.item_id }}/words">Zapisz słowa</button></div>
-{% endif %}<details class="card" data-key="anime"><summary>Anime: {% if item.anime is none %}{{ 'rozpoznane automatycznie' if item.anime_auto else 'nie' }}{% else %}{{ 'zawsze' if item.anime == 1 else 'nigdy' }}{% endif %}</summary>
+{% endif %}{% if item.anime_ask %}<details class="card" data-key="anime"><summary>Anime: {% if item.anime is none %}{{ 'rozpoznane automatycznie' if item.anime_auto else 'nie' }}{% else %}{{ 'zawsze' if item.anime == 1 else 'nigdy' }}{% endif %}</summary>
   <p class="mut">Napisy do anime są zwykle tłumaczone z japońskiego, więc słowa dubbingu do nich nie pasują nawet przy dobrych czasach. Dla anime Napisync porównuje czasy z oryginalnym dźwiękiem i pomija piosenki oraz napisy na ekranie.
   {% if item.anime_auto %}Rozpoznane automatycznie: {{ item.anime_auto|pl }}.{% else %}Nie rozpoznano jako anime.{% endif %}</p>
   {%- set am = 'auto' if item.anime is none else ('on' if item.anime == 1 else 'off') %}
   <div class="seg">{% for k, n in (('auto', 'Automatycznie'), ('on', 'Zawsze anime'), ('off', 'Nigdy')) %}<button type="button" aria-pressed="{{ 'true' if am == k else 'false' }}" data-post="/api/items/{{ app_name }}/{{ item.item_id }}/anime" data-body='{"mode":"{{ k }}"}'>{{ n }}</button>{% endfor %}</div>
   <p><small>Zmiana działa od następnego sprawdzenia.</small></p>
-</details>
+</details>{% endif %}
 {% if log %}<details class="card" data-key="log"><summary>Co się działo z tym tytułem ({{ log|length }})</summary>
 {% for r in log %}<article class="ep"><div><b>{{ r.title|pl }}</b><p>{{ r.message|pl }}</p><small>{{ r.ts|dt }}</small></div></article>{% endfor %}</details>{% endif %}
 {% endblock %}

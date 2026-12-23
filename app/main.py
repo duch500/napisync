@@ -18,7 +18,7 @@ from fastapi.templating import Jinja2Templates
 from . import arr, asr, auth, bazarr, clips, db, features, history, languages, logs, notify, peer, plex, polish, redact, report, results, settings, vocab, writer
 from .engine import JOB_NAMES, engine, job_text
 
-__version__ = "0.7.1"
+__version__ = "0.7.2"
 UPSTREAM = "Subarr 0.18.1"
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
@@ -482,7 +482,10 @@ def item_page(request: Request, app_name: str, item_id: int):
                                               "ORDER BY id", (app_name, item_id))}
     by_lang = {(c["file_id"], c["lang"] or (db.jload(c["extra"], {}) or {}).get("lang")): c for c in db.q(
         "SELECT * FROM changes WHERE app=? AND item_id=? AND status='active' AND kind!='strip_cc' ORDER BY id", (app_name, item_id))}
-    origins = {k: o for k, c in by_lang.items() if (o := (db.jload(c["extra"], {}) or {}).get("origin"))}
+    origins = {}        # where the words of each subtitle came from: a later shift doesn't change that, a translation does
+    for c in db.q("SELECT file_id, lang, extra FROM changes WHERE app=? AND item_id=? AND status='active' AND kind IN ('bazarr', 'translate') "
+                  "ORDER BY id", (app_name, item_id)):
+        origins[c["file_id"], c["lang"]] = (db.jload(c["extra"], {}) or {}).get("origin")
     cuts = {c["file_id"]: {**c, **(db.jload(c["extra"], {}) or {})} for c in db.q(
         "SELECT * FROM changes WHERE app=? AND item_id=? AND status='active' AND kind='strip_cc' ORDER BY id", (app_name, item_id))}
     dubs = peer.files(app_name, item_id) if peer.configured() else {}
@@ -541,6 +544,9 @@ def item_page(request: Request, app_name: str, item_id: int):
     item["anime_why"] = engine.anime_reason(item)
     auto_item = dict(item, anime=None)
     item["anime_auto"] = engine.anime_reason(auto_item)
+    drawn = {str(g).lower() for g in item["m"].get("genres") or []} & {"animation", "anime"}
+    item["anime_ask"] = bool(item["anime"] is not None or item["anime_auto"] or drawn or
+                             str(item["m"].get("original_language") or "").lower() == "japanese")     # elsewhere it only takes up room
     return render(request, "item.html", keep_sdh=settings.get("keep_sdh_forced"), item=item, app_name=app_name, seasons=seasons, log=log, bulk=bulk,
                   dubbarr_link=peer.link(f"/item/{app_name}/{item_id}") if peer.configured() else "",
                   s=item["s"] if "s" in item else db.jload(item["summary"], {}) or {})
@@ -628,7 +634,8 @@ def offers_page(request: Request, app_name: str, file_id: int, lang: str):
     if not f:
         return RedirectResponse("/", 303)
     return render(request, "offers.html", f=f, r=results.rows(app_name, file_id)[lang], lang=lang, offers=engine.offers.get(at),
-                  asking=at not in engine.offers and engine.offers_wanted(*at), failed=results.why_failed(*at))
+                  asking=at not in engine.offers and engine.offers_wanted(*at),
+                  running=engine.current == ("offers", *at), failed=results.why_failed(*at))
 
 
 @app.get("/change/{cid}", response_class=HTMLResponse)

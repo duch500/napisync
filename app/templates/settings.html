@@ -95,7 +95,7 @@
   {{ tog('clips_auto', 'Przygotowuj klipy z wyprzedzeniem', 'W godzinach pracy, dla plików, które trafią do oceny. Wyłączone: powstają po kliknięciu „Oceń”.') }}
   {{ inp('clip_max_mb', 'Najwyżej tyle miejsca (MB)', 'number', 'Najstarsze znikają pierwsze.') }}
   {{ inp('clip_max_days', 'Trzymaj przez (dni)', 'number') }}
-  {% call act('Zajęte miejsce', 'Filmy: %s, %s'|format(*clip_usage)) %}<button type="button" class="btn" data-post="/api/clips/clear" data-confirm="Usunąć wszystkie klipy? Można je przygotować ponownie.">Usuń klipy</button>{% endcall %}</div>
+  {% call act('Zajęte miejsce', 'Filmy: %s, %s'|format(*clip_usage)) %}<button type="button" class="btn" data-post="/api/clips/clear" data-danger data-confirm="Usunąć wszystkie klipy? Można je przygotować ponownie.">Usuń klipy</button>{% endcall %}</div>
 <div class="card" data-sec="meas"><h2>Whisper</h2>
   <p class="mut">{% if not whisper_ok %}<span class="r">Whispera nie ma w tym obrazie.</span>{% elif cuda %}Znaleziono kartę NVIDIA.{% else %}Nie znaleziono karty graficznej: działa na procesorze.{% endif %}</p>
   {{ sel('whisper_device', 'Urządzenie', (('auto','auto'),('cpu','cpu'),('cuda','cuda'))) }}
@@ -109,8 +109,8 @@
   {% call act('Zajęte miejsce') %}<b id="backup-usage">Liczę…</b>{% endcall %}
   {% call act('Dostęp do biblioteki') %}<b>{% if media_writable is none %}Jeszcze niesprawdzony{% elif media_writable %}<span class="g">Zapis możliwy</span>{% else %}<span class="r">Tylko odczyt: sprawdzanie działa, naprawianie nie</span>{% endif %}</b>{% endcall %}
   {% if features.REMOVE_TRACKS %}{{ inp('video_backup_days', 'Kopie filmów trzymaj przez (dni)', 'number', 'Każda to pełny plik filmu.') }}{% endif %}
-  {% call act('Usuń kopie filmów', 'Potem nie da się przywrócić tych filmów.') %}<button class="btn" type="button" data-post="/api/backups/clear" data-body='{"what":"videos"}' data-confirm="Usunąć wszystkie kopie filmów? Tych filmów nie da się już przywrócić.">Usuń</button>{% endcall %}
-  {% call act('Usuń wszystkie kopie', 'Żadnej dotychczasowej zmiany nie da się już cofnąć.') %}<button class="btn warn" type="button" data-post="/api/backups/clear" data-body='{"what":"all"}' data-confirm="Usunąć WSZYSTKIE kopie oryginałów? Żadnej dotychczasowej zmiany napisów nie da się już cofnąć, a poprzednich wersji nie będzie skąd odzyskać. Tego nie można cofnąć.">Usuń wszystkie</button>{% endcall %}</div>
+  {% call act('Usuń kopie filmów', 'Potem nie da się przywrócić tych filmów.') %}<button class="btn" type="button" data-post="/api/backups/clear" data-body='{"what":"videos"}' data-danger data-confirm="Usunąć wszystkie kopie filmów? Tych filmów nie da się już przywrócić.">Usuń</button>{% endcall %}
+  {% call act('Usuń wszystkie kopie', 'Żadnej dotychczasowej zmiany nie da się już cofnąć.') %}<button class="btn warn" type="button" data-post="/api/backups/clear" data-body='{"what":"all"}' data-danger data-confirm="Usunąć WSZYSTKIE kopie oryginałów? Żadnej dotychczasowej zmiany napisów nie da się już cofnąć, a poprzednich wersji nie będzie skąd odzyskać. Tego nie można cofnąć.">Usuń wszystkie</button>{% endcall %}</div>
 
 <div class="card" data-sec="not"><h2>Dokąd wysyłać</h2>
   {{ area('notify_urls', 'Adresy Apprise', 'Jeden na linię: Discord, Pushover, ntfy, Telegram, e-mail. Zawierają tokeny, więc po zapisaniu widać tylko ich końcówki. Kolejny adres dopisz w nowej linii.', 'discord://…') }}
@@ -118,7 +118,7 @@
 <div class="card" data-sec="not"><h2>Raport tygodniowy</h2>
   {{ tog('weekly_report', 'Wysyłaj raport', 'W sobotę o 19:00: co naprawiono, co czeka na ocenę, czego brakuje. Gdy serwer był wtedy wyłączony, raport przyjdzie po starcie, najpóźniej w niedzielę.') }}
   {% call act('Raport na teraz', 'Wysyła bieżący stan na zapisane adresy.') %}<button type="button" class="btn" data-post="/api/settings/send-report">Wyślij raport teraz</button>{% endcall %}</div>
-<div class="card" data-sec="not"><h2>Wiadomości o pojedynczych plikach</h2>{% for k, n in events.items() if k != 'digest' and (k != 'generated' or features.GENERATE) %}
+<div class="card" data-sec="not"><h2>Wiadomości o pojedynczych plikach</h2><p class="mut">Przychodzą od razu, po każdym takim zdarzeniu. Raport tygodniowy od nich nie zależy.</p>{% for k, n in events.items() if k != 'digest' and (k != 'generated' or features.GENERATE) %}
   <div class="f t"><div><label for="ev-{{ k }}">{{ n }}</label></div><span class="sw"><input type="checkbox" id="ev-{{ k }}" name="notify_events" value="{{ k }}" {{ 'checked' if k in s.notify_events }}><i></i></span></div>{% endfor %}</div>
 
 <div class="card" data-sec="sec"><h2>Logowanie</h2>

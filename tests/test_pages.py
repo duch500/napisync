@@ -98,7 +98,7 @@ def visible(html):
     html = re.sub(r"<(script|style)\b.*?</\1>", " ", html, flags=re.S)
     html = re.sub(r"</?(span|b|em|i|small)\b[^>]*>", "", html)
     html = re.sub(r'<table class="mini beforeafter".*?</table>', "", html, flags=re.S)      # the lines of the subtitles themselves
-    attrs = " | ".join(re.findall(r'(?:title|aria-label|placeholder|data-confirm)="([^"]*)"', html))
+    attrs = " | ".join(re.findall(r'(?:title|aria-label|placeholder|data-confirm|data-ok|data-done)="([^"]*)"', html))
     return unescape(re.sub(r"<[^>]+>", " | ", html) + " | " + attrs)
 
 
@@ -121,6 +121,24 @@ with TestClient(main.app, base_url="http://localhost") as c:
         r = c.get(url)
         check(r.status_code == 200, f"{url} opens")
         return r.text
+
+    # -------------------------------------------------------------- only what this film needs
+    check('data-key="anime"' not in get("/item/radarr/1"), "no Anime section for an ordinary film")
+    for meta, why in (({"genres": ["Animation"]}, "a cartoon"), ({"original_language": "Japanese"}, "a Japanese film")):
+        db.x("UPDATE items SET meta=? WHERE item_id=1", (json.dumps(meta),))
+        check('data-key="anime"' in get("/item/radarr/1"), f"...but there is for {why}")
+    db.x("UPDATE items SET meta='{}', anime=0 WHERE item_id=1")
+    check('data-key="anime"' in get("/item/radarr/1"), "...and where it was set by hand")
+    db.x("UPDATE items SET anime=NULL WHERE item_id=1")
+    kept = results.rows("radarr", 1)["pol"]["verdict"]
+    spot = {"t": 60, "offset": .1, "note": ""}
+    results.put("radarr", 1, "pol", verdict=json.dumps({"kind": "in_sync", "mode": "timing", "windows": [
+        {**spot, "status": "ok"}, {**spot, "status": "nomatch"}, *[{**spot, "status": "unclear"}] * 7]}))
+    html = get("/item/radarr/1")
+    folded = html.split("Pominięte miejsca: 7")
+    check(len(folded) == 2 and "nie pasuje" in folded[0] and ">pominięte<" not in folded[0] and folded[1].count(">pominięte<") == 7,
+          "spots that were skipped are folded away, the others stay in sight")
+    results.put("radarr", 1, "pol", verdict=kept)
 
     # -------------------------------------------------------------- fixes: seen or not
     c.post("/api/files/fix", headers=H, json={"app": "radarr", "ids": [2], "lang": "pol"})
@@ -168,6 +186,7 @@ with TestClient(main.app, base_url="http://localhost") as c:
            "quiet_hours", "max_line_chars", "video_backup_days", "dubbarr_url", "dubbarr_api_key", "dubbarr_nodub", "anime_auto_generate"}
     lost = set(main.SETTING_TYPES) - LISTED - OFF - names(get("/settings"))
     check(not lost, f"every setting is on the page -> {lost}")
+    db.x("UPDATE items SET anime=1 WHERE item_id=2")       # its section is only there when it's of use
     actions = " ".join(c.get(u).text for u in ("/movies", "/item/radarr/2", "/item/radarr/3", "/item/radarr/4", "/tasks", "/history", "/settings"))
     WANT = ["/api/scan", "/api/library/check", "/api/items/enable", "/api/items/disable", "/api/items/check", "/api/items/fix", "/api/files/check",
             "/api/files/ignore", "/api/files/bazarr", "/api/files/set-aside", "/api/pause", "/api/tasks/cancel", "/api/backups/clear", "/api/clips/clear",

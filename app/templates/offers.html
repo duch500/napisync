@@ -13,7 +13,7 @@
 {% else %}
 {% if dry_run %}<div class="flash info">Dry run jest włączony. Listę możesz obejrzeć, ale żeby wybrać napisy, najpierw go wyłącz.</div>{% endif %}
 <div class="card"><h2>Lista z Bazarra: napisy {{ lang|langadj }}</h2>
-  {% if asking %}<p role="status" data-awaits>Bazarr pyta serwisy z napisami. To może potrwać kilka minut, lista pojawi się tu sama.</p>
+  {% if asking %}<p role="status" data-awaits>{% if running %}Bazarr pyta serwisy z napisami. To może potrwać kilka minut, lista pojawi się tu sama.{% else %}Czeka w kolejce{% if current %}, bo najpierw kończy się: {{ current }}{% endif %}. Lista pojawi się tu sama.{% endif %}</p>
   {% elif not offers %}<p>Bazarr zapyta wszystkie swoje serwisy z napisami. Nic się przy tym nie zmienia, ale może to obudzić dyski NAS-a.</p>
   <button class="btn pri" type="button" data-post="/api/bazarr/offers" data-body='{{ body() }}'>Pobierz listę</button>
   {% else %}

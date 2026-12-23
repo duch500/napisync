@@ -131,7 +131,7 @@ RULES = [(re.compile(a), b) for a, b in (
     (r"Napisync can't write next to the video \(media (?:mounted )?read-only\?\)\.", "Napisync nie może zapisać pliku obok filmu. Biblioteka jest chyba tylko do odczytu."),
     (r"Cancelled by you on the Tasks page\.", "Anulowane przez Ciebie na stronie Zadania."),
     (r"Left alone by you\. Press Check to look at it again\.", "Ignorowane na Twoje polecenie. „Sprawdź” to odwoła."),
-    (r"Restored the original\. Napisync leaves this file alone until you press Check\.", "Przywrócono oryginał. Napisync nie rusza tego pliku, dopóki nie klikniesz „Sprawdź”."),
+    (r"Restored the original\. Napisync leaves this file alone until you press Check\.", "Cofnięto zmianę, więc są tu poprzednie napisy. Napisync ich nie rusza, dopóki nie klikniesz „Sprawdź”."),
     # ---- files
     (r"No (\w+) subtitle\.", lambda m: f"Nie ma napisów w tym języku ({lang(m[1])}) w filmie ani obok niego."),
     (r"Napisync can't see the file\. Sonarr/Radarr say (.+?)(?:, which is (.+?) in Napisync)?\. Napisync tries to find .*?\(e\.g\. /tv=/media/tv\)\.",
@@ -170,7 +170,7 @@ RULES = [(re.compile(a), b) for a, b in (
     (r"Queued: regenerating with the (\S+) model\.", r"Czeka na ponowne wygenerowanie (model \1)."),
     # ---- headings in Activity and notifications
     (r"^Needs review: ", "Do oceny: "), (r"^Re-timed ", "Naprawiono: "), (r"^Couldn't re-time ", "Nie udało się naprawić: "),
-    (r"^Restored original subtitle$", "Przywrócono oryginał"), (r"^Replaced via Bazarr: ", "Podmienione przez Bazarra: "),
+    (r"^Restored original subtitle$", "Cofnięto zmianę napisów"), (r"^Replaced via Bazarr: ", "Podmienione przez Bazarra: "),
     (r"^Bazarr: nothing in sync for ", "Bazarr nie znalazł zgodnych napisów: "), (r"^Bazarr: set up ", "Dodano do Bazarra: "),
     (r"^Generated ", "Wygenerowano: "), (r"^Couldn't generate ", "Nie udało się wygenerować: "),
     (r"^Queued a new subtitle for ", "Nowe napisy w kolejce: "), (r"^Tidied subtitles: ", "Uporządkowano napisy: "),
