@@ -10,10 +10,11 @@ import os
 import collections
 import itertools
 import re
+import subprocess
 import threading
 import time
 
-from . import (arr, asr, bazarr, clips, content, db, features, generate, history, languages, library, media, notify, pathfind, peer, plex, results, settings, subs,
+from . import (arr, asr, bazarr, cc, clips, content, db, features, generate, history, languages, library, media, notify, pathfind, peer, plex, results, settings, subs,
                sync, vocab, writer)
 
 log = logging.getLogger("subarr.engine")
@@ -71,7 +72,8 @@ JOB_NAMES = {"full_scan": "Synchronizacja biblioteki", "list_library": "Lista ty
              "check": "Sprawdzenie", "check_once": "Sprawdzenie", "check_now": "Sprawdzenie", "fix_now": "Naprawa",
              "generate": "Generowanie", "generate_now": "Generowanie", "bazarr_now": "Napisy z Bazarra", "bazarr": "Napisy z Bazarra",
              "restore": "Przywrócenie", "clips": "Klipy", "clips_later": "Klipy", "adjust": "Przesunięcie",
-             "set_aside": "Odłożenie pliku", "compare_judged": "Porównanie języków", "tidy": "Porządkowanie napisów", "tidy_now": "Usunięcie innych napisów"}
+             "set_aside": "Odłożenie pliku", "compare_judged": "Porównanie języków", "cc_item": "Szukanie CC", "cc_item_now": "Szukanie CC",
+             "cut_cc": "Wycinanie CC", "drop_original": "Usunięcie oryginału filmu", "tidy": "Porządkowanie napisów", "tidy_now": "Usunięcie innych napisów"}
 
 
 def job_text(job):
@@ -81,11 +83,11 @@ def job_text(job):
     lab = JOB_NAMES.get(job[0], job[0].replace("_", " ").capitalize())
     if job[0] in ("full_scan", "list_library", "cleanup", "confirm_removal"):
         return lab
-    if job[0] in ("sync_item", "survey_item", "survey_now", "hook_item", "list_item") and len(job) >= 3:
+    if job[0] in ("sync_item", "survey_item", "survey_now", "hook_item", "list_item", "cc_item", "cc_item_now") and len(job) >= 3:
         it = db.q1("SELECT title FROM items WHERE app=? AND item_id=?", (job[1], job[2]))
         return f"{lab}: {it['title']}" if it else lab
     at = job[1:3]
-    if job[0] == "restore":
+    if job[0] in ("restore", "drop_original"):
         at = tuple((db.q1("SELECT app, file_id FROM changes WHERE id=?", (job[1],)) or {}).values())
     if len(at) == 2:
         f = db.q1("SELECT f.label, i.title, f.app FROM files f JOIN items i ON i.app=f.app AND i.item_id=f.item_id "
@@ -138,8 +140,9 @@ class Engine:
         threading.Thread(target=self._backfill_extras, daemon=True, name="subarr-extras").start()
 
     URGENT = ("tidy_now", "restore", "fix_now", "check_now", "generate_now", "sync_item", "bazarr_now", "survey_now",
-              "list_item", "list_library", "confirm_removal", "clips", "adjust", "set_aside", "compare_judged")
-    SYNC = ("full_scan", "survey_item", "hook_item")  # these read folders in the library, so they keep to the hours too
+              "list_item", "list_library", "confirm_removal", "clips", "adjust", "set_aside", "compare_judged",
+              "cc_item_now", "cut_cc", "drop_original")
+    SYNC = ("full_scan", "survey_item", "hook_item", "cc_item")  # these read folders in the library, so they keep to the hours too
     HEAVY = ("generate",)
 
     def lane_of(self, job):
@@ -1019,6 +1022,91 @@ class Engine:
             for args in unsure:
                 if results.rows(app, file_id).get(args[0], {}).get("status") == "review":
                     self.ask_you(*args)
+        if item.get("enabled") or manual or forced:
+            self.look_for_cc(app, f)
+
+    # ------------------------------------------------------------- closed captions in the picture
+    def look_for_cc(self, app, f):
+        """Only says so: nothing is ever cut by itself. A film that was looked at and hasn't changed isn't read again."""
+        local = settings.map_path(f["path"])
+        try:
+            st = os.stat(local)
+        except OSError:
+            return
+        sig = f"{st.st_size}:{int(st.st_mtime)}"
+        if (db.q1("SELECT cc_sig FROM files WHERE app=? AND file_id=?", (app, f["file_id"])) or {}).get("cc_sig") == sig:
+            return
+        self.at(app, f, "cc", lang="cc")
+        info = media.probe(local)
+        there = cc.find(local, info["duration"], step=self.checkpoint) if info and info["duration"] else None
+        if there is None:
+            log.warning("can't tell whether %s has captions in the picture", local)
+            return
+        note = cc.why_not(local) if there else None
+        self.set_cc(app, f["file_id"], 0 if not there else 2 if note else 1, sig, note)
+
+    @staticmethod
+    def set_cc(app, file_id, there, sig, note=None):
+        db.x("UPDATE files SET cc=?, cc_sig=?, cc_note=?, updated_at=? WHERE app=? AND file_id=?", (there, sig, note, now(), app, file_id))
+
+    def job_cc_item(self, app, item_id):
+        """Look for captions in every file of one title, monitored or not: you asked."""
+        self.sync_files(app, item_id, touch=False)
+        self.require_library(db.q1("SELECT * FROM items WHERE app=? AND item_id=?", (app, item_id)))
+        for f in db.q("SELECT * FROM files WHERE app=? AND item_id=? ORDER BY season, episode", (app, item_id)):
+            self.checkpoint()
+            self.look_for_cc(app, f)
+
+    job_cc_item_now = job_cc_item
+
+    def job_cut_cc(self, app, file_id, batch=None):
+        """You clicked: take the captions out of this film. The original stays until you say it may go."""
+        f = db.q1("SELECT * FROM files WHERE app=? AND file_id=?", (app, file_id))
+        if not f:
+            return
+        settings.guard_dry_run("wycinanie CC z filmu")
+        item = db.q1("SELECT * FROM items WHERE app=? AND item_id=?", (app, f["item_id"])) or {}
+        self.require_library(item)
+        name, at = f"{item.get('title', '?')} {f['label'] if app == 'sonarr' else ''}".strip(), (app, f["item_id"], file_id)
+        self.look_for_cc(app, f)          # replaced since?
+        f = db.q1("SELECT * FROM files WHERE app=? AND file_id=?", (app, file_id))
+        if f["cc"] != 1:
+            db.log("info", f"Nie wycięto CC: {name}", f["cc_note"] or "W tym pliku nie znaleziono CC.", *at)
+            return
+        local = settings.map_path(f["path"])
+        sig = local_sig(local)
+        self.at(app, f, "cut", 0, 100, lang="cc")
+
+        def step(part):
+            self.checkpoint()
+            self.on_spot(int(part * 100), 100)
+        try:
+            cid = writer.strip_cc(app, f["item_id"], file_id, local, step, batch)
+        except (OSError, RuntimeError, peer.Busy, subprocess.TimeoutExpired) as e:
+            self.require_library(item)       # gone in the meantime? then it isn't the film's fault
+            why = writer.STALE if isinstance(e, writer.Changed) else (e.strerror or str(e)) if isinstance(e, OSError) else str(e)
+            self.set_cc(app, file_id, 1, f["cc_sig"], f"Nie wycięto, film zostaje bez zmian. {why}")
+            db.log("failed", f"Nie wycięto CC: {name}", f"Film zostaje bez zmian. {why}", *at)
+            return
+        st = os.stat(local)
+        results.resign(app, file_id, sig, local_sig(local))       # the subtitles still fit: the times didn't change
+        self.set_cc(app, file_id, 0, f"{st.st_size}:{int(st.st_mtime)}")
+        extra = db.jload((db.q1("SELECT extra FROM changes WHERE id=?", (cid,)) or {}).get("extra"), {}) or {}
+        db.log("fixed", f"Wycięto CC: {name}", f"{extra.get('detail', '')} Obejrzyj film. Oryginał zostaje, dopóki go nie usuniesz.", *at)
+        self.media_changed(app, f)
+
+    def job_drop_original(self, change_id):
+        ch = db.q1("SELECT * FROM changes WHERE id=?", (change_id,)) or {}
+        at = (ch.get("app"), ch.get("item_id"), ch.get("file_id"))
+        self.require_library(db.q1("SELECT * FROM items WHERE app=? AND item_id=?", at[:2]))
+        try:
+            size = writer.drop_original(change_id)
+        except (writer.CantRestore, OSError) as e:
+            db.log("error", "Nie usunięto oryginału filmu", (e.strerror or str(e)) if isinstance(e, OSError) else str(e), *at)
+            return
+        db.x("UPDATE files SET updated_at=? WHERE app=? AND file_id=?", (now(), at[0], at[2]))
+        db.log("info", "Usunięto oryginał filmu", f"{os.path.basename(ch['path'])}: zwolniono {size / 1e9:.1f} GB. CC w tym filmie nie da się "
+               "już przywrócić.", *at)
 
     def judged(self, app, f, original):
         """Languages in which you said yourself that the subtitle fits. That stays until the files change. The other
@@ -2300,6 +2388,14 @@ class Engine:
         except (writer.CantRestore, writer.Changed, OSError) as e:
             why = writer.STALE if isinstance(e, writer.Changed) else (e.strerror or str(e)) if isinstance(e, OSError) else str(e)
             db.log("error", "Nie cofnięto zmiany", f"{os.path.basename(ch.get('path') or '')}: {why}", *at)
+            return
+        if ch["kind"] == "strip_cc":      # the film is back as it was, its subtitles never changed
+            if f:
+                st = os.stat(local)
+                results.resign(at[0], at[2], sig, local_sig(local))
+                self.set_cc(at[0], at[2], 1, f"{st.st_size}:{int(st.st_mtime)}")
+                self.media_changed(at[0], f)
+            db.log("info", "Przywrócono oryginał filmu", f"{os.path.basename(ch['path'])}: CC znowu jest w obrazie.", *at)
             return
         # undone twice: the correction is back; or a file put aside is back. Either way it has to be looked at again
         again = ch["kind"] in ("undo", "remove_sidecar")

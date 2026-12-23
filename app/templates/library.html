@@ -31,13 +31,15 @@
   <button class="btn sm" type="button" data-bulk="/api/items/disable">Nie monitoruj</button>
   <button class="btn sm" type="button" data-bulk="/api/items/check">Sprawdź ponownie</button>
   <button class="btn sm" type="button" data-bulk="/api/items/fix" data-confirm="{% if dry_run %}Przygotować poprawki dla rozjechanych napisów w zaznaczonych tytułach? Dry run jest włączony, więc trafią tylko na listę „Do zastosowania”.{% else %}Poprawić czasy wszystkich rozjechanych napisów w zaznaczonych tytułach? Oryginały zostają w kopii.{% endif %}">Napraw</button>
+  <button class="btn sm" type="button" data-bulk="/api/items/cc" title="Tylko sprawdza, niczego nie zmienia. Czyta po kilka sekund z każdego pliku">Szukaj CC w obrazie</button>
+  {% if state == 'cc' %}<button class="btn sm" type="button" data-bulk="/api/items/cut-cc" data-confirm="Wyciąć CC ze wszystkich plików w zaznaczonych tytułach? Filmy idą po kolei, każdy jest sprawdzany przed podmianą. Oryginały zostają, dopóki ich nie usuniesz, więc na dysku potrzeba dodatkowo tyle miejsca, ile zajmują te filmy." {{ 'disabled title="Najpierw wyłącz dry run"' if dry_run }}>Wytnij CC</button>{% endif %}
   {% if bazarr_on %}<button class="btn sm" type="button" data-bulk="/api/items/bazarr" data-confirm="Szukać w Bazarrze napisów dla zaznaczonych tytułów, w których ich brakuje albo nie da się ich naprawić? Każde zostaną sprawdzone. Złe napisy pobrane przez Bazarra trafią na jego czarną listę.">Poszukaj w Bazarrze</button>{% endif %}
   {% if features.GENERATE %}<details class="more tbmenu"><summary class="btn sm">Generuj</summary><div>
     <button type="button" data-bulk="/api/items/generate" data-confirm="Wygenerować napisy tam, gdzie ich brakuje albo nie da się ich naprawić? Model: {{ default_model() }}">Domyślny model<small>{{ default_model() }}</small></button>
     {% for m, why in REGEN_MODELS %}<button type="button" data-bulk="/api/items/generate" data-extra='{"model":"{{ m }}"}' data-confirm="Wygenerować napisy tam, gdzie ich brakuje albo nie da się ich naprawić? Model: {{ m }}">{{ m }}<small>{{ why }}</small></button>{% endfor %}</div></details>{% endif %}
 </div></div>
 
-{% macro lines(i) %}{% for l, c, t in i.lines %}<p>{% if l %}<span class="lang">{{ l }}</span>{% endif %}{{ st(c, t) }}</p>{% else %}<p>{{ st('off', 'Brak plików' if not i.file_count else 'Niesprawdzone') }}</p>{% endfor %}{% endmacro %}
+{% macro lines(i) %}{% if i.cc %}<p>{{ st('rev', 'CC w obrazie' if not show_name else 'CC w obrazie: ' ~ i.cc) }}</p>{% endif %}{% for l, c, t in i.lines %}<p>{% if l %}<span class="lang">{{ l }}</span>{% endif %}{{ st(c, t) }}</p>{% else %}<p>{{ st('off', 'Brak plików' if not i.file_count else 'Niesprawdzone') }}</p>{% endfor %}{% endmacro %}
 {% if not items %}
 <p class="card">{% if total %}Nic tu nie pasuje. Zmień filtr albo wyszukiwanie.{% elif apps[app_name] %}Lista jest jeszcze pusta. Kliknij „Synchronizuj”, a potem wybierz tytuły do monitorowania.{% else %}Najpierw połącz {{ src }}a w <a href="/settings#con">Ustawieniach</a>.{% endif %}</p>
 {% elif view == 'posters' %}

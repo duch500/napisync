@@ -1,6 +1,7 @@
 {% extends "base.html" %}{% from "_macros.html" import ic, st, badge, prog, watch %}
 {% block title %}{{ item.title }}{% endblock %}
 {% set tv = app_name == 'sonarr' %}
+{% set cutting = 'Wyciąć CC z obrazu? Napisync zrobi obok kopię filmu bez CC, sprawdzi ją i dopiero wtedy podmieni plik. Potrzebuje tyle wolnego miejsca, ile zajmuje film, i jeszcze 2 GB. Oryginał zostaje, dopóki go nie usuniesz.' %}
 {% macro modelmenu(url, ids, label, confirm, used='', with_default=True) -%}
 <details class="more tbmenu"><summary class="btn">{{ label }}</summary><div>
   {%- set sug = suggest_model(used) if used else '' %}
@@ -13,6 +14,7 @@
 {% if whole %}<button class="btn" type="button" data-post="/api/items/check" data-body='{"app":"{{ app_name }}","ids":[{{ item.item_id }}]}'>{{ 'Sprawdź wszystko' if tv else 'Sprawdź film' }}</button>
 {%- else %}<button class="btn" type="button" data-post="/api/files/check" data-body='{"app":"{{ app_name }}","ids":{{ g.all|tojson }}}'>Sprawdź cały sezon</button>{% endif %}
 {%- if g.fix %} <button class="btn pri" type="button" data-post="/api/files/fix" data-body='{"app":"{{ app_name }}","ids":{{ g.fix|tojson }}}' data-confirm="{% if dry_run %}Przygotować poprawki dla niezgodnych napisów ({{ g.fix|length }})? Dry run jest włączony, więc trafią tylko na listę „Do zastosowania”.{% else %}Poprawić czasy rozjechanych napisów ({{ g.fix|length }}), {{ where }}? Oryginały zostają w kopii.{% endif %}">Napraw wszystkie ({{ g.fix|length }})</button>{% endif %}
+{%- if tv and g.cc|length > 1 %} <button class="btn" type="button" data-post="/api/files/cut-cc" data-body='{"app":"{{ app_name }}","ids":{{ g.cc|tojson }}}' data-confirm="{{ cutting }} Pliki: {{ g.cc|length }}, po kolei." {{ 'disabled title="Najpierw wyłącz dry run"' if dry_run }}>Wytnij CC ({{ g.cc|length }})</button>{% endif %}
 {%- if g.gen and bazarr_on %} <button class="btn" type="button" data-post="/api/files/bazarr" data-body='{"app":"{{ app_name }}","ids":{{ g.gen|tojson }}}' data-confirm="Szukać w Bazarrze napisów dla plików, w których ich brakuje albo nie da się ich naprawić ({{ g.gen|length }}, {{ where }})? Każde zostaną sprawdzone. Złe napisy pobrane przez Bazarra trafią na jego czarną listę.">Poszukaj w Bazarrze ({{ g.gen|length }})</button>{% endif %}
 {%- if features.GENERATE and g.regen %} {{ regenmenu(g.regen, '', 'Generuj ponownie (' ~ g.regen|length ~ ')') }}{% endif %}
 {%- if features.GENERATE and g.gen %} {{ modelmenu('/api/files/generate', g.gen, 'Generuj wszystkie (' ~ g.gen|length ~ ')', 'Wygenerować napisy tam, gdzie ich brakuje albo nie da się ich naprawić? Na procesorze to trwa.') }}{% endif %}
@@ -77,6 +79,12 @@
 <div class="acts"><button class="btn" type="button" data-post="/api/files/check" data-body='{"app":"{{ app_name }}","ids":[{{ file.file_id }}]}' title="Sprawdza wszystkie języki, bo porównuje je ze sobą">Sprawdź</button></div>
 {% if file.dub.label %}<p class="dub ln" title="Dubbarr: {{ file.dub.detail or file.dub.label }}">Dubbing: {{ file.dub.label }}</p>{% endif %}
 {% for f in file.shown %}{{ line(f) }}{% endfor %}
+{% if file.cc %}<div class="ln">{{ st('rev', 'CC w obrazie') }}{{ prog(None, file=app_name ~ '-' ~ file.file_id, lang='cc', hide=True) }}
+<p>{{ file.cc_note or 'Film ma ukryte napisy CC zaszyte w obrazie. Jellyfin w przeglądarce pokazuje je razem z wybranymi napisami.' }}</p>
+{% if file.cc == 1 %}<button class="btn" type="button" data-post="/api/files/cut-cc" data-body='{"app":"{{ app_name }}","ids":[{{ file.file_id }}]}' data-confirm="{{ cutting }}" {{ 'disabled title="Najpierw wyłącz dry run"' if dry_run }}>Wytnij CC</button>{% endif %}</div>{% endif %}
+{% if file.cut %}<div class="ln">{{ st('ok', 'CC wycięte') }}<p>Obejrzyj film i przewiń go w kilku miejscach. Oryginał nadal zajmuje {{ file.cut.size|filesize }}.</p>
+<button class="btn pri" type="button" data-post="/api/changes/{{ file.cut.id }}/drop-original" data-confirm="Usunąć oryginał tego filmu ({{ file.cut.size|filesize }})? Tego nie da się cofnąć." {{ 'disabled title="Najpierw wyłącz dry run"' if dry_run }}>Wygląda dobrze, usuń oryginał</button>
+<button class="btn" type="button" data-post="/api/changes/{{ file.cut.id }}/restore" data-confirm="Przywrócić oryginalny film? CC wróci do obrazu.">Przywróć oryginał</button></div>{% endif %}
 {% if file.folded %}<div class="ln"><details data-key="more-{{ file.file_id }}" style="padding-left:0"><summary>Bez uwag w {{ file.folded|length }} pozostałych językach</summary>{% for f in file.folded %}{{ line(f) }}{% endfor %}</details></div>{% endif %}
 </article>{% endfor %}</div>{% if tv %}</details>{% endif %}
 {% else %}

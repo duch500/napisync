@@ -5,7 +5,8 @@ delete them. A change goes: copy and its checksum, a note in the database ("pend
 next to the film, one more look whether the old file is still the one that was measured, then an atomic switch. So a film
 has its old subtitle or the new one at every moment, and recover() can finish or take back a change that was cut short.
 
-Original videos (inherited, switched off) stay in `.subarr-backup` next to the video.
+A video is changed in one case only: you clicked to have the closed captions taken out (strip_cc). The original goes to
+`.subarr-backup` next to it and stays until you say it may go.
 """
 import hashlib
 import json
@@ -17,7 +18,7 @@ import threading
 import time
 from contextlib import contextmanager
 
-from . import db, features, history, languages, media, peer, settings, subs
+from . import cc, db, features, history, languages, media, peer, settings, subs
 
 log = logging.getLogger("subarr.writer")
 BACKUP_DIR = ".subarr-backup"
@@ -36,6 +37,10 @@ class Changed(RuntimeError):
 
 class TextLost(RuntimeError):
     """The new file wouldn't have everything the old one says. Nothing was written."""
+
+
+class CantCut(RuntimeError):
+    """The captions weren't taken out, and the film is as it was; the message says why."""
 
 
 class CantRestore(RuntimeError):
@@ -283,6 +288,10 @@ def recover():
         extra = db.jload(ch["extra"], {}) or {}
         rows = extra.get("files") or []
         try:
+            if ch["kind"] == "strip_cc":
+                with undoing():
+                    _settle_cut(ch, extra)
+                continue
             if not all(os.path.isdir(os.path.dirname(p)) for p, *_ in rows):
                 continue      # that folder isn't there now: later
             with undoing():
@@ -415,6 +424,186 @@ def _remove_embedded(app, item_id, file_id, video, sub_n):
                  json.dumps({"moved": [[video, bak]], "track": sub_n})))
 
 
+# ------------------------------------------------------------------ closed captions in the picture
+
+ROOM = 2 * 1000 ** 3        # must stay free on the library's disk, on top of the copy
+
+
+def _same_file(st):
+    return [st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns]
+
+
+def _is(path, mark):
+    """Is this the file written by Napisync? mark: [size, time]"""
+    try:
+        st = os.stat(path)
+    except FileNotFoundError:
+        return False
+    return bool(mark) and [st.st_size, int(st.st_mtime)] == list(mark)
+
+
+def _put_back(video, bak):
+    """The original from the backup folder in its old place, whatever was done so far."""
+    if not bak or not os.path.isfile(bak):
+        return
+    if os.path.isfile(video) and os.path.samefile(video, bak):
+        os.remove(bak)
+    else:
+        os.replace(bak, video)
+    _drop_folder(os.path.dirname(bak))
+
+
+def _drop_folder(folder):
+    try:
+        if os.path.isdir(folder) and not os.listdir(folder):
+            os.rmdir(folder)
+    except OSError:
+        pass
+    _note(folder)
+
+
+def _settle_cut(ch, extra):
+    """A cut that was interrupted: either the new film is in place, or everything goes back."""
+    video, bak = ch["path"], extra.get("original")
+    if not os.path.isdir(os.path.dirname(video)):
+        return      # later
+    _unlink(_tmp(ch["id"], video))
+    if bak and os.path.isfile(bak) and os.path.isfile(video) and not os.path.samefile(video, bak):
+        _note(os.path.dirname(bak))
+        db.x("UPDATE changes SET status='active' WHERE id=?", (ch["id"],))
+        log.info("change %s was cut short: it's complete", ch["id"])
+        return
+    _put_back(video, bak)
+    db.x("DELETE FROM changes WHERE id=? AND status='pending'", (ch["id"],))
+    log.info("change %s was cut short: taken back", ch["id"])
+
+
+def _copy_without(video, tmp, step):
+    """Write the copy. (markers renamed, its checksum, the original's stat)"""
+    done, found, sums = 0, 0, hashlib.sha256()
+    with open(video, "rb") as src, open(tmp, "wb") as out:
+        st = os.fstat(src.fileno())
+        for data, n in cc.without(src, st.st_size):
+            out.write(data)
+            sums.update(data)
+            found += n
+            done += len(data)
+            step(done / st.st_size * 0.6)
+        out.flush()
+        os.fsync(out.fileno())
+        if hasattr(os, "posix_fadvise"):      # so that the check reads the disk, not the memory
+            os.posix_fadvise(out.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+    if done != st.st_size:
+        raise CantCut("Kopia ma inną długość niż oryginał.")
+    return found, sums.hexdigest(), st
+
+
+def _check_copy(video, tmp, wanted, size, step):
+    """Everything that has to be true before the copy may take the film's place."""
+    sums, done = hashlib.sha256(), 0
+    with open(tmp, "rb") as f:
+        while data := f.read(cc.CHUNK):
+            sums.update(data)
+            done += len(data)
+            step(0.6 + done / size * 0.3)
+    if sums.hexdigest() != wanted:
+        raise CantCut("Kopia na dysku różni się od tego, co miało w niej być.")
+    before, after = media.probe(video), media.probe(tmp)
+    if not before or before != after:
+        raise CantCut("Kopia ma inne ścieżki albo inny czas trwania.")
+    if cc.find(tmp, before["duration"], every=True, step=lambda: step(0.93)) is not False:
+        raise CantCut("W kopii nadal jest CC albo nie da się jej sprawdzić.")
+    for t in cc.places(before["duration"]):
+        step(0.97)
+        was = cc.pictures(video, t)
+        if not was or was != cc.pictures(tmp, t):
+            raise CantCut("Kopia po przewinięciu wygląda inaczej niż oryginał.")
+
+
+def strip_cc(app, item_id, file_id, video, step=lambda part: None, batch=None):
+    """Take the closed captions out of the picture. Because you clicked, never by itself. The film is there at every moment;
+    anything that goes wrong leaves the original where it was. step(part done) may raise to stop. Returns the change id."""
+    guard("wycinanie CC z filmu")
+    if os.path.islink(video):
+        raise CantCut("Plik filmu jest dowiązaniem symbolicznym.")
+    st = os.stat(video)
+    if st.st_nlink > 1:
+        raise CantCut("Plik filmu ma drugie dowiązanie (hardlink), pewnie w folderze pobierania. Zmiana zajęłaby miejsce drugi raz.")
+    if why := cc.why_not(video):
+        raise CantCut(why)
+    folder = os.path.dirname(video)
+    free, need = shutil.disk_usage(folder).free, st.st_size + ROOM
+    if free < need:
+        raise CantCut(f"Za mało wolnego miejsca: potrzeba {need / 1e9:.1f} GB, a jest {free / 1e9:.1f} GB.")
+    with peer.file_lock(app, file_id):
+        cid = _open_change(app, item_id, file_id, "strip_cc", video, batch=batch)
+        tmp, bak = _tmp(cid, video), os.path.join(folder, BACKUP_DIR, f"{cid}.{os.path.basename(video)}")
+        try:
+            found, wanted, was = _copy_without(video, tmp, step)
+            if not found:
+                raise CantCut("W pliku nie ma znacznika CC, który Napisync umie wyciąć.")
+            _check_copy(video, tmp, wanted, st.st_size, step)
+            os.chmod(tmp, stat.S_IMODE(was.st_mode))
+            new = os.stat(tmp)
+            db.x("UPDATE changes SET extra=? WHERE id=?", (json.dumps(
+                {"original": bak, "size": was.st_size, "new": [new.st_size, int(new.st_mtime)], "frames": found,
+                 "detail": f"Klatki z CC: {found}. Obraz, dźwięk i napisy bez zmian."}), cid))
+            guard("wycinanie CC z filmu")       # switched on a moment ago?
+            if _same_file(os.stat(video)) != _same_file(was):
+                raise Changed(video)
+            os.makedirs(os.path.dirname(bak), exist_ok=True)
+            try:
+                os.link(video, bak)
+            except OSError:           # no hardlinks on this disk
+                os.replace(video, bak)
+            os.replace(tmp, video)
+            _sync_folder(folder)
+            db.x("UPDATE changes SET status='active' WHERE id=?", (cid,))
+        except BaseException:
+            try:
+                _put_back(video, bak)
+                _unlink(tmp)
+                if os.path.isdir(folder):
+                    db.x("DELETE FROM changes WHERE id=? AND status='pending'", (cid,))
+            except (OSError, RuntimeError) as e:       # the library went away: recover() sees to it when it's back
+                log.warning("change %s stays unfinished: %s", cid, e)
+            raise
+        _note(os.path.dirname(bak))
+    return cid
+
+
+def _restore_cut(ch, extra):
+    video, bak = ch["path"], extra.get("original") or ""
+    if not os.path.isdir(os.path.dirname(video)):
+        raise CantRestore("Folderu filmu już nie ma.")
+    if not os.path.isfile(bak):
+        raise CantRestore("Kopii oryginału już nie ma.")
+    if os.path.exists(video) and not _is(video, extra.get("new")):
+        raise CantRestore("Film podmieniono od tamtej pory poza Napisync, więc nic nie zmieniono. Oryginał nadal leży w folderze "
+                          f"{BACKUP_DIR} obok filmu.")
+    os.replace(bak, video)
+    _drop_folder(os.path.dirname(bak))
+    db.x("UPDATE changes SET status='restored' WHERE id=?", (ch["id"],))
+    return ch
+
+
+def drop_original(change_id):
+    """You watched the film without captions and it's fine: delete the original. This can't be undone. Returns its size."""
+    guard("usunięcie oryginału filmu")
+    ch = db.q1("SELECT * FROM changes WHERE id=? AND kind='strip_cc' AND status='active'", (change_id,))
+    bak = (db.jload(ch["extra"], {}) or {}).get("original") if ch else None
+    if not bak:
+        raise CantRestore("Tego oryginału już nie ma.")
+    if not os.path.isfile(ch["path"]) or not os.path.getsize(ch["path"]):
+        raise CantRestore("Filmu nie ma na miejscu, więc oryginał zostaje.")
+    size = os.path.getsize(bak) if os.path.isfile(bak) else 0
+    if size:
+        os.remove(bak)
+    _drop_folder(os.path.dirname(bak))
+    db.x("UPDATE changes SET status='expired' WHERE id=?", (change_id,))
+    return size
+
+
 def _set_video_aside(path):
     """Move a video into the backup folder next to it (a rename: nothing is copied). Returns where it is."""
     guard("przeniesienie pliku do kopii")
@@ -439,6 +628,8 @@ def restore(change_id, force=False, batch=None):
     if not ch or ch["status"] != "active":
         raise CantRestore("Tej zmiany nie da się cofnąć: jest już cofnięta albo jej kopie usunięto.")
     extra = db.jload(ch["extra"], {}) or {}
+    if ch["kind"] == "strip_cc":
+        return _restore_cut(ch, extra)
     rows = extra.get("files")
     if rows is None:
         return _restore_moved(ch, extra)
@@ -514,7 +705,8 @@ def backup_folders():
     """Every .subarr-backup folder a change put something in."""
     dirs = set()
     for ch in db.q("SELECT extra FROM changes WHERE status='active'"):
-        for _, bak in (db.jload(ch["extra"], {}) or {}).get("moved") or []:
+        extra = db.jload(ch["extra"], {}) or {}
+        for _, bak in (extra.get("moved") or []) + ([[None, extra["original"]]] if extra.get("original") else []):
             if os.path.basename(os.path.dirname(bak)) == BACKUP_DIR:
                 dirs.add(os.path.dirname(bak))
     return sorted(d for d in dirs if os.path.isdir(d))
@@ -548,6 +740,7 @@ def clear_backups(videos_only=False):
     doomed = [os.path.join(d, name) for d in backup_folders() for name in os.listdir(d)
               if not videos_only or name.lower().endswith(VIDEO_EXT)]
     unfinished = {str(r["id"]) for r in db.q("SELECT id FROM changes WHERE status='pending'")}
+    doomed = [p for p in doomed if os.path.basename(p).split(".")[0] not in unfinished]      # a film being worked on
     if not videos_only:
         doomed += [p for p, _ in _own_copies() if os.path.basename(os.path.dirname(p)) not in unfinished]
     for p in doomed:
@@ -567,5 +760,5 @@ def clear_backups(videos_only=False):
         if os.path.basename(d) == BACKUP_DIR:
             _note(d)
     q = "UPDATE changes SET status='expired' WHERE status='active'"
-    db.x(q + (" AND kind='remove_embedded'" if videos_only else ""))
+    db.x(q + (" AND kind IN ('remove_embedded', 'strip_cc')" if videos_only else ""))
     return n, size

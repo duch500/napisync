@@ -1,5 +1,15 @@
 # Changelog
 
+## Napisync 0.6.0
+
+Zmienia strukturę bazy (wersja 5). Kopia bazy powstaje sama przed zmianą. Nowych zmiennych w `.env` nie ma.
+
+- Wykrywanie CC, czyli ukrytych napisów zaszytych w obrazie. Napisync szuka ich przy sprawdzaniu pliku, w 4 miejscach filmu. Filtr „CC w obrazie” w bibliotece, a „Zaznacz” → „Szukaj CC w obrazie” sprawdza wybrane tytuły
+- „Wytnij CC” dla pojedynczego pliku albo zaznaczonych tytułów, tylko po kliknięciu i nigdy w dry run. Na razie H.264 w plikach MKV
+- Zmienia się tylko znacznik CC w obrazie. Obraz, dźwięk, napisy, długość pliku i przewijanie zostają takie same
+- Przed podmianą Napisync sprawdza kopię na dysku: sumę kontrolną, ścieżki, czas trwania, brak CC i obraz po przewinięciu. Każdy błąd zostawia oryginał na miejscu
+- Oryginał zostaje w ukrytym folderze obok filmu, dopóki nie klikniesz „Wygląda dobrze, usuń oryginał”. „Przywróć oryginał” działa też w dry run
+
 ## Napisync 0.5.2
 
 Baza i ustawienia bez zmian.
