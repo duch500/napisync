@@ -129,6 +129,12 @@ with TestClient(main.app, base_url="http://localhost") as c:
     page = get("/movies?state=unseen")
     check(page.count('class="pc"') == 1 and "Naprawione, obejrzyj" in page, "...and the library can show such titles")
 
+    page = get("/movies")
+    check(page.count("<b>Aaa</b>") == 1 and page.count("Aaa") == 2, "a title is under its cover, not on it (and once for screen readers' checkbox)")
+    check(re.search(r"<h1>Filmy</h1><span class=\"mut\">\d+ tytuł", page), "the number of titles is next to the heading")
+    page = get("/tasks")
+    check(page.count("Wstrzymaj pracę w tle") == 2 and ">Wstrzymaj<" not in page, "the button says what it pauses")
+
     # -------------------------------------------------------------- pages in Polish
     PAGES = ["/movies", "/movies?view=table", "/movies?state=review&view=posters", "/series", *(f"/item/radarr/{n}" for n in range(1, 6)),
              *(f"/queue?tab={t}" for t in main.TABS), "/tasks", "/history", "/activity", "/settings", "/logs", "/rate/radarr/5/pol", f"/change/{ch['id']}"]

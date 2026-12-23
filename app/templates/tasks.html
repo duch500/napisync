@@ -2,9 +2,9 @@
 {% block title %}Zadania{% endblock %}
 {% block content %}
 <div class="row"><h1>Zadania</h1><div class="row push">
-<button class="btn{{ ' pri' if t.paused }}" type="button" data-post="/api/pause" data-body='{"paused": {{ 'false' if t.paused else 'true' }}}' title="Dotyczy pracy w tle. Twoje kliknięcia działają zawsze">{{ 'Wznów' if t.paused else 'Wstrzymaj' }}</button>
+<button class="btn{{ ' pri' if t.paused }}" type="button" data-post="/api/pause" data-body='{"paused": {{ 'false' if t.paused else 'true' }}}' title="{{ PAUSE }}">{{ 'Wznów' if t.paused else 'Wstrzymaj' }} pracę w tle</button>
 <button class="btn" type="button" data-post="/api/tasks/cancel" data-body='{"all": true}' data-confirm="Usunąć z kolejki wszystko, co czeka ({{ t.queued }})? Skany i sprawdzenia z harmonogramu wrócą same, a kliknięte trzeba kliknąć jeszcze raz." {{ 'disabled' if not t.queued }}>Wyczyść kolejkę</button></div></div>
-{% if t.paused %}<div class="flash">Praca w tle jest wstrzymana. Twoje kliknięcia nadal działają.</div>{% endif %}
+{% if t.paused %}<div class="flash">Praca w tle jest wstrzymana: skany i kolejka z harmonogramu czekają, aż ją wznowisz. Pojedyncze pliki nadal sprawdzisz i naprawisz od razu.</div>{% endif %}
 
 <div class="card" id="task-now">
 {% if t.now %}<div class="row"><h2>{{ t.now.label }}{% if t.now.stopping %} (zatrzymuję…){% endif %}</h2><button class="btn warn push" type="button" data-post="/api/tasks/stop" data-confirm="Zatrzymać: {{ t.now.label }}? Nic niedokończonego nie zostanie zapisane, a to, co już skończone, zostaje." {{ 'disabled' if t.now.stopping }}>Zatrzymaj</button></div>

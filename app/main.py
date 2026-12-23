@@ -17,7 +17,7 @@ from fastapi.templating import Jinja2Templates
 from . import arr, asr, auth, bazarr, clips, db, features, history, languages, logs, notify, peer, polish, redact, results, settings, vocab, writer
 from .engine import JOB_NAMES, engine, job_text
 
-__version__ = "0.4.0"
+__version__ = "0.4.1"
 UPSTREAM = "Subarr 0.18.1"
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
@@ -71,6 +71,8 @@ templates.env.filters["basename"] = lambda p: os.path.basename(p or "")
 templates.env.filters["mmss"] = lambda t: f"{int(t // 60)}:{int(t % 60):02d}" if t is not None else ""
 templates.env.globals["STATUS"] = STATUS
 templates.env.globals["TABS"] = TABS
+templates.env.globals["PAUSE"] = ("Wstrzymuje albo wznawia skany i kolejkę z harmonogramu. Rozpoczęte zadanie się dokończy. "
+                                  "Pojedyncze pliki nadal sprawdzisz i naprawisz od razu. Po restarcie praca w tle wraca sama.")
 templates.env.globals["version"] = __version__
 templates.env.globals["upstream"] = UPSTREAM
 templates.env.globals["features"] = features

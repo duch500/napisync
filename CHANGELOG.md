@@ -1,5 +1,15 @@
 # Changelog
 
+## Napisync 0.4.1
+
+Poprawki wyglądu. Baza i ustawienia bez zmian.
+
+- Seriale i Filmy zajmują całą szerokość okna, okładki są większe na dużych ekranach
+- Tytuł jest tylko pod okładką, a nie na niej
+- Liczba tytułów stoi obok nagłówka
+- Długi opis, np. „9 niesprawdzonych”, mieści się w swojej ramce
+- „Wstrzymaj” nazywa się „Wstrzymaj pracę w tle” i ma wyjaśnienie po najechaniu
+
 ## Napisync 0.4.0
 
 **Zmienia strukturę bazy** (wersja 4). Kopia powstaje sama: `backups/przed-migracja-v3-*.db`. Bez nowych zmiennych w `.env`.

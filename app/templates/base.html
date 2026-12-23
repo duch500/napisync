@@ -41,7 +41,7 @@
       <div><span>Następny skan</span><span>{{ next_scan|ago if next_scan else 'wkrótce' }}</span></div>
       <div><span>Praca w tle</span><span>{{ 'Wstrzymana' if paused else 'Działa' }}</span></div>
       {% set leave = auth_method == 'forms' and user not in ('local', 'external', 'api') %}
-      <div class="{{ 'two' if leave }}"><button class="btn" type="button" data-post="/api/pause" data-body='{"paused": {{ 'false' if paused else 'true' }}}'>{{ 'Wznów' if paused else 'Wstrzymaj' }}</button>
+      <div class="acts"><button class="btn" type="button" data-post="/api/pause" data-body='{"paused": {{ 'false' if paused else 'true' }}}' title="{{ PAUSE }}">{{ 'Wznów' if paused else 'Wstrzymaj' }} pracę w tle</button>
       {% if leave %}<form method="post" action="/logout" style="display:grid"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">Wyloguj</button></form>{% endif %}</div>
       <span>v{{ version }}. Na podstawie <a href="https://github.com/Jetring1992/Subarr" rel="noopener">{{ upstream }}</a>, autor: Jetring1992. GPL-3.0</span>
     </div>

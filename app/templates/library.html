@@ -5,7 +5,7 @@
 {% set src = 'Sonarr' if show_name else 'Radarr' %}
 {% macro url(k) %}?state={{ k }}{% if q %}&q={{ q|urlencode }}{% endif %}{% if show != 'all' %}&show={{ show }}{% endif %}{% endmacro %}
 {% block content %}
-<div class="row"><h1>{{ page_title }}</h1><span class="mut push">{% if items|length != total %}{{ items|length }} z {% endif %}{{ plural(total, 'tytuł', 'tytuły', 'tytułów') }}</span></div>
+<div class="row count"><h1>{{ page_title }}</h1><span class="mut">{% if items|length != total %}{{ items|length }} z {% endif %}{{ plural(total, 'tytuł', 'tytuły', 'tytułów') }}</span></div>
 {% if not apps[app_name] %}<div class="flash">{{ src }} nie jest jeszcze połączony. Podaj jego adres i klucz w <a href="/settings#con">Ustawieniach</a>.</div>{% endif %}
 <div class="tool">
   <button class="btn" type="button" data-post="/api/scan" title="Pobierz listę z {{ src }}a. Pliki zostaną przejrzane w godzinach pracy">Synchronizuj</button>
@@ -43,7 +43,7 @@
 {% elif view == 'posters' %}
 <div class="grid">{% for i in items %}
 <a class="pc" style="--i:{{ [loop.index0, 14]|min }}" href="/item/{{ app_name }}/{{ i.item_id }}"><input type="checkbox" class="sel" value="{{ i.item_id }}" aria-label="Zaznacz: {{ i.title }}" tabindex="-1">
-<div class="art"><span aria-hidden="true">{{ i.title }}</span>{% if i.m.has_poster %}<img src="/poster/{{ app_name }}/{{ i.item_id }}" alt="" loading="lazy">{% endif %}{% if i.enabled %}<span class="mon" title="Monitorowane">{{ ic('mon') }}</span>{% endif %}{% if i.unseen %}<span class="new">Naprawione, obejrzyj</span>{% endif %}</div>
+<div class="art">{{ ic('ser' if show_name else 'mov') }}{% if i.m.has_poster %}<img src="/poster/{{ app_name }}/{{ i.item_id }}" alt="" loading="lazy">{% endif %}{% if i.enabled %}<span class="mon" title="Monitorowane">{{ ic('mon') }}</span>{% endif %}{% if i.unseen %}<span class="new">Naprawione, obejrzyj</span>{% endif %}</div>
 <div><b>{{ i.title }}</b><small style="display:block">{{ i.year or '' }}{% if show_name %}{{ ', ' if i.year }}{{ plural(i.file_count or 0, 'odcinek', 'odcinki', 'odcinków') }}{% endif %}</small></div>{{ lines(i) }}</a>{% endfor %}</div>
 {% else %}
 <div class="card tablewrap"><table class="wide"><thead><tr><th><input type="checkbox" class="sel-t" id="selall" aria-label="Zaznacz wszystkie"></th><th></th><th>Tytuł</th><th>Napisy</th><th>Pliki</th><th>Synchronizacja</th></tr></thead><tbody>
