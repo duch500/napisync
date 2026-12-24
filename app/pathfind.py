@@ -8,6 +8,7 @@ import logging
 import os
 
 from . import db, settings
+from .words import say
 
 log = logging.getLogger("subarr.pathfind")
 
@@ -62,16 +63,22 @@ def same_name(path):
 
 
 def auto_map(app):
-    """Add mappings for roots Subarr can't see. Returns the list of (arr_root, local_root) added."""
-    items = [i for i in db.q("SELECT path FROM items WHERE app=? AND path IS NOT NULL AND path!=''", (app,))]
-    missing = {}
-    for i in items:
-        p = i["path"].rstrip("/")
-        if os.path.isdir(settings.map_path(p)):
-            continue
-        root, name = os.path.split(p)
+    """Add mappings for roots Subarr can't see at all. Returns the list of (arr_root, local_root) added.
+
+    A title without a folder says nothing about the root: it may just not be downloaded yet. So a root is only looked for when
+    none of its titles is in sight, the root folder itself isn't there either (an empty one is storage that's away), and
+    nobody has said yet where it is."""
+    roots_of = {}
+    for i in db.q("SELECT path FROM items WHERE app=? AND path IS NOT NULL AND path!=''", (app,)):
+        root, name = os.path.split(i["path"].rstrip("/"))
         if name:
-            missing.setdefault(root, []).append(name)
+            roots_of.setdefault(root, []).append(name)
+    missing = {}
+    for root, names in roots_of.items():
+        if settings.map_path(root) != root:
+            doubt(app, root, names)
+        elif not os.path.isdir(root) and not any(os.path.isdir(f"{root}/{n}") for n in names):
+            missing[root] = names
     if not missing:
         return []
     roots = search_roots()
@@ -91,7 +98,6 @@ def auto_map(app):
         if votes[best] < need or sum(1 for v in votes.values() if v == votes[best]) > 1:
             continue  # not sure: leave it for the person
         lines = (settings.get("path_mappings") or "").splitlines()
-        lines = [ln for ln in lines if not ln.strip().startswith(root + "=")]
         lines.append(f"{root}={best}")
         settings.set("path_mappings", "\n".join(ln for ln in lines if ln.strip()))
         added.append((root, best))
@@ -100,3 +106,13 @@ def auto_map(app):
                f"({votes[best]} of {len(sample)} folders checked were found there). Change it in Settings if wrong.")
         log.info("auto path mapping %s=%s", root, best)
     return added
+
+
+def doubt(app, root, names):
+    """A mapping that leads away from folders that are in place without it (up to 0.9.0 one could be added by mistake).
+    It's yours to change, so this only says so, once."""
+    there, mapped = sum(os.path.isdir(f"{root}/{n}") for n in names), settings.map_path(root)
+    line, told = f"{root}={mapped}", settings.get("_mapping_doubts") or []
+    if there and there > sum(os.path.isdir(f"{mapped}/{n}") for n in names) and line not in told:
+        settings.set("_mapping_doubts", [*told, line])
+        db.log("error", say("A path mapping looks wrong"), say("{app} keeps files under {root}, and Napisync has {there} of those folders in that very place. But the mapping {line} sends it elsewhere. Remove that line in Settings if it isn't yours.", app=app.title(), root=root, there=there, line=line))

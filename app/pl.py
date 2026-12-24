@@ -1209,6 +1209,9 @@ MESSAGES = {
     "Previous version of the file": "Poprzednia wersja pliku",
     "Subtitles saved outside Napisync": "Napisy zapisane poza Napisync",
     "Files: {x}, {size}. These changes can't be undone any more.": "Pliki: {x}, {size}. Tych zmian nie da się już cofnąć.",
+    "A path mapping looks wrong": "Mapowanie ścieżek wygląda na błędne",
+    "{app} keeps files under {root}, and Napisync has {there} of those folders in that very place. But the mapping {line} sends it elsewhere. Remove that line in Settings if it isn't yours.":
+        "{app} trzyma pliki w {root} i Napisync widzi tam {there} z tych folderów. Mapowanie {line} kieruje go jednak gdzie indziej. Jeśli to nie Twój wpis, usuń tę linię w Ustawieniach.",
     "test message": "próbna wiadomość",
     "If you can see this, notifications work.": "Jeśli to widzisz, powiadomienia działają.",
     "Video backups deleted": "Usunięto kopie filmów",
