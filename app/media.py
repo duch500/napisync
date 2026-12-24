@@ -5,13 +5,15 @@ import os
 import re
 import subprocess
 import tempfile
+import threading
 
 import numpy as np
 
-from . import kept, languages
+from . import kept, languages, subs
 
 log = logging.getLogger("subarr.media")
 
+VIDEO_EXTS = (".mkv", ".mp4", ".m4v", ".avi", ".ts", ".m2ts", ".mov", ".wmv", ".webm")
 SUB_EXTS = (".srt", ".ass", ".ssa", ".vtt")
 TEXT_CODECS = {"subrip", "srt", "ass", "ssa", "webvtt", "mov_text", "text"}
 IMAGE_CODECS = {"hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle", "xsub", "pgssub", "vobsub"}
@@ -22,8 +24,50 @@ SR = 16000
 LONGEST = 24 * 3600     # seconds: nothing in a library lasts longer, whatever its header says
 
 
+MOST_SAID = 64 * 1024 * 1024       # bytes of answer from ffprobe: every packet of a long film is some 10 MB
+_ENV = {k: v for k, v in os.environ.items() if k in ("PATH", "LD_LIBRARY_PATH", "LANG", "LC_ALL", "SYSTEMROOT")}
+
+
+def _only_files(cmd):
+    """Films come from strangers: one that is really a playlist must not make ffmpeg open anything else than files."""
+    at = cmd.index("-i") if "-i" in cmd else 1
+    return [*cmd[:at], "-protocol_whitelist", "file", *cmd[at:]]
+
+
 def run(cmd, timeout=600):
-    return subprocess.run(cmd, capture_output=True, timeout=timeout, check=False)
+    """ffmpeg or ffprobe: without the app's environment (it has the keys), and with an end to what it may say."""
+    p = subprocess.Popen(_only_files(cmd), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=_ENV)
+    late, said = threading.Event(), bytearray()
+
+    def end():
+        late.set()
+        p.kill()
+
+    def complaints():      # a damaged film can bring out millions of them: the last ones tell enough
+        while data := p.stderr.read1(65536):
+            said.extend(data)
+            del said[:-65536]
+    timer, reader = threading.Timer(timeout, end), threading.Thread(target=complaints, daemon=True)
+    timer.start()
+    reader.start()
+    try:
+        out = p.stdout.read(MOST_SAID + 1)
+        if len(out) > MOST_SAID:
+            p.kill()
+            log.warning("%s said more than %s MB: stopped", cmd[0], MOST_SAID // 1024 // 1024)
+            out = b""
+        p.wait()
+    finally:
+        timer.cancel()
+        if p.poll() is None:
+            p.kill()
+            p.wait()
+        reader.join(10)
+        p.stdout.close()
+        p.stderr.close()
+    if late.is_set():
+        raise subprocess.TimeoutExpired(cmd, timeout)
+    return subprocess.CompletedProcess(cmd, p.returncode, out, bytes(said))
 
 
 # ------------------------------------------------------------------ probing
@@ -88,10 +132,13 @@ def sidecars(video_path):
         entries = os.listdir(folder or ".")
     except OSError:
         return out
+    longer = [s for s, ext in map(os.path.splitext, entries) if ext.lower() in VIDEO_EXTS and s != stem and s.startswith(stem)]
     for f in sorted(entries):      # the order on disk must not decide anything
         low = f.lower()
         if not low.endswith(SUB_EXTS) or not f.startswith(stem):
             continue
+        if any(f.startswith(s) and f[len(s)] in "._ -" for s in longer) or not os.path.isfile(os.path.join(folder, f)):
+            continue  # "Alien - Covenant.en.srt" isn't for "Alien.mkv" when that film is there too; a pipe isn't a subtitle
         rest = f[len(stem):]
         if rest and rest[0] not in "._ -":
             continue  # "Show S01E01.srt" must not claim "Show S01E010.srt"
@@ -158,7 +205,7 @@ def _read_subs(path, tracks):
         for k, out in outs.items():
             if os.path.isfile(out):
                 with open(out, "rb") as f:
-                    got[k] = f.read()
+                    got[k] = f.read(subs.MAX_BYTES + 1)      # one byte too many is enough to be refused
         return got
 
 

@@ -710,7 +710,7 @@ def line_gap(ref, mine, t0, length, search):
     for r in RATIOS:
         moved = (mine - mid) / r + mid
         near = moved[(moved >= t0 - search) & (moved <= t0 + length + search)]
-        if near.size < 8:
+        if near.size < 8 or near.size * a.size > MOST_PAIRS:
             continue
         d = np.sort((near[:, None] - a[None, :]).ravel())
         d = d[np.abs(d) <= search]
@@ -732,6 +732,7 @@ def line_gap(ref, mine, t0, length, search):
     return float(np.median(d[k:k + n1])) * r, min(n1, n), n       # pairs were counted, a line can be in two; by number: identical times may sit exactly on the edge
 
 
+MOST_PAIRS = 4_000_000      # some 100 by 200 lines in a real film; every pair takes memory
 CONTRADICTION = 0.6  # the audio and the other subtitle may differ by this much (seconds): both are measured roughly
 TOGETHER = 0.3      # line starts this close (seconds) count as the same moment
 

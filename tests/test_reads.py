@@ -10,7 +10,7 @@ import httpx
 from tests import helpers as T
 from tests.helpers import CFG, MEDIA, check, db, engine, settings
 
-from app import arr, clips, languages, media, plex
+from app import arr, clips, languages, media, net, plex
 
 SAID = T.talk(120)
 
@@ -84,8 +84,7 @@ def fake(method, url, **kw):
     return httpx.Response(answer.get("code", 200), json=answer["is"], request=httpx.Request(method, url))
 
 
-httpx.get = lambda url, **kw: fake("GET", url, **kw)
-httpx.post = lambda url, **kw: fake("POST", url, **kw)
+net.request = fake
 
 
 def said(n):

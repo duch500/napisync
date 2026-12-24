@@ -19,7 +19,7 @@ import time
 
 import httpx
 
-from . import redact, settings
+from . import net, redact, settings
 from .words import say
 
 log = logging.getLogger("subarr.bazarr")
@@ -78,8 +78,8 @@ class Bazarr:
         if method != "GET":
             settings.guard_dry_run("zmiana w Bazarrze")
         try:
-            r = httpx.request(method, f"{self.url}/api/{path}", headers={"X-API-KEY": self.api_key},
-                              timeout=timeout, **kw)
+            r = net.request(method, f"{self.url}/api/{path}", headers={"X-API-KEY": self.api_key},
+                            timeout=timeout, **kw)
         except httpx.HTTPError as e:      # status 0: it never heard us; None: it may have, but didn't answer
             raise BazarrError(f"Bazarr unreachable: {e.__class__.__name__}",
                               0 if isinstance(e, (httpx.ConnectError, httpx.ConnectTimeout)) else None) from None
@@ -96,7 +96,7 @@ class Bazarr:
             return None
 
     def status(self):
-        return (self._req("GET", "system/status") or {}).get("data", {})
+        return (self._req("GET", "system/status", timeout=15) or {}).get("data", {})
 
     # -------------------------------------------------------------- its queue
     def jobs(self):

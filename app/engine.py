@@ -524,6 +524,24 @@ class Engine:
         """Sonarr/Radarr suddenly lists nothing, or far less than before: more likely a fault than a clean-out."""
         return bool(gone) and (not got or (gone > 10 and gone > known * 0.1))
 
+    @staticmethod
+    def another(app, item_id, ident):
+        """Does this number stand for another title than it did? Told by the title's number in TVDB or TMDB."""
+        r = db.q1("SELECT meta FROM items WHERE app=? AND item_id=?", (app, item_id))
+        was = (db.jload(r["meta"], {}) or {}).get("is") if r else None
+        return bool(was and ident and was != ident)
+
+    @staticmethod
+    def forget_title(app, item_id):
+        """Its results and files aren't those of the title that has the number now. What was changed can still be undone: that goes
+        by the paths, and a change that belongs to no title is never taken for one of the new title's."""
+        with db.together():
+            db.x("UPDATE bazarr_tried SET file_id=NULL WHERE app=? AND file_id IN (SELECT file_id FROM files WHERE app=? AND item_id=?)", (app, app, item_id))
+            for table in ("changes", "activity"):
+                db.x(f"UPDATE {table} SET item_id=NULL, file_id=NULL WHERE app=? AND item_id=?", (app, item_id))
+            db.x("DELETE FROM files WHERE app=? AND item_id=?", (app, item_id))
+            db.x("DELETE FROM items WHERE app=? AND item_id=?", (app, item_id))
+
     def sync_library(self, app, touch=True, confirmed=False):
         """touch=False: only what Sonarr/Radarr say, no look at the disks."""
         c = arr.client(app)
@@ -532,7 +550,7 @@ class Engine:
             tag_names = {t["id"]: t.get("label") or "" for t in c.tags()}
         except Exception:  # noqa: BLE001 - tags are only a hint for anime detection
             tag_names = {}
-        listed = c.items()
+        listed, strange = c.items(), 0
         described = plex.descriptions(app)       # None: Jellyfin didn't answer
         for it in listed:
             iid = it["id"]
@@ -550,6 +568,10 @@ class Engine:
                 text = had.get("overview") if had.get("overview_from") == "jellyfin" else None
             if text:
                 meta.update(overview=text, overview_from="jellyfin")
+            meta["is"] = str(it.get("tvdbId" if app == "sonarr" else "tmdbId") or "")
+            if self.another(app, iid, meta["is"]):
+                strange += 1
+                self.forget_title(app, iid)
             files = (it.get("statistics") or {}).get("episodeFileCount") if app == "sonarr" else \
                 (1 if it.get("hasFile") else 0)
             db.x("INSERT INTO items (app, item_id, title, sort_title, year, path, meta, file_count, last_sync, enabled) "
@@ -558,6 +580,8 @@ class Engine:
                  "file_count=excluded.file_count, last_sync=excluded.last_sync",
                  (app, iid, it.get("title"), it.get("sortTitle") or it.get("title"), it.get("year"), it.get("path"),
                   json.dumps(meta), files or 0, now(), 1 if settings.get("monitor_new") else 0))
+        if strange:
+            db.log("info", say("{title} numbers its titles anew", title=app.title()), say("{n} titles got the numbers of others, probably after {title} was set up again. Napisync forgot their results, and they are monitored only if new titles are. Choose again what to monitor.", n=strange, title=app.title()))
         roots = {library.root_of(r["path"]) for r in db.q("SELECT path FROM items WHERE app=?", (app,))} if touch else ()
         if touch and not any(library.hangs(r) for r in roots if r):
             try:
@@ -616,6 +640,7 @@ class Engine:
             episode = min((e.get("episodeNumber", 0) for e in fe), default=0)
             ep_ids = json.dumps(sorted(e["id"] for e in fe if e.get("id")))
             ep_title = " / ".join(e.get("title") or "" for e in fe if e.get("title"))[:300]
+            db.x("DELETE FROM files WHERE app=? AND file_id=? AND item_id!=?", (app, fid, item_id))      # the number was another title's
             db.x("INSERT INTO files (app, file_id, item_id, label, season, episode, path, size, audio, arr_subs, updated_at, "
                  "ep_ids, ep_title) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(app, file_id) DO UPDATE SET "
                  "label=excluded.label, season=excluded.season, episode=excluded.episode, path=excluded.path, "

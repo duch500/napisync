@@ -142,7 +142,7 @@ def _version(checksum, rows, until):
 
 def back(cid):
     """What undoing a change would do: {"now", "then": a version, "lines": [[now, then], ...], "again", "conflict", "blocked"}, or None."""
-    rows = db.q("SELECT o.* FROM changes c JOIN changes o ON o.app=c.app AND o.file_id=c.file_id WHERE c.id=? AND o.status!='pending' "
+    rows = db.q("SELECT o.* FROM changes c JOIN changes o ON o.app=c.app AND (o.file_id=c.file_id OR (c.file_id IS NULL AND o.path=c.path)) WHERE c.id=? AND o.status!='pending' "
                 "AND o.kind!='strip_cc' ORDER BY o.id", (cid,))
     for r in rows:
         r["files"] = (db.jload(r["extra"], {}) or {}).get("files") or []

@@ -110,7 +110,7 @@ class WhisperBackend:
         try:
             root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
             self._proc = subprocess.Popen([sys.executable, "-m", "app.asr_worker", addr, EXTRA_MODEL_DIR], cwd=root,
-                                          stdin=subprocess.PIPE, env=dict(os.environ, WHISPER_MODEL_DIR=MODEL_DIR))
+                                          stdin=subprocess.PIPE, env={**settings.without_keys(os.environ), "WHISPER_MODEL_DIR": MODEL_DIR})
             self._proc.stdin.write((key.hex() + "\n").encode())
             self._proc.stdin.close()
             sock = getattr(getattr(listener, "_listener", None), "_socket", None)

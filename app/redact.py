@@ -9,13 +9,14 @@ from .words import say
 HIDDEN = "[***]"
 _PARAM = re.compile(r"(?i)\b(api_?key|x-[a-z-]*(?:key|token)|token|password)(\"?'?\s*[=:]\s*\"?'?)[^&\s\"',;}]+")
 _URL_KEY = re.compile(r"(?i)([?&](?:key|access_token|sig)=)[^&\s\"'\\,;}]+")      # what others call it in an address
+_IN_ADDRESS = re.compile(r"(?i)\b([a-z][a-z0-9+.-]{0,20}://)[^/\s@\"'<>]{1,300}@")      # http://user:password@server
 _GOOGLE = re.compile(r"\b(?:AIza|AQ\.)[\w-]{20,}")
 OLD = (("activity", "message"), ("results", "detail"), ("results", "verdict"), ("results", "source"), ("files", "detail"),
        ("files", "verdict"), ("files", "source"), ("changes", "extra"), ("planned", "extra"))
 
 
 def _keys(text):
-    return _GOOGLE.sub(HIDDEN, _URL_KEY.sub(lambda m: m.group(1) + HIDDEN, text))
+    return _GOOGLE.sub(HIDDEN, _IN_ADDRESS.sub(lambda m: f"{m.group(1)}{HIDDEN}@", _URL_KEY.sub(lambda m: m.group(1) + HIDDEN, text)))
 
 
 def clean_database():

@@ -109,6 +109,26 @@ def fixed_path(video, lang, ext):
     return next((p for p in made if os.path.lexists(p)), made[0])
 
 
+OFF_LIMITS = ("/etc", "/proc", "/sys", "/dev", "/boot", "/usr", "/bin", "/sbin", "/lib")
+
+
+def in_library(path):
+    """Raises unless this can be a place in the library. Paths come from Sonarr and Radarr, and somebody else may put links into
+    the folders. A folder of the library that is itself a link is fine, as long as it doesn't lead to the program's own files."""
+    folder = os.path.realpath(os.path.dirname(path) or ".")
+    own = [os.path.realpath(p) for p in (db.CONFIG_DIR, os.path.dirname(os.path.dirname(os.path.abspath(__file__))), *OFF_LIMITS)]
+    if ".." in path.split("/") or any(folder == p or folder.startswith(p + os.sep) for p in own):
+        raise RuntimeError(say("{basename} isn't in the library, so it stays as it is", basename=os.path.basename(path)))
+
+
+def backups_of(folder):
+    """The backup folder of a film's folder. Raises when it's a link: what is behind it isn't Napisync's."""
+    path = os.path.join(folder, BACKUP_DIR)
+    if os.path.islink(path):
+        raise CantCut(say("The {x} folder next to the video is a symbolic link, so nothing was changed.", x=BACKUP_DIR))
+    return path
+
+
 def writable(path):
     d = os.path.dirname(path) or "."
     return os.path.isdir(d) and os.access(d, os.W_OK)
@@ -125,10 +145,12 @@ def _read(path):
     if os.path.islink(path):
         raise RuntimeError(say("{basename} is a symbolic link, so it stays as it is", basename=os.path.basename(path)))
     try:
-        with open(path, "rb") as f:
+        with subs.ordinary(path) as f:
             if os.fstat(f.fileno()).st_size > MAX_BYTES:
                 raise RuntimeError(say("{basename} is too big for subtitles, so it stays as it is", basename=os.path.basename(path)))
             return f.read()
+    except subs.Unsure as e:
+        raise RuntimeError(f"{os.path.basename(path)}: {e}") from None
     except FileNotFoundError:
         if not os.path.isdir(os.path.dirname(path) or "."):
             raise
@@ -167,8 +189,17 @@ def _sync_folder(folder):
             os.close(fd)
 
 
+def _fresh(path):
+    """A new file to write into. Whatever has this name goes away first; a link is never followed."""
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass
+    return os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0), 0o666), "wb")
+
+
 def _write_through(path, data):
-    with open(path, "wb") as f:
+    with _fresh(path) as f:
         f.write(data)
         f.flush()
         os.fsync(f.fileno())
@@ -190,6 +221,7 @@ def _unlink(path):
 
 def _switch(cid, path, data, before):
     """path becomes `data` (None: it goes away), if it still is what it was: `before`, a checksum."""
+    in_library(path)
     if data is None:
         if sha(_read(path)) != before:
             raise Changed(path)
@@ -204,11 +236,27 @@ def _switch(cid, path, data, before):
             pass
         if sha(_read(path)) != before:
             raise Changed(path)
-        os.replace(tmp, path)
+        if before is None:
+            _place(tmp, path)
+        else:
+            os.replace(tmp, path)
     except BaseException:
         _unlink(tmp)
         raise
     _sync_folder(os.path.dirname(path))
+
+
+def _place(tmp, path):
+    """The new file gets its name, unless somebody else's file has got it in this very moment."""
+    try:
+        os.link(tmp, path)
+    except FileExistsError:
+        if not os.path.samefile(tmp, path):       # a network share can do it, lose the answer and try again
+            raise Changed(path) from None
+    except OSError:          # no hardlinks on this disk
+        os.replace(tmp, path)
+        return
+    _unlink(tmp)
 
 
 def originals():
@@ -597,6 +645,8 @@ def waiting_orders():
 
 def rename(old, new):
     guard(say("renaming a subtitle file"))
+    in_library(old)
+    in_library(new)
     os.rename(old, new)
 
 
@@ -698,7 +748,7 @@ def _settle_cut(ch, extra):
 def _copy_without(video, tmp, step):
     """Write the copy. (markers renamed, its checksum, the original's stat)"""
     done, found, sums = 0, 0, hashlib.sha256()
-    with open(video, "rb") as src, open(tmp, "wb") as out:
+    with open(video, "rb") as src, _fresh(tmp) as out:
         st = os.fstat(src.fileno())
         for data, n in cc.without(src, st.st_size):
             out.write(data)
@@ -743,6 +793,8 @@ def strip_cc(app, item_id, file_id, video, step=lambda part: None, batch=None):
     guard(say("cutting CC out of the video"))
     if os.path.islink(video):
         raise CantCut(say("The video file is a symbolic link."))
+    in_library(video)
+    backups_of(os.path.dirname(video))
     st = os.stat(video)
     if st.st_nlink > 1:
         raise CantCut(say("The video file has a second link (hardlink), probably in the download folder. The change would take up the space twice."))
@@ -768,7 +820,7 @@ def strip_cc(app, item_id, file_id, video, step=lambda part: None, batch=None):
             guard(say("cutting CC out of the video"))       # switched on a moment ago?
             if _same_file(os.stat(video)) != _same_file(was):
                 raise Changed(video)
-            os.makedirs(os.path.dirname(bak), exist_ok=True)
+            os.makedirs(backups_of(folder), exist_ok=True)
             try:
                 os.link(video, bak)
             except OSError:           # no hardlinks on this disk
@@ -789,12 +841,22 @@ def strip_cc(app, item_id, file_id, video, step=lambda part: None, batch=None):
     return cid
 
 
+def _own_place(bak):
+    """A kept film has to lie in a real backup folder of the library, not behind a link."""
+    try:
+        in_library(bak)
+        backups_of(os.path.dirname(os.path.dirname(bak)))
+    except RuntimeError as e:
+        raise CantRestore(str(e)) from None
+
+
 def _restore_cut(ch, extra):
     video, bak = ch["path"], extra.get("original") or ""
     if not os.path.isdir(os.path.dirname(video)):
         raise CantRestore(say("The folder of the movie is gone."))
     if not os.path.isfile(bak):
         raise CantRestore(say("The backup of the original is gone."))
+    _own_place(bak)
     if os.path.exists(video) and not _is(video, extra.get("new")):
         raise CantRestore(say("The video has since been replaced outside Napisync, so nothing was changed. The original is still in the {x} folder next to the video.", x=BACKUP_DIR))
     if os.path.exists(video) and not _good_copy(bak, extra.get("size")):
@@ -876,6 +938,7 @@ def drop_original(change_id):
         raise CantRestore(why)
     size = os.path.getsize(bak) if os.path.isfile(bak) else 0
     if size:
+        _own_place(bak)
         os.remove(bak)
     _drop_folder(os.path.dirname(bak))
     db.x("UPDATE changes SET status='expired' WHERE id=?", (change_id,))
@@ -885,7 +948,8 @@ def drop_original(change_id):
 def _set_video_aside(path):
     """Move a video into the backup folder next to it (a rename: nothing is copied). Returns where it is."""
     guard(say("moving a file to the backup"))
-    folder = os.path.join(os.path.dirname(path), BACKUP_DIR)
+    in_library(path)
+    folder = backups_of(os.path.dirname(path))
     os.makedirs(folder, exist_ok=True)
     name = f"{time.strftime('%Y%m%d-%H%M%S')}.{os.path.basename(path)}"
     dest, n = os.path.join(folder, name), 1
@@ -943,8 +1007,10 @@ def _restore_moved(ch, extra):
         raise CantRestore(say("The backup of the original is gone."))
     if ch["kind"] != "remove_embedded" and ch["path"] and os.path.isfile(ch["path"]):
         if ch["path"] not in [o for o, _ in moved]:
+            in_library(ch["path"])
             os.remove(ch["path"])
     for orig, bak in moved:
+        in_library(orig)
         os.replace(bak, orig)
         _note(os.path.dirname(bak))
     db.x("UPDATE changes SET status='restored' WHERE id=?", (ch["id"],))
@@ -969,7 +1035,7 @@ def cleanup(video_days):
     return n
 
 
-VIDEO_EXT = (".mkv", ".mp4", ".m4v", ".avi", ".ts", ".m2ts", ".mov", ".wmv", ".webm")
+VIDEO_EXT = media.VIDEO_EXTS
 
 
 def _own_copies():
@@ -1001,7 +1067,7 @@ def _copies_of(ch):
 def _delete(path):
     """Its size, 0 if it wasn't there, None if it can't be deleted or the disk isn't there to ask."""
     folder = os.path.dirname(path)
-    if os.path.basename(folder) == BACKUP_DIR and not os.path.isdir(os.path.dirname(folder)):
+    if os.path.basename(folder) == BACKUP_DIR and (os.path.islink(folder) or not os.path.isdir(os.path.dirname(folder))):
         return None
     try:
         size = os.lstat(path).st_size

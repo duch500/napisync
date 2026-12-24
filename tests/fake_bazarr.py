@@ -28,7 +28,7 @@ class FakeBazarr:
         self.lock = threading.Lock()
 
     def install(self):
-        bazarr.httpx.request = self.request
+        bazarr.net.request = self.request
         bazarr.POLL = .05
         return self
 

@@ -1,6 +1,7 @@
 """Settings stored in the database, with environment-variable overrides for secrets."""
 import json
 import os
+import posixpath
 import re
 import secrets
 import time
@@ -150,6 +151,12 @@ def _secret_file(var):
         with open(path) as f:
             return f.read().strip()
     return None
+
+
+def without_keys(env):
+    """The environment for a program that has no use for keys and addresses."""
+    no = {v + end for v in ENV_OVERRIDES.values() for end in ("", "_FILE")} - {"WHISPER_DEVICE"}
+    return {k: v for k, v in env.items() if k not in no}
 
 
 def env_value(key):
@@ -309,7 +316,8 @@ def map_path(path, key="path_mappings", text=None):
         return None
     for src, dst in path_mappings(key, text):
         if path == src or path.startswith(src + "/"):
-            return dst + path[len(src):]
+            rest = path[len(src):]
+            return dst + (posixpath.normpath("/" + rest) if ".." in rest.split("/") else rest)      # never above that folder
     return path
 
 

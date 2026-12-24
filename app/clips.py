@@ -50,6 +50,20 @@ def save(app, file_id, m):
     os.replace(p + ".tmp", p)
 
 
+def _densest(near):
+    """The line with the most text in the seconds after it."""
+    near = sorted(near, key=lambda c: c.start)
+    size, best, end, text = [min(80, len(c.plain)) for c in near], None, 0, 0
+    for i, c in enumerate(near):
+        while end < len(near) and near[end].start < c.start + LENGTH - 2:
+            text += size[end]
+            end += 1
+        if best is None or text > best[0]:
+            best = (text, c)
+        text -= size[i]
+    return best and best[1]
+
+
 def moments(cues, duration):
     """Where to cut: the densest dialogue near the start, the middle and the end. Seconds, in order."""
     if duration <= LENGTH * COUNT:
@@ -58,7 +72,7 @@ def moments(cues, duration):
     for k in range(COUNT):
         want = duration * (.06 + .88 * k / (COUNT - 1))
         near = [c for c in cues if abs(c.start - want) < duration * .07 and c.start < duration - LENGTH]
-        at = max(near, default=None, key=lambda c: sum(min(80, len(x.plain)) for x in near if c.start <= x.start < c.start + LENGTH - 2))
+        at = _densest(near)
         t = min(max(0.0, at.start - 1.5 if at else want), duration - LENGTH)
         if not out or t >= out[-1] + LENGTH:
             out.append(round(t, 2))
@@ -72,6 +86,8 @@ def lines(sub, times):
 
 
 def cut(video, audio_n, t, dest):
+    if not kept.room():
+        raise RuntimeError(say("There isn't enough free space on the disk with Napisync's data."))
     tmp = dest + ".tmp"
     r = media.run(["ffmpeg", "-nostdin", "-v", "error", "-threads", "2", "-ss", f"{t:.3f}", "-t", str(LENGTH), "-i", video,
                    "-map", "0:V:0", "-map", f"0:a:{int(audio_n)}", "-sn", "-dn", "-map_metadata", "-1", "-map_chapters", "-1",

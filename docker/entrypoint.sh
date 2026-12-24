@@ -13,10 +13,10 @@ if [ "$(id -u)" = "0" ]; then
   mkdir -p /config
   # Fix ownership where needed, but never refuse to start over it: with all capabilities dropped,
   # root can't read folders it doesn't own (e.g. an old /config/.cache).
-  chown "${PUID}:${PGID}" /config 2>/dev/null || true
-  find /config -xdev \( ! -user "${PUID}" -o ! -group "${PGID}" \) -exec chown "${PUID}:${PGID}" {} + 2>/dev/null || true
+  chown -h "${PUID}:${PGID}" /config 2>/dev/null || true
+  find /config -xdev \( ! -user "${PUID}" -o ! -group "${PGID}" \) -exec chown -h "${PUID}:${PGID}" {} + 2>/dev/null || true
   chown "${PUID}:${PGID}" /tmp/.cache /tmp/hf 2>/dev/null || true
-  export HOME=/config
+  export HOME=/tmp      # nothing that lies in /config is ever taken for somebody's settings
   exec setpriv --reuid="${PUID}" --regid="${PGID}" --clear-groups --no-new-privs $CMD
 fi
 

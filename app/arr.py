@@ -1,7 +1,7 @@
 """Thin read-only clients for the Sonarr and Radarr v3 APIs. Subarr never changes anything in Sonarr/Radarr."""
 import httpx
 
-from . import settings
+from . import net, settings
 
 
 class ArrError(Exception):
@@ -23,8 +23,8 @@ class ArrClient:
         if not self.configured:
             raise ArrError(f"{self.app.title()} is not configured")
         try:
-            r = httpx.request(method, f"{self.url}/api/v3{path}",
-                              headers={"X-Api-Key": self.api_key}, timeout=kw.pop("timeout", 60), **kw)
+            r = net.request(method, f"{self.url}/api/v3{path}",
+                            headers={"X-Api-Key": self.api_key}, timeout=kw.pop("timeout", 60), **kw)
         except httpx.HTTPError as e:
             raise ArrError(f"{self.app.title()} unreachable: {e.__class__.__name__}") from None
         if r.status_code >= 400:
@@ -40,7 +40,7 @@ class ArrClient:
         return self._req("GET", path, params=params or None)
 
     def status(self):
-        return self.get("/system/status")
+        return self._req("GET", "/system/status", timeout=15)
 
     def tags(self):
         return self.get("/tag") or []

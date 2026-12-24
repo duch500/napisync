@@ -5,6 +5,7 @@ Re-timing keeps everything else in the file as it was: ASS styling and typesetti
 import collections
 import os
 import re
+import stat
 import unicodedata
 from dataclasses import dataclass, field
 
@@ -14,6 +15,7 @@ MUSIC = re.compile(r"[♪♫#¶]")
 # an opening sign ends the search for the closing one, or a line full of them would take minutes
 TAG = re.compile(r"<[^<>]+>|\{[^{}]*\}")
 BRACKETED = re.compile(r"\[[^\[\]]*\]|\([^()]*\)")
+MAX_CUES = 100_000                # some 1500 in a film; with every letter of a song on its own, tens of thousands
 MAX_BYTES = 20 * 1024 * 1024      # a long film has some 200 KB; anime with drawings a few MB
 SPEAKER = re.compile(r"^\s*(?:-\s*)?[A-Z][A-Z0-9 .'’-]{1,24}:\s*")
 NONWORD = re.compile(r"[^\w\s']+", re.UNICODE)
@@ -293,9 +295,18 @@ def check_size(size):
         raise Unsure(say("the file is {size} MB, too much for subtitles (at most {x} MB)", size=f"{size / 1024 / 1024:.0f}", x=MAX_BYTES // 1024 // 1024))
 
 
+def ordinary(path):
+    """The file opened for reading. A pipe or a device isn't one: reading it could wait for ever."""
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        raise Unsure(say("this isn't an ordinary file"))
+    return os.fdopen(fd, "rb")
+
+
 def read(path):
     """A subtitle file's bytes, unless it's far too big to be one."""
-    with open(path, "rb") as f:
+    with ordinary(path) as f:
         check_size(os.fstat(f.fileno()).st_size)
         return f.read()
 
@@ -306,6 +317,8 @@ def load(path, lang=None):
 
 def parse(text, fmt="srt"):
     sub = _parse(text, fmt)
+    if len(sub.cues) > MAX_CUES:
+        raise Unsure(say("the file has {n} lines, too many for subtitles", n=len(sub.cues)))
     if sub.unread and not sub.cues:
         raise Unsure(say("no time in the file can be read"))
     return sub
@@ -420,7 +433,7 @@ def dump_srt(cues):
 def _parse_vtt(text):
     blocks = re.split(r"\n\s*\n", text.strip())
     header = [blocks[0]] if blocks and blocks[0].lstrip().startswith("WEBVTT") else []
-    cues, unread = [], 0
+    cues, unread, more = [], 0, []        # more: (cue, the rest of its text)
     for block in blocks[len(header):]:
         lines = block.split("\n")
         if lines[0].startswith(("NOTE", "STYLE", "REGION")):
@@ -437,9 +450,13 @@ def _parse_vtt(text):
             cue = Cue(t[0], t[1], "", {"id": "" if cue else "\n".join(before), "settings": t[2]}) if t else Cue(0, 0, "")
             before = []
         if cue is None and cues:      # a blank line inside a cue: the rest of its text
-            cues[-1].text += "\n" + block.strip()
+            if not more or more[-1][0] is not cues[-1]:
+                more.append((cues[-1], []))
+            more[-1][1].append(block.strip())
         else:
             _vtt_text(cues, cue, before)
+    for cue, rest in more:
+        cue.text = "\n".join([cue.text, *rest])
     cues = [c for c in cues if c.extra]      # those with an unreadable time are only counted
     cues.sort(key=lambda c: c.start)
     return Subtitle("vtt", cues, header=header or ["WEBVTT"], unread=unread)

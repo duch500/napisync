@@ -29,7 +29,7 @@ import time
 
 import httpx
 
-from . import features, settings
+from . import features, net, settings
 
 ME, OTHER = "subarr", "dubbarr"
 LOCK_TTL = 3 * 3600          # a lock that's never released (crash) expires
@@ -66,7 +66,7 @@ def _req(method, path, timeout=5, base=None, key_=None, **kw):
     if not (base and k):
         return None
     try:
-        return httpx.request(method, base + path, headers={"X-Api-Key": k}, timeout=timeout, **kw)
+        return net.request(method, base + path, headers={"X-Api-Key": k}, timeout=timeout, **kw)
     except httpx.HTTPError as e:
         log.info("%s unreachable: %s", OTHER, e.__class__.__name__)
         return None

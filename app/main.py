@@ -16,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
 
-from . import arr, asr, auth, bazarr, clips, db, features, history, i18n, languages, logs, notify, pathfind, peer, plex, redact, report, results, settings, sync, vocab, writer
+from . import arr, asr, auth, bazarr, clips, db, features, history, i18n, kept, languages, logs, net, notify, pathfind, peer, plex, redact, report, results, settings, sync, vocab, writer
 from .engine import JOB_NAMES, engine, job_text
 from .i18n import say
 
@@ -143,6 +143,8 @@ async def security(request: Request, call_next):
     request.state.user = None
     request.state.csrf = request.cookies.get(auth.CSRF_COOKIE) or auth.new_csrf()
 
+    if path.startswith("/api/peer/") and not peer.configured():
+        return JSONResponse({"error": "not connected"}, status_code=404)       # Dubbarr isn't set up here
     if path.startswith("/api/webhook/"):
         if not auth.webhook_ok(request):
             return JSONResponse({"error": i18n.t("missing or wrong X-Webhook-Token header")}, status_code=401)
@@ -180,6 +182,9 @@ async def security(request: Request, call_next):
         "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
         "script-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'")
     return response
+
+
+app.add_middleware(net.Limit)       # the last one added is the first to see a request
 
 
 @app.exception_handler(Exception)
@@ -1566,12 +1571,12 @@ async def api_test(request: Request, app_name: str):
         return JSONResponse({"ok": False, "error": i18n.tr(str(e))}, 400)
     if app_name == "dubbarr":
         try:
-            return {"ok": True, "version": peer.hello(url, key).get("version", "?")}
+            return {"ok": True, "version": (await asyncio.to_thread(peer.hello, url, key)).get("version", "?")}
         except (RuntimeError, ValueError) as e:
             return JSONResponse({"ok": False, "error": i18n.tr(str(e))}, 400)
     if app_name == "bazarr":
         try:
-            st = bazarr.Bazarr(url, key).status() or {}
+            st = await asyncio.to_thread(bazarr.Bazarr(url, key).status) or {}
             return {"ok": True, "version": st.get("bazarr_version", "?")}
         except bazarr.BazarrError as e:
             return JSONResponse({"ok": False, "error": i18n.tr(str(e))}, 400)
@@ -1579,7 +1584,7 @@ async def api_test(request: Request, app_name: str):
         ok, text = await asyncio.to_thread(plex.test_jellyfin, url, key, str(data["mappings"])[:4000] if data.get("mappings") is not None else None)
         return {"ok": True, "version": text} if ok else JSONResponse({"ok": False, "error": text}, 400)
     try:
-        st = arr.client(app_name, url, key).status() or {}
+        st = await asyncio.to_thread(arr.client(app_name, url, key).status) or {}
         return {"ok": True, "version": st.get("version", "?")}
     except arr.ArrError as e:
         if str(e).endswith("HTTP 401"):
@@ -1589,7 +1594,7 @@ async def api_test(request: Request, app_name: str):
 
 @app.post("/api/settings/test-notify")
 async def api_test_notify(request: Request):
-    ok = notify.send("digest", say("test message"), say("If you can see this, notifications work."), force=True)
+    ok = await asyncio.to_thread(notify.send, "digest", say("test message"), say("If you can see this, notifications work."), force=True)
     return {"ok": ok}
 
 
@@ -1701,10 +1706,8 @@ def _cover(app_name, item_id, remote, kind):
     if not (os.path.isfile(path) and time.time() - os.path.getmtime(path) < 7 * 86400):
         c = arr.client(app_name)
         try:
-            import httpx
-            r = httpx.get(f"{c.url}/api/v3/mediacover/{item_id}/{remote}", headers={"X-Api-Key": c.api_key},
-                          timeout=30)
-            if r.status_code == 200 and r.headers.get("content-type", "").startswith("image/") and len(r.content) < 15_000_000:
+            r = net.request("GET", f"{c.url}/api/v3/mediacover/{item_id}/{remote}", headers={"X-Api-Key": c.api_key}, timeout=30, limit=15_000_000)
+            if r.status_code == 200 and r.headers.get("content-type", "").startswith("image/") and kept.room():
                 os.makedirs(POSTER_DIR, exist_ok=True)
                 with open(path + ".tmp", "wb") as fh:
                     fh.write(r.content)

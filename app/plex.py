@@ -5,7 +5,7 @@ import re
 
 import httpx
 
-from . import db, i18n, settings
+from . import db, i18n, net, settings
 
 log = logging.getLogger("subarr.mediaserver")
 
@@ -23,13 +23,13 @@ def _plex(path):
     folder = os.path.dirname(settings.map_path(path, "plex_path_mappings"))
     headers = {"X-Plex-Token": token, "Accept": "application/json"}
     try:
-        r = httpx.get(f"{url}/library/sections", headers=headers, timeout=15)
+        r = net.request("GET", f"{url}/library/sections", headers=headers, timeout=15)
         r.raise_for_status()
         for d in r.json().get("MediaContainer", {}).get("Directory", []):
             for loc in d.get("Location", []):
                 root = loc.get("path", "").rstrip("/")
                 if root and (folder == root or folder.startswith(root + "/")):
-                    httpx.get(f"{url}/library/sections/{d['key']}/refresh",
+                    net.request("GET", f"{url}/library/sections/{d['key']}/refresh",
                               params={"path": folder}, headers=headers, timeout=15).raise_for_status()
                     return
     except (httpx.HTTPError, ValueError) as e:
@@ -51,7 +51,7 @@ def _jellyfin_at(url=None, key=None):
 def ask_descriptions(app, url, headers):
     """{("tmdb", "123"): text} of every film or series, in the language of the Jellyfin library. Asks its database, not the disks."""
     kind = "Series" if app == "sonarr" else "Movie"
-    r = httpx.get(f"{url}/Items", headers=headers, timeout=30, params={
+    r = net.request("GET", f"{url}/Items", headers=headers, timeout=30, params={
         "recursive": "true", "includeItemTypes": kind, "fields": "Overview,ProviderIds", "enableImages": "false"})
     r.raise_for_status()
     out = {}
@@ -89,7 +89,7 @@ KINDS = {"radarr": "Movie", "sonarr": "Episode"}
 def compare_paths(url, headers, mappings=None):
     """(agree, in words): does Jellyfin know the files by the paths it will be told? It answers "fine" even to a path it
     has never heard of. Asks its database and ours, not the disks."""
-    r = httpx.get(f"{url}/Items", headers=headers, timeout=60, params={
+    r = net.request("GET", f"{url}/Items", headers=headers, timeout=60, params={
         "recursive": "true", "includeItemTypes": ",".join(KINDS.values()), "fields": "Path", "enableImages": "false",
         "enableUserData": "false"})
     r.raise_for_status()
@@ -150,7 +150,7 @@ def _jellyfin(path):
     # Jellyfin sees the same files as Plex in most setups; reuse the Plex path mappings
     jpath = settings.map_path(path, "plex_path_mappings")
     try:
-        httpx.post(f"{url}/Library/Media/Updated", headers=headers,
+        net.request("POST", f"{url}/Library/Media/Updated", headers=headers,
                    json={"Updates": [{"Path": jpath, "UpdateType": "Modified"}]}, timeout=15).raise_for_status()
     except (httpx.HTTPError, httpx.InvalidURL) as e:
         log.warning("jellyfin refresh failed: %s", _why(e))

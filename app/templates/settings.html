@@ -119,7 +119,7 @@
   <div class="f t"><div><label for="ev-{{ k }}">{{ n }}</label></div><span class="sw"><input type="checkbox" id="ev-{{ k }}" name="notify_events" value="{{ k }}" {{ 'checked' if k in s.notify_events }}><i></i></span></div>{% endfor %}</div>
 
 <div class="card" data-sec="sec"><h2>{{ _('Login') }}</h2>
-  {{ sel('auth_method', _('Login method'), (('forms',_('Form')),('basic',_('Browser window (Basic)')),('external',_('External (reverse proxy)')))) }}
+  {{ sel('auth_method', _('Login method'), (('forms',_('Form')),('basic',_('Browser window (Basic)')),('external',_('External (reverse proxy)'))), _('“External” switches off Napisync\'s own login: whoever reaches its port gets in. Only for a proxy that checks the user itself, with the port closed to everybody else.')) }}
   {{ sel('auth_required', _('Require login'), (('enabled',_('Always')),('disabled_for_local',_('Outside the local network'))), _('Without a login, every device in your network can change your files and settings.')) }}
   {{ inp('local_names', _('Names of the server'), help=_('Your own names Napisync is opened under, separated by commas. Without a login it opens only under an IP address, a local name such as nas or nas.lan, and the names given here.'), ph='napisync.example.com') }}</div>
 <div class="card" data-sec="sec"><h2>{{ _('Change the account') }}</h2>

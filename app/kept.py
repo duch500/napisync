@@ -4,12 +4,22 @@ Only a cache: anything here may be deleted at any time. A film that changed (siz
 import hashlib
 import logging
 import os
+import shutil
 import time
 
-from . import db
+from . import db, subs
 
 log = logging.getLogger("subarr.kept")
 MAX_BYTES = 200 * 1024 * 1024
+FREE = 300 * 1024 * 1024       # what copies for convenience leave free: the database and the originals need it more
+
+
+def room():
+    """May something that can be made again be kept on the disk with Napisync's own data?"""
+    try:
+        return shutil.disk_usage(db.CONFIG_DIR).free > FREE
+    except OSError:
+        return False
 
 
 def root():
@@ -30,7 +40,7 @@ def get(path, n, fmt):
 
 
 def put(path, n, fmt, data):
-    if not data:
+    if not data or len(data) > subs.MAX_BYTES or not room():
         return
     try:
         os.makedirs(root(), exist_ok=True)

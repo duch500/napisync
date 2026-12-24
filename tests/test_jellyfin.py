@@ -32,7 +32,7 @@ def get(url, params=None, **kw):
     return plex.httpx.Response(200, json={"Items": items, "TotalRecordCount": len(items)}, request=plex.httpx.Request("GET", url))
 
 
-plex.httpx.post, plex.httpx.get = post, get
+plex.net.request = lambda method, url, **kw: (post if method == "POST" else get)(url, **kw)
 settings.set("jellyfin_url", "http://jellyfin.test")
 settings.set("jellyfin_api_key", "sekretny-klucz")
 settings.set("plex_path_mappings", "/data/media=/media")

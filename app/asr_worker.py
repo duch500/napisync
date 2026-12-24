@@ -50,14 +50,12 @@ def serve(conn, model_dir, extra_dir):
             k = (arg["model"], arg["device"])
             if key != k:
                 from faster_whisper import WhisperModel
+
+                from . import models
                 model = None
                 kw = {"device": arg["device"], "compute_type": "float16" if arg["device"] == "cuda" else "int8",
                       "cpu_threads": arg["cpu_threads"]}
-                try:  # baked into the image: no network needed
-                    model = WhisperModel(arg["model"], local_files_only=True, download_root=model_dir, **kw)
-                except Exception:  # noqa: BLE001 - another size: fetch it once into /config/models
-                    os.makedirs(extra_dir, exist_ok=True)
-                    model = WhisperModel(arg["model"], download_root=extra_dir, **kw)
+                model = WhisperModel(models.folder(arg["model"], model_dir, extra_dir), **kw)
                 key = k
             full = arg["full"]
             segs, info = model.transcribe(

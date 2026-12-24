@@ -295,6 +295,8 @@ def value(key, v):
         return ", ".join(t(DAYS[d]).lower() if ui() == "pl" else DAYS[d] for d in v or [] if d in range(7)) or t("none")
     if key == "notify_events":
         return ", ".join(t(EVENTS[e]).lower() if e in EVENTS else e for e in v or []) or t("nothing")
+    if key.endswith("_url") and v:
+        return re.sub(r"://[^/@]*@", "://•••@", str(v))        # http://user:password@server
     if isinstance(v, (bool, str, type(None))):
         return t(_SHOWN[v]) if v in _SHOWN else v
     return num(v)
