@@ -19,6 +19,7 @@ SDH_WORDS = re.compile(r"\b(sdh|cc|hi|hoh|hearing|deaf|closed caption)")
 FLAG_WORDS = {"forced": "forced", "foreign": "forced", "sdh": "sdh", "hi": "sdh", "cc": "sdh", "default": "default"}
 TMP_DIR = os.environ.get("SUBARR_TMP") or None
 SR = 16000
+LONGEST = 24 * 3600     # seconds: nothing in a library lasts longer, whatever its header says
 
 
 def run(cmd, timeout=600):

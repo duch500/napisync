@@ -926,6 +926,8 @@ class Engine:
         pick = sorted(tagged, key=lambda s: (s["sdh"], len(s["tags"]), s["path"])) or untagged
         src = None
         if pick:
+        if info["duration"] > media.LONGEST:
+            return None, say("The file says it lasts {x} hours, which can't be true, so it wasn't measured. It may be damaged.", x=round(info["duration"] / 3600))
             s = pick[0]
             src = {"kind": "sidecar", "path": s["path"], "fmt": "ass" if s["fmt"] in ("ass", "ssa") else s["fmt"],
                    "lang": s["lang"] or target, "others": [x["path"] for x in tagged + untagged if x is not s]}
@@ -1062,6 +1064,36 @@ class Engine:
             langs = [c for c in langs if c not in judged]
         self.unsure = []      # results that need you: said at the end, when the other languages have had their say
         try:
+        if not self.begun(app, f, manual or forced or self.lane == "urgent"):
+            return
+        try:
+            self.measure_file(app, file_id, f, item, langs, manual, forced, lang)
+        finally:
+            self.ended(app, file_id)
+
+    # A file that brings the whole program down (out of memory, a crash in a library) would do it again after every restart.
+    # So it's written down before the work starts, and struck out when it ends in any way the program lives to see.
+    DEATHS = 2
+
+    def begun(self, app, f, asked):
+        """False: the program has died over this file too often, and nobody asked for it to be tried again."""
+        key, going = f"{app}:{f['file_id']}", settings.get("_checking") or {}
+        n = 0 if asked else going.get(key, 0)
+        if n >= self.DEATHS:
+            settings.set("_checking", {k: v for k, v in going.items() if k != key})
+            results.change(app, f["file_id"], when={r["status"] for r in results.rows(app, f["file_id"]).values()} - set(self.HANDS_OFF), status="error",
+                           sig=local_sig(settings.map_path(f["path"])), updated_at=now(), detail=say("Napisync was cut off {n} times while checking this file, so it leaves it alone. Press Check to try once more.", n=n))
+            self.refresh_item(app, f["item_id"])
+            return False
+        settings.set("_checking", {**going, key: n + 1})
+        return True
+
+    def ended(self, app, file_id):
+        going = settings.get("_checking") or {}
+        if going.pop(f"{app}:{file_id}", None):
+            settings.set("_checking", going)
+
+    def measure_file(self, app, file_id, f, item, langs, manual, forced, lang):
             for code in sorted(langs, key=lambda c: (c != original, c not in langs[:2], c == languages.home())):
                 if len(langs) > 1 and results.rows(app, file_id)[code]["status"] in self.HANDS_OFF:
                     continue

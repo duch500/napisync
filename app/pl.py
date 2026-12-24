@@ -1209,6 +1209,10 @@ MESSAGES = {
     "Previous version of the file": "Poprzednia wersja pliku",
     "Subtitles saved outside Napisync": "Napisy zapisane poza Napisync",
     "Files: {x}, {size}. These changes can't be undone any more.": "Pliki: {x}, {size}. Tych zmian nie da się już cofnąć.",
+    "The file says it lasts {x} hours, which can't be true, so it wasn't measured. It may be damaged.":
+        "Według nagłówka plik trwa {x} godz., co nie może być prawdą, więc nie został zmierzony. Może być uszkodzony.",
+    "Napisync was cut off {n} times while checking this file, so it leaves it alone. Press Check to try once more.":
+        "Napisync został {n} razy przerwany podczas sprawdzania tego pliku, więc go zostawia. Kliknij „Sprawdź”, żeby spróbować jeszcze raz.",
     "A path mapping looks wrong": "Mapowanie ścieżek wygląda na błędne",
     "{app} keeps files under {root}, and Napisync has {there} of those folders in that very place. But the mapping {line} sends it elsewhere. Remove that line in Settings if it isn't yours.":
         "{app} trzyma pliki w {root} i Napisync widzi tam {there} z tych folderów. Mapowanie {line} kieruje go jednak gdzie indziej. Jeśli to nie Twój wpis, usuń tę linię w Ustawieniach.",
