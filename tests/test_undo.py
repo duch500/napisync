@@ -116,6 +116,11 @@ with TestClient(app, base_url="http://localhost") as c:
           "a damaged copy is never put back")
 
     # -------------------------------------------------------------- Fix all: one batch
+    settings.set("second_language", "eng")
+    for n in (3, 4):          # English next to them, heard word for word: that makes the Polish result certain
+        T.write(f"{MEDIA}/{n}/F.en.srt", SAID)
+    check(post("/api/files/fix", app="radarr", ids=[3, 4]).json()["queued"] == 0, "never measured: nothing is corrected wholesale")
+    post("/api/files/check", app="radarr", ids=[3, 4])
     post("/api/files/fix", app="radarr", ids=[3, 4])
     batch = {r["batch"] for r in db.q("SELECT batch FROM changes WHERE file_id IN (3, 4)")}
     check(len(batch) == 1 and None not in batch and all(read(paths[n]) != first[n] for n in (3, 4)), f"fixed together -> {batch}")

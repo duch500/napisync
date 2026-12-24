@@ -206,7 +206,7 @@ def window_offset_timing(regions, cues, t0, length, search):
 # One number per spot is rough (half a dozen lines, each a few tenths off), so five of them can't tell a slow drift from a
 # jump. All matched lines of ten spots can: tried on the real noise of 200 episodes, no wrong answer in 450 made-up films.
 READ_SPOTS = 8           # fewer spots than this aren't read this way
-JUMP_WINS = 0.95         # a jump has one number more to play with, so it has to fit better than any ratio by this much
+JUMP_WINS = 0.9          # a jump has one number more to play with, so it has to fit better than any ratio by this much
 FREE_WINS = 0.85         # the same for a ratio nobody knows
 STRAY = 0.5              # a spot this far (seconds) from what the whole says doesn't belong to it
 
@@ -257,7 +257,7 @@ def odd_ratio(good):
     def slope(some):
         return theil_sen(np.concatenate([t for t, _ in some]), np.concatenate([o for _, o in some]))[1]
     b = slope(spots)
-    if abs(b) <= FPS_TOL or any(abs(slope(spots[:i] + spots[i + 1:]) - b) > FPS_TOL for i in range(len(spots))):
+    if abs(b) <= FPS_TOL or any(abs(slope(spots[:i] + spots[i + 1:]) - b) > max(FPS_TOL, abs(b) * .05) for i in range(len(spots))):
         return None
     bad, a = _fit(spots, 1 + b)
     return (a, b) if bad < FREE_WINS * min(_fit(spots, r)[0] for r in RATIOS) else None
@@ -482,12 +482,6 @@ class Checker:
                                         f"({fps_hint(b, (name, 1 + b))}).", self, offset=a, slope=b, fps=name))
                 if not self.accepted(a):
                     return firm(verdict("offset", f"Subtitles are {abs(a):.2f}s {'late' if a > 0 else 'early'} all the way through.", self, offset=a))
-            odd = odd_ratio(good)
-            if odd:
-                a, b = odd
-                if (np.abs(os_ - a - b * ts) > STRAY).sum() <= few:
-                    return firm(verdict("drift", f"Subtitles drift from {a + b * ts.min():+.2f}s to {a + b * ts.max():+.2f}s "
-                                        f"({fps_hint(b)}).", self, offset=a, slope=b))
         else:
             parts = [[w for w in good if (w["t"] < said[1]) == first] for first in (True, False)]
             mids = [statistics.median(o for w in p for _, o in w["pairs"]) for p in parts]
@@ -496,12 +490,17 @@ class Checker:
                 if segs:
                     return firm(verdict("cut", f"Subtitles were timed for a different cut: {len(segs)} parts "
                                         f"({', '.join('%+.1fs' % s['offset'] for s in segs)}).", self, segments=segs))
-        v = self.classify(good, tol)       # more than one jump
-        if v["kind"] == "cut":
-            return firm(v)
-        if v["kind"] in ("review", "unclear"):
-            return v
-        return verdict("review", f"The gap goes from {os_.min():+.2f}s to {os_.max():+.2f}s, and even {len(good)} spots don't "
+        odd = odd_ratio(good)
+        if odd:
+            a, b = odd
+            if (np.abs(os_ - a - b * ts) > STRAY).sum() <= few:
+                return firm(verdict("drift", f"Subtitles drift from {a + b * ts.min():+.2f}s to {a + b * ts.max():+.2f}s "
+                                    f"({fps_hint(b)}).", self, offset=a, slope=b))
+        if said:                           # it fits badly, but the same one every time: more than one jump?
+            v = self.classify(good, tol)
+            if v["kind"] == "cut" and len(v["segments"]) > 2:
+                return firm(v)
+        return verdict("unclear", f"The gap goes from {os_.min():+.2f}s to {os_.max():+.2f}s, and even {len(good)} spots don't "
                        "tell what kind of change would correct it.", self)
 
     def classify(self, good, tol):
@@ -531,8 +530,7 @@ class Checker:
                     return verdict("review", f"The gap changes slowly, from {os_[0]:+.2f}s to {os_[-1]:+.2f}s, but no "
                                    "framerate mix-up does that.", self)
                 if self.accepted(off):   # moving it would only bring the same doubt along
-                    worst = max(os_, key=lambda o: abs(o - off))
-                    return verdict("review", f"In sync at most spots ({off:+.2f}s), but {worst:+.2f}s at one of them.", self)
+                    return self.all_but_one(off, ts, os_)
                 late = "late" if off > 0 else "early"
                 return verdict("offset", f"Subtitles are {abs(off):.2f}s {late} all the way through.", self,
                                offset=off)
@@ -558,9 +556,8 @@ class Checker:
                            segments=segs)
         if segs is not None:       # no jump that is certain
             off = float(np.median(os_))
-            worst = max(os_, key=lambda o: abs(o - off))
             if self.accepted(off) and sum(not self.accepted(o) for o in os_) == 1:
-                return verdict("review", f"In sync at most spots ({off:+.2f}s), but {worst:+.2f}s at one of them.", self)
+                return self.all_but_one(off, ts, os_)
             if os_.max() - os_.min() <= 2 * tol:
                 return verdict("review", f"The gap varies from {os_.min():+.2f}s to {os_.max():+.2f}s: too much to call it in "
                                "sync, too little for another cut.", self)
@@ -568,6 +565,13 @@ class Checker:
                            "measured at one spot only, so it isn't certain.", self)
         kind = "unclear" if self.text_ok else "review"
         return verdict(kind, "The gaps don't follow a pattern that can be fixed by shifting or stretching.", self)
+
+    def all_but_one(self, off, ts, os_):
+        """Which spot is beyond the limit, and what the limit is: a difference that is within it is no reason to worry."""
+        early, late = self.limits
+        o, t = max(((o, t) for o, t in zip(os_, ts) if not self.accepted(o)), key=lambda x: max(x[0] - late, -early - x[0]))
+        return verdict("review", f"In sync at most spots ({off:+.2f}s), but {o:+.2f}s at {int(t // 60)}:{int(t % 60):02d}. "
+                       f"The limit is {late if o > 0 else -early:+.2f}s.", self)
 
     def find_cuts(self, good, tol, max_parts=3, max_probes=5, parts=None):
         """Group spots into runs with the same gap; locate each jump by checking in between.
@@ -687,17 +691,17 @@ def line_gap(ref, mine, t0, length, search):
         hits = np.searchsorted(d, d + 2 * TOGETHER, "right") - np.arange(d.size)   # pairs in [d, d + 2 * TOGETHER]
         k = int(np.argmax(hits))
         if best is None or hits[k] > best[0]:
-            best = (int(hits[k]), d[k] + TOGETHER, d, hits, near, r)
+            best = (int(hits[k]), d[k] + TOGETHER, d, hits, near, r, k)
     if best is None:
         return None
-    n1, at, d, hits, near, r = best
+    n1, at, d, hits, near, r, k = best
     n = min(a.size, int(((near >= t0 + at) & (near <= t0 + length + at)).sum()))
     away = np.abs(d + TOGETHER - at) > 1.5
     n2 = int(hits[away].max()) if away.any() else 0
     chance = a.size * near.size / (length + 2 * search) * 2 * TOGETHER
     if n1 < 8 or n1 < 0.5 * n or n1 < 1.5 * n2 or (n1 - chance) / max(1.0, chance) ** 0.5 < 4:
         return None
-    return float(np.median(d[np.abs(d - at) <= TOGETHER])) * r, n1, n
+    return float(np.median(d[k:k + n1])) * r, n1, n       # by number: identical times may sit exactly on the edge
 
 
 CONTRADICTION = 0.6  # the audio and the other subtitle may differ by this much (seconds): both are measured roughly
@@ -765,6 +769,16 @@ class LineChecker(Checker):
             return verdict("review", f"The two subtitles line up at only {len(good)} of {len(self.windows)} spots: "
                            "one of them may be for another film or cut.", self)
         return self.classify(good, self.tol)
+
+
+def same_times(a, b):
+    """Do nearly all lines of two subtitles start at the very same moment? Then one was made from the other."""
+    x, y = (np.unique([round(c.start, 2) for c in s.cues]) for s in (a, b))
+    if min(x.size, y.size) < 20:
+        return False
+    near = np.abs(y[np.clip(np.searchsorted(y, x), 1, y.size - 1)] - x) <= .02
+    near |= np.abs(y[np.clip(np.searchsorted(y, x) - 1, 0, y.size - 1)] - x) <= .02
+    return near.mean() >= .9 and abs(x.size - y.size) <= .1 * max(x.size, y.size)
 
 
 def independent(windows):

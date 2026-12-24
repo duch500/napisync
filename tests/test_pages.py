@@ -272,7 +272,8 @@ with TestClient(main.app, base_url="http://localhost") as c:
 
     # -------------------------------------------------------------- two files in one language, logs
     page = unescape(get("/item/radarr/4"))
-    check("Kolejny plik" in page and "F.polski.srt" in page + str(results.others("radarr", 4)) and page.count("Odłóż ten plik") >= 2, "the second file has its own row")
+    check("Kolejny plik" in page and "F.polski.srt" in page + str(results.others("radarr", 4)) and page.count("Odłóż ten plik") == 1 and "Użyj drugiego pliku" in page,
+          "the second file has its own row, and since it's the good one, putting that one aside isn't offered")
     import logging
     logging.getLogger("subarr.x").warning("radarr api_key=tajny123 <b>x</b>")
     page = get("/logs?level=WARNING")

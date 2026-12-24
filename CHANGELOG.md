@@ -1,5 +1,22 @@
 # Changelog
 
+## Napisync 0.9.2
+
+More reliable measuring, after a scan of a whole series (279 episodes). No change of the database, no new variables in `.env`.
+
+**Check your titles again after the update:** results from older versions stay as they are, but aren't fixed many at once.
+
+- When the result isn't clear, Napisync listens at five more places and reads all matched lines together. It tells a slow drift (24 → 23.976 fps), another cut and plain noise apart much better. Such files take longer to check
+- Words heard in one language are the reference for the others. Subtitles translated from English have the same times, so they no longer count as proof that the English ones fit. The other way round, English that's off tells by how much the translation is off
+- Subtitles line for line the same as those in another language, only shifted, are compared correctly. Until now this comparison was silently skipped
+- “Fix the certain ones” corrects only what words were heard for. The others are counted, for you to look at one by one. The server keeps to this rule, not just the page
+- An unclear measurement never sends for a replacement on its own: it's yours to judge
+- A drift or a cut seen in one part of the film only, or no bigger than the measuring error, is no longer offered as a fix
+- An audio track without a language is used for all subtitles once its words show that it's the original
+- “In sync at most spots” says which spot is beyond the limit, and what the limit is
+- Machine translations are recognised by their signature or by Bazarr's history. “Look for a human translation” asks Bazarr for subtitles written by people, measures them and corrects their timing. If none fits, the translation stays
+- When another file in the same language is in sync, Napisync offers to use that one, not to put it aside
+
 ## Napisync 0.9.1
 
 Fixes after a review of the code: no file gets lost, and logging in is stricter. The structure of the database doesn't change. One new, optional variable in `.env`: `NAPISYNC_LOCAL_NAMES`.

@@ -169,7 +169,7 @@
     b.disabled = true;
     try {
       const j = await api(path, data);
-      toast(j.queued != null ? (j.queued ? tx("Added to the queue: {n}", { n: j.queued }) : tx("There was nothing to do")) : j.deleted != null ? tx("Removed: {n}", { n: j.deleted }) : b.dataset.done || tx("Done"));
+      toast(j.queued != null ? (j.queued ? tx("Added to the queue: {n}", { n: j.queued }) : tx("There was nothing to do")) + (j.left ? ". " + tx("To look at one by one: {n}", { n: j.left }) : "") : j.deleted != null ? tx("Removed: {n}", { n: j.deleted }) : b.dataset.done || tx("Done"));
       if (b.dataset.then) { setTimeout(() => { location.href = b.dataset.then; }, 700); return; }
       const d = b.closest("details.tbmenu"); if (d) d.open = false;
       if (b.dataset.bulk) { body.classList.remove("selecting"); mark(false); selUpdate(); }

@@ -321,6 +321,14 @@ class Bazarr:
         data = self._req("GET", f"{kind}/history", params={key: media_id, "length": 50}) or {}
         return data.get("data", []) if isinstance(data, dict) else []
 
+    TRANSLATED = 6      # Bazarr's number for "translated" in its history
+
+    def translated(self, app, media_id, sub_path):
+        """Is the last thing Bazarr did to this file a machine translation?"""
+        name = os.path.basename(sub_path)
+        last = next((h for h in self.history(app, media_id) if os.path.basename(h.get("subtitles_path") or "") == name), None)
+        return bool(last) and last.get("action") == self.TRANSLATED
+
     def downloaded_by_bazarr(self, app, media_id, sub_path):
         """The history entry for the file at sub_path, if Bazarr downloaded it (and hasn't blacklisted it)."""
         name = os.path.basename(sub_path)

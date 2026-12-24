@@ -16,11 +16,11 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
 
-from . import arr, asr, auth, bazarr, clips, db, features, history, i18n, languages, logs, notify, pathfind, peer, plex, redact, report, results, settings, vocab, writer
+from . import arr, asr, auth, bazarr, clips, db, features, history, i18n, languages, logs, notify, pathfind, peer, plex, redact, report, results, settings, sync, vocab, writer
 from .engine import JOB_NAMES, engine, job_text
 from .i18n import say
 
-__version__ = "0.9.1"
+__version__ = "0.9.2"
 UPSTREAM = "Subarr 0.18.1"
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
@@ -588,7 +588,9 @@ def item_page(request: Request, app_name: str, item_id: int):
     def groups(fs):
         return {"cc": [f["file_id"] for f in fs if f["cc"] == 1], "regen": [f["file_id"] for f in fs if f.get("ours") and f["status"] in ("generated", "fixed")],
                 "all": [f["file_id"] for f in fs],
-                "fix": [f["file_id"] for f in fs if f["status"] in RESYNC],
+                "fix": [f["file_id"] for f in fs if any(r["status"] in RESYNC and sync.sure(r["v"]) for r in f["results"])],
+                "look": sum(r["status"] in RESYNC and not sync.sure(r["v"]) for f in fs for r in f["results"]),
+                "machine": [f["file_id"] for f in fs if any(r["v"].get("machine") for r in f["results"])],
                 "gen": [f["file_id"] for f in fs if f["status"] in NEEDS_NEW],
                 "good": [f["file_id"] for f in fs if f["status"] in GOODS and f.get("extras") != 0],
                 "extras": sum(f.get("extras") or 0 for f in fs if f["status"] in GOODS)}
@@ -970,11 +972,10 @@ async def api_items(request: Request, action: str):
         rows = db.q(f"SELECT f.file_id, f.status, f.label, i.title FROM files f JOIN items i ON i.app=f.app AND "
                     f"i.item_id=f.item_id WHERE f.app=? AND f.item_id IN ({','.join('?' * len(ids))}) AND "
                     f"f.status IN ({','.join('?' * len(sts))})", (app_name, *ids, *sts))
-        batch = new_batch(rows)
+        if action == "fix":
+            return fix_sure(app_name, [r["file_id"] for r in rows])
         for r in rows:
-            if action == "fix":
-                engine.enqueue("fix_now", app_name, r["file_id"], None, batch)
-            elif action == "bazarr":   # Bazarr's subtitles, each checked by listening; nothing good -> stays red
+            if action == "bazarr":   # Bazarr's subtitles, each checked by listening; nothing good -> stays red
                 results.change(app_name, r["file_id"], when=NEEDS_NEW, status="bazarr_queued", detail=ASKING)
                 engine.enqueue("bazarr_now", app_name, r["file_id"], False)
             else:                      # Whisper, with the chosen model
@@ -1143,6 +1144,17 @@ async def api_files(request: Request, action: str):
     model = str(data.get("model") or "")
     if action in ("generate", "bazarr", "replace", "regenerate", "cut-cc") and dry:
         return JSONResponse({"error": i18n.t("Dry run is on, so the files stay as they are. You can switch it off in Settings.")}, 400)
+    if action == "fix" and len(ids) > 1:
+        return fix_sure(app_name, ids)
+    if action == "human":
+        if dry or not bazarr.Bazarr().configured:
+            return JSONResponse({"error": i18n.t("Dry run is on, so the files stay as they are. You can switch it off in Settings.") if dry else
+                                 i18n.t("First connect Bazarr in Settings.")}, 400)
+        jobs = [(fid, code) for fid in ids for code, r in results.rows(app_name, fid).items()
+                if lang in (None, code) and (db.jload(r["verdict"], {}) or {}).get("machine") and r["status"] not in results.QUEUED]
+        for fid, code in jobs:
+            engine.enqueue("human_now", app_name, fid, code)
+        return {"ok": True, "queued": len(jobs)}
     batch = new_batch(ids)
     for fid in ids:
         if action == "check":
@@ -1190,6 +1202,16 @@ async def api_files(request: Request, action: str):
                   (app_name, *ids)):
         engine.refresh_item(app_name, r["item_id"])
     return {"ok": True, "queued": len(ids)}
+
+
+def fix_sure(app_name, ids):
+    """Many at once: only the corrections that are beyond doubt. The others are counted, for you to look at one by one."""
+    found = [(fid, sync.sure(db.jload(r["verdict"], None))) for fid in ids for r in results.rows(app_name, fid).values() if r["status"] in RESYNC]
+    files = list(dict.fromkeys(fid for fid, ok in found if ok))
+    batch = new_batch(files)
+    for fid in files:
+        engine.enqueue("fix_now", app_name, fid, None, batch, True)
+    return {"ok": True, "queued": len(files), "left": sum(not ok for _, ok in found)}
 
 
 def new_batch(items):

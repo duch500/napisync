@@ -74,7 +74,7 @@ JOB_NAMES = {"full_scan": say("Library sync"), "list_library": say("List of titl
              "check": say("Checking"), "check_once": say("Checking"), "check_now": say("Checking"), "fix_now": say("Fixing the timing"),
              "generate": say("Generating"), "generate_now": say("Generating"), "bazarr_now": say("Subtitles from Bazarr"), "bazarr": say("Subtitles from Bazarr"),
              "restore": say("Bringing back"), "clips": say("Clips"), "clips_later": say("Clips"), "adjust": say("Shifting"),
-             "offers": say("List of subtitles from Bazarr"), "pick": say("Chosen subtitles from Bazarr"), "translate": say("Translation"), "late": say("Late subtitles from Bazarr"), "late_now": say("Late subtitles from Bazarr"),
+             "offers": say("List of subtitles from Bazarr"), "pick": say("Chosen subtitles from Bazarr"), "translate": say("Translation"), "human_now": say("Human translation from Bazarr"), "late": say("Late subtitles from Bazarr"), "late_now": say("Late subtitles from Bazarr"),
              "set_aside": say("Putting a file aside"), "compare_judged": say("Comparing languages"), "cc_item": say("Looking for CC"), "cc_item_now": say("Looking for CC"),
              "cut_cc": say("Cutting CC"), "drop_original": say("Deleting the original of a movie"), "clear_backups": say("Deleting backups"), "tidy": say("Tidying subtitles"), "tidy_now": say("Removing other subtitles")}
 
@@ -158,7 +158,7 @@ class Engine:
 
     URGENT = ("tidy_now", "restore", "fix_now", "check_now", "generate_now", "sync_item", "bazarr_now", "survey_now",
               "list_item", "list_library", "confirm_removal", "clips", "adjust", "set_aside", "compare_judged",
-              "cc_item_now", "cut_cc", "drop_original", "clear_backups", "offers", "pick", "translate", "late_now")
+              "cc_item_now", "cut_cc", "drop_original", "clear_backups", "offers", "pick", "translate", "human_now", "late_now")
     SYNC = ("full_scan", "survey_item", "hook_item", "cc_item")  # these read folders in the library, so they keep to the hours too
     HEAVY = ("generate",)
 
@@ -1200,9 +1200,25 @@ class Engine:
         db.x("UPDATE files SET updated_at=? WHERE app=? AND file_id=?", (now(), at[0], at[2]))
         db.log("info", say("The original of the movie was deleted"), say("{basename}: {size} GB freed. The CC in this video can't be brought back any more.", basename=os.path.basename(ch['path']), size=f"{size / 1000000000.0:.1f}"), *at)
 
+    def machine_made(self, app, f, sub, src, target):
+        """Who translated this subtitle, if a program did: '' when nothing says so. The file may be signed. If it isn't, but
+        its lines start exactly when those of another language do, Bazarr's history knows. The times alone prove nothing:
+        people translate from ready subtitles, too."""
+        by = content.machine(sub.cues)
+        if by or src.get("kind") != "sidecar" or not any(sync.same_times(sub, s) for c, s in self.asis.items() if c != target):
+            return by
+        b = bazarr.Bazarr()
+        try:
+            media_id = self.bazarr_id(app, f) if b.configured else None
+            return "Bazarr" if media_id is not None and b.translated(app, media_id, src["path"]) else ""
+        except (bazarr.BazarrError, AttributeError, TypeError) as e:
+            log.warning("can't ask Bazarr where %s comes from: %s", src["path"], e)
+            return ""
+
     def know_nothing(self):
         """What's known about the file being measured, to compare its other subtitles with."""
         self.in_sync = {}      # language -> (its subtitle, how far it is from the speech); one that's off is kept as corrected
+        self.asis = {}         # language -> its subtitle just as it is in the file
         self.strong = set()    # those languages whose words were heard, or that you judged yourself
         self.voice = None      # an audio track without a language whose words turned out to be the original language
 
@@ -1362,6 +1378,8 @@ class Engine:
             v = self.compare_languages(v, sub, target, duration)
         self.require_library(item)   # went away while measuring: the result means nothing
         v["content"] = content.notes(sub.speech_cues(), target)
+        v["machine"] = self.machine_made(app, f, sub, src, target)
+        self.asis[target] = sub
         self.check_others(app, f, local, src, sub, v, ch, duration, anime)
         self.remember(target, sub, v)
         if v.get("firm") and target == self.original_language(item) and not track["lang"]:
@@ -1620,6 +1638,9 @@ class Engine:
             self._set(app, file_id, status="in_sync", detail=f"{v['detail']} ({where})", **store)
         elif kind in sync.FIXABLE:
             may = settings.get("auto_fix") and sync.auto_ok(v)
+            if manual and self.sure_only and not sync.sure(v):      # one of many: only what's beyond doubt
+                self._set(app, file_id, status="out_of_sync", detail=f"{v['detail']} " + say("Left out when many are fixed at once: look at this one yourself, then press “Fix”."), **store)
+                return self.refresh_item(app, f["item_id"])
             history.unplan(app, file_id, languages.primary(), unless=sub.sha or sig)
             if manual and settings.get("dry_run"):      # Fix: worked out and confirmed, but only put on the list
                 self._set(app, file_id, status="out_of_sync", **store)
@@ -1962,14 +1983,19 @@ class Engine:
                 with languages.using(code):
                     self.ask_bazarr(app, file_id, gen_after, manual, model)
 
-    def ask_bazarr(self, app, file_id, gen_after, manual=False, model=None):
+    def job_human_now(self, app, file_id, lang):
+        """Replace a machine translation with what a person wrote, if Bazarr has it and it fits. Otherwise all stays."""
+        with languages.using(lang):
+            self.ask_bazarr(app, file_id, False, manual=True, human=True)
+
+    def ask_bazarr(self, app, file_id, gen_after, manual=False, model=None, human=False):
         """Try Bazarr's other subtitles for this file, checking each one, until one is in sync (or fixable).
 
         A bad subtitle Bazarr downloaded is blacklisted in Bazarr: Bazarr deletes it, never picks it again, and
         searches for another one on its own, which is checked next. Otherwise Subarr asks for Bazarr's list of
         candidates and downloads the best-scoring one it hasn't tried. The first bad subtitle is kept for Restore."""
         f = results.file(app, file_id)
-        if not f or f["status"] not in ("bazarr_queued", "bazarr_wait"):
+        if not f or (not human and f["status"] not in ("bazarr_queued", "bazarr_wait")):
             return
         settings.guard_dry_run(say("replacing subtitles through Bazarr"))
         item = db.q1("SELECT * FROM items WHERE app=? AND item_id=?", (app, f["item_id"])) or {}
@@ -1984,6 +2010,8 @@ class Engine:
         target = languages.primary()
         sig = local_sig(local)
         if self.still_waiting(app, file_id):
+            if human:
+                return self.not_done(app, file_id, self.AT_IT)
             self._set(app, file_id, status="review", detail=self.AT_IT)
             return self.refresh_item(app, f["item_id"])
         code2 = languages.file_code(target)
@@ -2005,6 +2033,11 @@ class Engine:
             if swap and not self.let_go(b, swap, mine):
                 self._set(app, file_id, status="review", detail=self.AT_IT)
                 return self.refresh_item(app, f["item_id"])
+            if human:
+                results.resign(app, file_id, sig, local_sig(local))
+                self.not_done(app, file_id, say("Bazarr has no human translation that fits ({reason}). The present subtitles stay.", reason=reason) +
+                              (f" Tried: {'; '.join(notes)}." if notes else ""))
+                return self.refresh_item(app, f["item_id"])
             msg = f"Bazarr had nothing better ({reason})." + (f" Tried: {'; '.join(notes)}." if notes else "")
             db.log("info", f"Bazarr: nothing in sync for {name}", msg, app, f["item_id"], file_id)
             if gen_after:
@@ -2025,6 +2058,9 @@ class Engine:
         src = ch["source"]
         if src and src["kind"] == "sidecar":
             original = current = src["path"]
+        if human:
+            current = None        # nothing wrong with it as a file: nothing to put on a blacklist
+            self.at(app, f, "bazarr", lang=target)
         duration = ch["info"]["duration"]
         self.references(app, f, self.original_language(item), sig)
         try:
@@ -2036,6 +2072,8 @@ class Engine:
                     db.log("info", f"Bazarr: set up {item.get('title', '?')}", did[0].upper() + did[1:] + ", so Bazarr "
                            "can search it now and keeps looking after it.", app, f["item_id"])
             while attempts < max_tries:
+                if self.bazarr_downloads_today() >= cap and human:
+                    return give_up(say("the daily limit of downloads is used up"))
                 if self.bazarr_downloads_today() >= cap:
                     swap.cancel(mine())
                     self._set(app, file_id, status="bazarr_wait",
@@ -2080,6 +2118,10 @@ class Engine:
                 path = self.brought(swap, new)
                 try:
                     measured = writer.sha(subs.read(path))
+                    if human and content.machine(self.load_sub(local, {"kind": "sidecar", "path": path, "lang": target}).cues):
+                        notes.append(say("{picked} is a machine translation, too", picked=picked))
+                        current = path
+                        continue
                     v, track, cand_src, text = self.weigh(local, path, ch, duration, anime)
                 except subs.Unsure as e:
                     notes.append(f"{picked}: {e}")
@@ -2818,16 +2860,18 @@ class Engine:
     def job_check_now(self, app, file_id):
         self.job_check(app, file_id, manual=False, forced=True)
 
-    def job_fix_now(self, app, file_id, lang=None, batch=None):
+    sure_only = False
+
+    def job_fix_now(self, app, file_id, lang=None, batch=None, sure_only=False):
         """Fix button: re-check (the file may have changed) and re-time even if auto-fix is off. In dry run the fix is
         worked out and confirmed all the same, but it only goes on the list."""
         if not results.file(app, file_id):
             return
-        self.batch = batch
+        self.batch, self.sure_only = batch, sure_only
         try:
             self.job_check(app, file_id, manual=True, lang=lang)
         finally:
-            self.batch = None
+            self.batch, self.sure_only = None, False
 
     def job_restore(self, change_id, force=False, batch=None):
         ch = db.q1("SELECT * FROM changes WHERE id=?", (change_id,)) or {}

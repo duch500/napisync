@@ -135,7 +135,20 @@ TEXTS = {
         "Przygotować poprawki dla niezgodnych napisów ({fix})? Dry run jest włączony, więc trafią tylko na listę „Do zastosowania”.",
     "Fix the timing of the subtitles that are out of sync ({fix}), {where}? The originals stay in the backup.":
         "Poprawić czasy rozjechanych napisów ({fix}), {where}? Oryginały zostają w kopii.",
-    "Fix all ({fix})": "Napraw wszystkie ({fix})",
+    "Fix the certain ones ({fix})": "Napraw pewne ({fix})",
+    "To look at one by one: {n}": "Do obejrzenia osobno: {n}",
+    "The measurement leaves some doubt here. Look at the result, listen, then press “Fix” at that file.":
+        "Tu pomiar zostawia wątpliwości. Obejrzyj wynik, posłuchaj i dopiero wtedy użyj „Napraw” przy tym pliku.",
+    "Look in Bazarr for subtitles written by people, to replace machine translations ({n})? Each one is measured and corrected if needed. Where nothing fits, the translation stays. The daily limit of downloads applies.":
+        "Poszukać w Bazarrze napisów napisanych przez ludzi zamiast tłumaczeń maszynowych ({n})? Każde są mierzone i w razie potrzeby poprawiane. Gdy nic nie pasuje, tłumaczenie zostaje. Obowiązuje dzienny limit pobrań.",
+    "Look for human translations ({n})": "Szukaj ludzkich tłumaczeń ({n})",
+    "Look for a human translation": "Szukaj ludzkiego tłumaczenia",
+    "Another file in this language is in sync. Put this one aside and use that one? You can undo this in History.":
+        "Inny plik w tym języku jest zgodny. Odłożyć ten i używać tamtego? Możesz to cofnąć w Historii.",
+    "Use the other file, it's in sync": "Użyj drugiego pliku, jest zgodny",
+    "Machine translation ({by}). The timing comes from the subtitles it was made from.":
+        "Tłumaczenie maszynowe ({by}). Czasy pochodzą z napisów, z których powstało.",
+    "now|Looking for a human translation in Bazarr": "Szukam ludzkiego tłumaczenia w Bazarrze",
     "{cutting} Files: {cc}, one after another.": "{cutting} Pliki: {cc}, po kolei.",
     "Cut CC ({cc})": "Wytnij CC ({cc})",
     "Look in Bazarr for subtitles for the files that have none or can't be fixed ({gen}, {where})? Each one is checked. Bad ones that Bazarr downloaded go on its blacklist.":
@@ -1243,6 +1256,12 @@ MESSAGES = {
         "Podaj też klucz API: zapisany klucz jest tylko do adresu, z którym go zapisano.",
     "Account changed": "Zmieniono konto",
     "Other browsers have to log in again.": "Inne przeglądarki muszą zalogować się ponownie.",
+    "Human translation from Bazarr": "Ludzkie tłumaczenie z Bazarra",
+    "Bazarr has no human translation that fits ({reason}). The present subtitles stay.":
+        "Bazarr nie ma pasującego ludzkiego tłumaczenia ({reason}). Obecne napisy zostają.",
+    "the daily limit of downloads is used up": "dzienny limit pobrań jest wykorzystany",
+    "{picked} is a machine translation, too": "{picked}: też tłumaczenie maszynowe",
+    "Left out when many are fixed at once: look at this one yourself, then press “Fix”.": "Pominięte przy naprawie zbiorczej: obejrzyj ten wynik i użyj „Napraw”.",
     "A path mapping looks wrong": "Mapowanie ścieżek wygląda na błędne",
     "{app} keeps files under {root}, and Napisync has {there} of those folders in that very place. But the mapping {line} sends it elsewhere. Remove that line in Settings if it isn't yours.":
         "{app} trzyma pliki w {root} i Napisync widzi tam {there} z tych folderów. Mapowanie {line} kieruje go jednak gdzie indziej. Jeśli to nie Twój wpis, usuń tę linię w Ustawieniach.",
@@ -1364,6 +1383,13 @@ RULES = (
     # ---- a measurement
     (r"In sync: within ([\d.]+)s at all (\d+) spots\.", r"Najwyżej \1s różnicy w \2 miejscach."),
     (r"In sync at most spots \(([+-][\d.]+)s\), but ([+-][\d.]+)s at one of them\.", r"Prawie wszędzie zgodne (\1s), ale w jednym miejscu \2s."),
+    (r"In sync at most spots \(([+-][\d.]+)s\), but ([+-][\d.]+)s at (\d+:\d+)\. The limit is ([+-][\d.]+)s\.",
+     r"Prawie wszędzie zgodne (\1s), ale w \3 różnica to \2s, a granica \4s."),
+    (r"In sync: typically ([+-][\d.]+)s, at most ([+-][\d.]+)s at (\d+) spots\.", r"Zgodne: zwykle \1s, najwyżej \2s w \3 miejscach."),
+    (r"But the usable spots are all in one part of the film, so it isn't certain\.", r"Zmierzone miejsca są jednak w jednej części filmu, więc to nic pewnego."),
+    (r"Measured too roughly to correct it by that\.", r"Pomiar jest zbyt zgrubny, żeby na jego podstawie poprawiać."),
+    (r"The gap goes from ([+-][\d.]+)s to ([+-][\d.]+)s, and even (\d+) spots don't tell what kind of change would correct it\.",
+     r"Różnice sięgają od \1s do \2s i nawet \3 miejsc nie mówi, jaka zmiana by to poprawiła."),
     (r"Subtitles are ([\d.]+)s late all the way through\.", r"Spóźnione o \1s przez cały film."),
     (r"Subtitles are ([\d.]+)s early all the way through\.", r"Za wcześnie o \1s przez cały film."),
     (r"Subtitles drift from ([+-][\d.]+)s to ([+-][\d.]+)s \((.*?)\)\.", r"Rozjeżdżają się od \1s do \2s (\3)."),
