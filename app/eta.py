@@ -2,6 +2,7 @@
 
 Reads nothing but the database and the queue: no library, no measuring. Always a guess, so it's shown as "about", and where
 there's nothing to go by it says so."""
+import collections
 import logging
 import math
 import threading
@@ -17,7 +18,7 @@ ENOUGH = 3          # fewer than that say nothing
 SHORT = 10.0        # seconds: what a small job (a list, a shift, a restore) is taken for until its time is known
 FRESH = 15          # seconds a forecast is good for while the queue stays as it is
 STEP = 900          # seconds: hours start on a quarter in every time zone
-HORIZON = 90        # days: what the schedule doesn't let through by then never ends
+NEVER = 8 * 86400    # seconds without a single open hour: there won't be one next week either
 SAME = {"check_once": "check", "check_now": "check", "bazarr_now": "bazarr", "generate_now": "generate", "tidy_now": "tidy", "survey_item": "survey",
         "survey_now": "survey", "cc_item_now": "cc_item", "late_now": "late", "clips_later": "clips"}
 LONG = ("check", "fix_now", "bazarr", "human_now", "pick", "translate", "offers", "generate", "cut_cc", "cc_item", "full_scan", "late")     # these take minutes
@@ -132,24 +133,6 @@ class Forecast:
                 opened[k] = gates[lane](t)
             return opened[k]
 
-        def run(lane, seconds):
-            """Move the clock on by one job, over the hours in which its lane rests."""
-            if lane in gates and e.paused:
-                clock["stuck"] = "paused"
-            while not clock["stuck"]:
-                if lane in gates and not is_open(lane, clock["at"]):
-                    clock["closed"] = True
-                    clock["at"] = (clock["at"] // STEP + 1) * STEP
-                    if clock["at"] - base.timestamp() > HORIZON * 86400:
-                        clock["stuck"] = "never"
-                    continue
-                part = min(seconds, (clock["at"] // STEP + 1) * STEP - clock["at"]) if lane in gates else seconds
-                clock["at"] += part
-                clock["work"] += part
-                seconds -= part
-                if seconds <= 0:
-                    break
-
         def scopes(job):
             yield ("all",)
             if job[0] in OTHER or len(job) < 3:
@@ -167,22 +150,52 @@ class Forecast:
             for s in scopes(job):
                 o = out.setdefault(s, {"files": set(), "now": False})
                 o.update(clock, stuck=stuck or clock["stuck"], now=o["now"] or job is current)
-                if job[0] not in ITEM + OTHER and len(job) > 2:
+                if kind(job) in LONG and job[0] not in ITEM + OTHER:        # clips and the like don't make a file undone
                     o["files"].add(tuple(job[1:3]))
 
-        for lane, job in [("now", current)] * bool(current) + [(n, j) for n in e.LANES for j in jobs[n]]:
-            k = job[0]
+        def seconds(job):
+            """None: nobody knows."""
+            k = (job[0], job[1] if len(job) > 2 else "")
             if k not in took:       # the same for every job of a kind on one side (films, episodes)
-                took[k] = {}
-            side = job[1] if len(job) > 2 else ""
-            if side not in took[k]:
-                took[k][side] = self.takes(job, known)
-            t = took[k][side]
+                took[k] = self.takes(job, known)
+            return took[k]
+
+        def work(n):
+            clock["at"] += n
+            clock["work"] += n
+
+        if current:
+            t = seconds(current)
+            if t is None:
+                clock["least"] = True
+            else:       # past its usual time: it can't be long now, but nobody knows
+                work(max(t - (time.time() - since), t * 0.1))
+            tell(current)
+        # the same choice as Engine.take() makes, only faster: the first lane that has something and is open
+        ahead = {n: collections.deque(jobs[n]) for n in e.LANES}
+        rest, shut = {}, 0          # rest: what is left of the first job of a lane whose hours ended
+        while any(ahead.values()):
+            lane = next((n for n in e.LANES if ahead[n] and (n not in gates or (not e.paused and is_open(n, clock["at"])))), None)
+            if lane is None:
+                shut += STEP
+                if e.paused or shut > NEVER:
+                    clock["stuck"] = "paused" if e.paused else "never"
+                    for n in e.LANES:
+                        for job in ahead[n]:
+                            tell(job)
+                    break
+                clock["closed"], clock["at"] = True, (clock["at"] // STEP + 1) * STEP
+                continue
+            shut, job = 0, ahead[lane][0]
+            t = rest.pop(lane) if lane in rest else seconds(job)
             if t is None:
                 clock["least"], t = True, 0.0
-            elif job is current:        # past its usual time: it can't be long now, but nobody knows
-                t = max(t - (time.time() - since), t * 0.1)
-            run(lane, t)
+            part = min(t, (clock["at"] // STEP + 1) * STEP - clock["at"]) if lane in gates else t
+            work(part)
+            if t - part > 1e-6:
+                rest[lane] = t - part
+                continue
+            ahead[lane].popleft()
             tell(job)
         for job in parked:
             tell(job, "away")

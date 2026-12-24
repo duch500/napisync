@@ -8,10 +8,10 @@ Files:
 
 - Napisync doesn't write or delete through symbolic links that somebody put in place of its temporary files or its backup folder. The folder of a movie that is a link itself works as before
 - A path from Sonarr or Radarr can't lead out of the mapped folder, and nothing is saved in Napisync's own folders or those of the system
-- A subtitle file that somebody saves in the very moment Napisync makes one with the same name isn't overwritten
+- A subtitle file that somebody saves in the very moment Napisync makes one with the same name isn't overwritten (on a disk without hardlinks a tiny gap remains)
 - Subtitles with tens of thousands of lines no longer keep the program busy for minutes. More than 100,000 lines are refused. Something that isn't an ordinary file is never read as subtitles
 - With several movies in one folder, `Alien - Covenant.en.srt` is no longer taken for the subtitles of `Alien.mkv` when `Alien - Covenant.mkv` is there too
-- When Sonarr or Radarr is set up again and its numbers mean other titles, Napisync forgets the old results and doesn't monitor what you didn't choose. Earlier changes can still be undone
+- When Sonarr or Radarr is set up again and its numbers mean other titles, Napisync asks first, because it may also be a wrong address. After you confirm, it forgets the old results and doesn't monitor what you didn't choose. Earlier changes can still be undone
 
 Connections and login:
 

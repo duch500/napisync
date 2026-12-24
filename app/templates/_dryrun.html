@@ -2,6 +2,7 @@
 <div class="flash">{{ _('Library unavailable: the folder') }} <b>{{ root }}</b> {{ _('doesn\'t exist, is empty or doesn\'t answer. Jobs are waiting') }}{% if parked %} ({{ parked }}){% endif %}{{ _(', and the results stay as they are.') }}</div>
 {% endfor %}
 {% for a, m in missing.items() %}
-<div class="flash">{{ _('{x} no longer lists {gone} of the {known} items Napisync knows. Nothing was removed. If you meant that:', x=(a|capitalize), gone=m.gone, known=m.known) }}
-<button class="btn" type="button" data-post="/api/library/confirm-removal" data-body='{"app":"{{ a }}"}' data-danger data-confirm="{{ _('Remove from Napisync the {gone} items {x} no longer lists? Files on the disk stay.', gone=m.gone, x=(a|capitalize)) }}">{{ _('Remove them from Napisync') }}</button></div>
+<div class="flash">{% if m.strange %}{{ _('{x} has other titles under the numbers Napisync knows ({n}). Is its address right? Nothing was changed. If you set {x} up again:', x=(a|capitalize), n=m.strange) }}
+<button class="btn" type="button" data-post="/api/library/confirm-removal" data-body='{"app":"{{ a }}"}' data-danger data-confirm="{{ _('Read the list from {x} anew? Napisync forgets the results of {n} titles and which of them it monitored. Files on the disk stay, and earlier changes can still be undone.', x=(a|capitalize), n=m.strange) }}">{{ _('Read the list anew') }}</button></div>{% else %}{{ _('{x} no longer lists {gone} of the {known} items Napisync knows. Nothing was removed. If you meant that:', x=(a|capitalize), gone=m.gone, known=m.known) }}
+<button class="btn" type="button" data-post="/api/library/confirm-removal" data-body='{"app":"{{ a }}"}' data-danger data-confirm="{{ _('Remove from Napisync the {gone} items {x} no longer lists? Files on the disk stay.', gone=m.gone, x=(a|capitalize)) }}">{{ _('Remove them from Napisync') }}</button></div>{% endif %}
 {% endfor %}

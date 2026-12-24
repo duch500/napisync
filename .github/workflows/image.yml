@@ -14,6 +14,11 @@ on:
 permissions:
   contents: read
 
+# one at a time when something is published, or an older version could become "latest" again
+concurrency:
+  group: image-${{ (github.ref_type == 'tag' || github.event_name == 'schedule') && 'publish' || github.ref }}
+  cancel-in-progress: false
+
 jobs:
   tests:
     if: github.ref_type == 'tag'

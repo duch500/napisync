@@ -14,14 +14,14 @@ REVISIONS = {
 }
 
 
-def there(name, root):
+def there(name, root, any_version=False):
     """The folder of a model that was already fetched whole, or None."""
     from faster_whisper.utils import download_model
     try:
-        path = download_model(name, local_files_only=True, cache_dir=root, revision=REVISIONS.get(name))
+        path = download_model(name, local_files_only=True, cache_dir=root, revision=None if any_version else REVISIONS.get(name))
     except FileNotFoundError:       # huggingface_hub's own error for this is one of these
         return None
-    return path if os.path.isfile(os.path.join(path, "model.bin")) else None
+    return path if all(os.path.isfile(os.path.join(path, f)) for f in ("model.bin", "config.json", "tokenizer.json")) else None
 
 
 def fetch(name, root):
@@ -33,7 +33,16 @@ def fetch(name, root):
 def folder(name, baked, extra):
     """Where the model is: in the image, or fetched once into the app's own folder. Only a model that isn't there is fetched: a
     model that can't be loaded (no memory, say) isn't a reason to ask the internet for it."""
-    return there(name, baked) or there(name, extra) or fetch(name, extra)
+    found = there(name, baked) or there(name, extra)
+    if found:
+        return found
+    try:
+        return fetch(name, extra)
+    except Exception:       # no internet: one that was fetched by an older Napisync will do
+        found = there(name, baked, any_version=True) or there(name, extra, any_version=True)
+        if found:
+            return found
+        raise
 
 
 if __name__ == "__main__":

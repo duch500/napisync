@@ -183,6 +183,27 @@ engine.enqueue("check", "sonarr", 1)
 check(text("all") == "the schedule leaves no time for it", "hours that never come don't hang it")
 settings.checks_allowed = real_allowed
 clear()
+times(check__sonarr__dry=[300] * 5)
+clock["now"] = datetime(2026, 1, 14, 20, 0, tzinfo=ZONE)
+for n in range(12_000):
+    engine.enqueue("check", "sonarr", 200_000 + n)
+check("of work, done around" in text("all"), f"a queue for a hundred days is long, not endless -> {text('all')}")
+clear()
+settings.set("quiet_hours", "1-7")
+times(check__sonarr__dry=[300] * 5, generate__sonarr__dry=[600] * 5)
+for n in range(460):
+    engine.enqueue("check", "sonarr", 200_000 + n)
+engine.enqueue("generate", "sonarr", 100)
+check(at("file", "sonarr", 100) == "15 01:10", f"generating has its own hours and doesn't wait for checks that rest -> {at('file', 'sonarr', 100)}")
+clear()
+settings.set("quiet_hours", "")
+clock["now"] = datetime(2026, 1, 14, 12, 0, tzinfo=ZONE)
+for fid in range(1, 5):
+    engine.enqueue("check_now", "sonarr", fid)
+F.done.update({("sonarr", 5), ("sonarr", 6)})
+engine.enqueue("clips_later", "sonarr", 5)
+check(text("season", "sonarr", 1, 1).startswith("4 of 6 to go"), f"clips of a finished file don't make it unfinished -> {text('season', 'sonarr', 1, 1)}")
+clear()
 engine.offline, engine.parked = {"/tv": 1}, [("/tv", ("check", "sonarr", 1))]
 check(text("file", "sonarr", 1) == "waiting for the library, it doesn't answer", "the library is away")
 clear()

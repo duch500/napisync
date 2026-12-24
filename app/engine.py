@@ -541,6 +541,28 @@ class Engine:
                 db.x(f"UPDATE {table} SET item_id=NULL, file_id=NULL WHERE app=? AND item_id=?", (app, item_id))
             db.x("DELETE FROM files WHERE app=? AND item_id=?", (app, item_id))
             db.x("DELETE FROM items WHERE app=? AND item_id=?", (app, item_id))
+        for picture in ("poster", "fanart"):
+            try:
+                os.remove(os.path.join(db.CONFIG_DIR, "cache", "posters", f"{app}-{item_id}-{picture}.jpg"))
+            except OSError:
+                pass
+
+    def renumbered(self, app, listed, confirmed):
+        """The numbers of several titles mean others now: Sonarr/Radarr was set up again, or this is another one (a wrong address?).
+        Only you know which, so nothing is touched until you say. True: wait. One title alone was only matched anew."""
+        strange = sum(self.another(app, it["id"], self.ident(app, it)) for it in listed)
+        before = settings.get(f"_missing_{app}") or {}
+        if strange < 2 or (confirmed and strange <= before.get("strange", 0)):
+            return False
+        ids, known = {it["id"] for it in listed}, [r["item_id"] for r in db.q("SELECT item_id FROM items WHERE app=?", (app,))]
+        if before.get("strange") != strange:
+            db.log("error", say("{title} has other titles under the same numbers", title=app.title()), say("Titles: {n}. Is the address right? Nothing was changed. If you set {title} up again, confirm it at the top of the page.", n=strange, title=app.title()))
+        settings.set(f"_missing_{app}", {"gone": sum(i not in ids for i in known), "known": len(known), "strange": strange})
+        return True
+
+    @staticmethod
+    def ident(app, it):
+        return str(it.get("tvdbId" if app == "sonarr" else "tmdbId") or "")
 
     def sync_library(self, app, touch=True, confirmed=False):
         """touch=False: only what Sonarr/Radarr say, no look at the disks."""
@@ -551,6 +573,8 @@ class Engine:
         except Exception:  # noqa: BLE001 - tags are only a hint for anime detection
             tag_names = {}
         listed, strange = c.items(), 0
+        if self.renumbered(app, listed, confirmed):
+            return
         described = plex.descriptions(app)       # None: Jellyfin didn't answer
         for it in listed:
             iid = it["id"]
@@ -568,7 +592,7 @@ class Engine:
                 text = had.get("overview") if had.get("overview_from") == "jellyfin" else None
             if text:
                 meta.update(overview=text, overview_from="jellyfin")
-            meta["is"] = str(it.get("tvdbId" if app == "sonarr" else "tmdbId") or "")
+            meta["is"] = self.ident(app, it)
             if self.another(app, iid, meta["is"]):
                 strange += 1
                 self.forget_title(app, iid)
@@ -617,7 +641,7 @@ class Engine:
     def sync_files(self, app, item_id, touch=True):
         """Pull the item's files from Sonarr/Radarr; queue a check for anything new or changed."""
         item = db.q1("SELECT * FROM items WHERE app=? AND item_id=?", (app, item_id))
-        if not item:
+        if not item or (settings.get(f"_missing_{app}") or {}).get("strange"):       # whose files would they be?
             return
         if touch and item["enabled"]:
             self.require_library(item)
@@ -2304,7 +2328,13 @@ class Engine:
         item = db.q1("SELECT * FROM items WHERE app=? AND item_id=?", (ch["app"], ch["item_id"]))
         self.require_library(item)
         if not f:
-            writer.settle_late(ch, ())
+            # the film is gone, or its number means another one now: what this order touched is known all the same
+            paths = [p for p, *_ in db.jload(ch["extra"], {}).get("files") or []]
+            if not all(os.path.isdir(os.path.dirname(p)) for p in paths):
+                return          # the copies stay
+            came = writer.settle_late(ch, (), paths)
+            db.log("info", say("Late answer from Bazarr"), say("{name}: Bazarr changed the file, the previous one is in the backup. You can undo the change in History.", name=os.path.basename(ch["path"] or "")) if came else
+                   say("{name}: Bazarr didn't save any subtitles, so everything is as it was.", name=os.path.basename(ch["path"] or "")))
             return
         local = settings.map_path(f["path"])
         there = self.subtitle_files(local, ch["lang"], *(["eng"] if ch["kind"] == "translate" else []))

@@ -84,6 +84,7 @@ def hello(base=None, key_=None):
     if r.status_code >= 400:
         raise RuntimeError(f"{OTHER.title()} returned HTTP {r.status_code}")
     data = r.json()
+    data = data if isinstance(data, dict) else {}
     if data.get("app") != OTHER:
         raise RuntimeError(f"that's {data.get('app') or 'something else'}, not {OTHER.title()}")
     return data

@@ -250,12 +250,13 @@ def _place(tmp, path):
     """The new file gets its name, unless somebody else's file has got it in this very moment."""
     try:
         os.link(tmp, path)
-    except FileExistsError:
-        if not os.path.samefile(tmp, path):       # a network share can do it, lose the answer and try again
-            raise Changed(path) from None
-    except OSError:          # no hardlinks on this disk
-        os.replace(tmp, path)
-        return
+    except OSError as e:
+        there = os.path.lexists(path)
+        if not (there and os.path.samefile(tmp, path)):       # a network share can do it and lose the answer
+            if there or isinstance(e, FileExistsError):
+                raise Changed(path) from None
+            os.replace(tmp, path)          # no hardlinks on this disk
+            return
     _unlink(tmp)
 
 

@@ -55,7 +55,7 @@ class Service(BaseHTTPRequestHandler):
             data = gzip.compress(b'{"version": "' + b"9" * 5_000_000 + b'"}')
             self.send_header("Content-Encoding", "gzip")
         else:
-            data = b'{"version": "4.0 \xc5\xbc"}'
+            data = b'{"version": "4.0 \xc5\xbc", "data": {}}'
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         try:
@@ -71,7 +71,7 @@ server = ThreadingHTTPServer(("127.0.0.1", 0), Service)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 AT = f"127.0.0.1:{server.server_port}"
 r = net.request("GET", f"http://{AT}/x", params={"a": "b"}, timeout=5)
-check(r.json() == {"version": "4.0 ż"} and r.status_code == 200 and Service.got[-1][0] == "/x?a=b", "an ordinary answer")
+check(r.json()["version"] == "4.0 ż" and r.status_code == 200 and Service.got[-1][0] == "/x?a=b", "an ordinary answer")
 r = net.request("GET", f"http://{AT}/zip", timeout=5)
 check(len(r.json()["version"]) == 5_000_000, "a packed one")
 try:
@@ -96,17 +96,18 @@ except net.TooMuch:
 net.LONGEST = real_longest
 
 Service.wait = 2
-with TestClient(app) as one:           # one event loop for both requests, as in the real server
-    one.cookies.update(dict(c.cookies))
-    done = []
-    t = threading.Thread(target=lambda: done.append(one.post("/api/settings/test/radarr", headers=H, json={"url": f"http://{AT}", "api_key": "k"})))
-    t.start()
-    time.sleep(.5)
-    before = time.monotonic()
-    one.get("/api/health")
-    took = time.monotonic() - before
-    t.join()
-check(took < 1 and done[0].json().get("version") == "4.0 ż", f"while a slow program is tested, the pages answer -> {took:.1f} s, {done[0].text[:80]}")
+for name in ("radarr", "bazarr"):
+    with TestClient(app) as one:           # one event loop for both requests, as in the real server
+        one.cookies.update(dict(c.cookies))
+        done = []
+        t = threading.Thread(target=lambda name=name: done.append(one.post(f"/api/settings/test/{name}", headers=H, json={"url": f"http://{AT}", "api_key": "k"})))
+        t.start()
+        time.sleep(.5)
+        before = time.monotonic()
+        one.get("/api/health")
+        took = time.monotonic() - before
+        t.join()
+    check(took < 1 and done[0].status_code == 200, f"while a slow {name} is tested, the pages answer -> {took:.1f} s, {done[0].text[:80]}")
 Service.wait = 0
 
 # ------------------------------------------------------------------ Dubbarr isn't set up
@@ -147,6 +148,12 @@ try:
     check(False, "a time limit")
 except subprocess.TimeoutExpired:
     check(time.monotonic() - t < 5, "a time limit")
+said = os.path.join(os.path.dirname(tool), "echo")
+with open(said, "w", encoding="utf-8") as f:
+    f.write('#!/bin/sh\necho "$@"\n')
+os.chmod(said, 0o755)
+check(media.run([said, "-v", "error", "-i", "F.mkv", "-y", "o"]).stdout == b"-v error -protocol_whitelist file -i F.mkv -y o\n", "ffmpeg may open files only, for what it reads")
+check(media.run([said, "-of", "json", "F.mkv"]).stdout == b"-protocol_whitelist file -of json F.mkv\n", "...ffprobe as well")
 listing = f"{MEDIA}/f/list.mkv"
 hits = len(Service.got)
 with open(listing, "w", encoding="utf-8") as f:
@@ -160,6 +167,23 @@ check(info["duration"] > 2 and media.audio(film, 0, 0, 1).size > 10_000, "an ord
 # ------------------------------------------------------------------ Whisper
 env = settings.without_keys({"PATH": "x", "SONARR_API_KEY": "k", "RADARR_API_KEY_FILE": "f", "WHISPER_DEVICE": "cpu", "OMP_NUM_THREADS": "2"})
 check(env == {"PATH": "x", "WHISPER_DEVICE": "cpu", "OMP_NUM_THREADS": "2"}, f"its process doesn't get the keys -> {sorted(env)}")
+started = {}
+
+
+def popen(cmd, **kw):
+    started.update(kw["env"])
+    raise OSError("not now")
+
+
+from app import asr  # noqa: E402
+
+real, subprocess.Popen = subprocess.Popen, popen
+try:
+    asr.backend._start()
+except RuntimeError:
+    pass
+subprocess.Popen = real
+check("WHISPER_MODEL_DIR" in started and not any("API_KEY" in k for k in started), "...when it is really started")
 import faster_whisper.utils as fw  # noqa: E402
 
 asked, have = [], set()
@@ -172,7 +196,8 @@ def pretend(name, local_files_only=False, cache_dir=None, revision=None, **kw):
     d = os.path.join(cache_dir, name)
     os.makedirs(d, exist_ok=True)
     if not local_files_only:
-        open(os.path.join(d, "model.bin"), "w").close()
+        for n in ("model.bin", "config.json", "tokenizer.json"):
+            open(os.path.join(d, n), "w").close()
         have.add(cache_dir)
     return d
 
@@ -187,11 +212,48 @@ os.remove(f"{extra}/small/model.bin")
 models.folder("small", baked, extra)
 check(any(not a[1] for a in asked), "...unless fetching it was cut short")
 
+def offline(name, local_files_only=False, cache_dir=None, revision=None, **kw):
+    if not local_files_only:
+        raise ConnectionError("no internet")
+    if revision:
+        raise FileNotFoundError("not this one")
+    return f"{extra}/small"
+
+
+fw.download_model = offline
+check(models.folder("small", baked, extra) == f"{extra}/small", "no internet: a model fetched by an older version will do")
+os.remove(f"{extra}/small/config.json")
+try:
+    models.folder("small", baked, extra)
+    check(False, "...a broken one won't")
+except ConnectionError:
+    check(True, "...a broken one won't")
+
 # ------------------------------------------------------------------ the disk with the app's own data is nearly full
 kept.FREE = 10 ** 18
 kept.put(film, 0, "srt", b"text")
 check(kept.get(film, 0, "srt") is None, "nothing is kept for convenience then")
+from app import clips, subs  # noqa: E402
+
+try:
+    clips.cut(film, 0, 0, f"{CFG}/x.mp4")
+    check(False, "nor are clips made")
+except RuntimeError as e:
+    check("free space" in str(e), "nor are clips made")
 kept.FREE = 1
 kept.put(film, 0, "srt", b"text")
 check(kept.get(film, 0, "srt") == b"text", "...otherwise it is")
+real, media.run = media.run, lambda cmd, **kw: open(cmd[-1], "wb").write(b"x" * 5000) and subprocess.CompletedProcess(cmd, 0, b"", b"")
+most, subs.MAX_BYTES = subs.MAX_BYTES, 1000
+got = media._read_subs(film, [(0, "srt")])
+media.run, subs.MAX_BYTES = real, most
+check([len(x) for x in got.values()] == [1001], "subtitles from a film are read up to the limit, not whole")
+from app import main  # noqa: E402
+
+limits, real = [], net.request
+net.request = lambda *a, **kw: limits.append(kw.get("limit")) or real("GET", f"http://{AT}/x")
+settings.set("radarr_url", f"http://{AT}")
+main._cover("radarr", 1, "poster-500.jpg", "poster")
+net.request = real
+check(limits == [15_000_000], f"a cover has a limit of its own -> {limits}")
 T.done()

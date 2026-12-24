@@ -76,6 +76,18 @@ os.symlink(os.path.dirname(outside), f"{MEDIA}/links3/{writer.BACKUP_DIR}")
 was = content(real)
 check(refused(lambda: writer.strip_cc("radarr", 1, 1, real), writer.CantCut) and content(real) == was, "nor cutting CC")
 
+seen, fresh = [], writer._fresh
+writer._fresh = lambda path: seen.append(path) or fresh(path)
+put(f"{MEDIA}/links4/F.mkv", b"x" * 100)
+refused(lambda: writer._copy_without(f"{MEDIA}/links4/F.mkv", f"{MEDIA}/links4/t.tmp", lambda part: None))
+writer._fresh = fresh
+check(seen == [f"{MEDIA}/links4/t.tmp"], "the copy without CC is a new file too")
+for a, b in ((f"{CFG}/a.srt", f"{MEDIA}/b.srt"), (f"{MEDIA}/a.srt", f"{CFG}/b.srt")):
+    put(a, b"x")
+    check(refused(lambda a=a, b=b: writer.rename(a, b), RuntimeError) and os.path.exists(a) and not os.path.exists(b), "renaming stays in the library")
+put(f"{CFG}/kept.srt", b"x")
+check(refused(lambda: writer._restore_moved({"id": 1, "kind": "bazarr", "path": None}, {"moved": [[f"{CFG}/back.srt", f"{CFG}/kept.srt"]]}), RuntimeError) and not os.path.exists(f"{CFG}/back.srt"), "...bringing back too")
+
 # a folder of the library that is itself a link is an ordinary thing
 os.makedirs(f"{MEDIA}/disk2/Film")
 os.symlink(f"{MEDIA}/disk2/Film", f"{MEDIA}/linked")
@@ -128,6 +140,15 @@ def never(a, b, **kw):
     raise OSError(95, "not supported")
 
 
+def unsure(a, b, **kw):
+    switch(a, b, **kw)
+    raise OSError(5, "input/output error")
+
+
+writer.os.link = unsure
+writer.save("radarr", 1, 1, "bazarr", new, later)
+check(content(new).decode() == later and os.listdir(f"{MEDIA}/race") == ["F.pl.srt"], "...whatever error it gives, and nothing is left lying about")
+os.remove(new)
 writer.os.link = never
 writer.save("radarr", 1, 1, "bazarr", new, later)
 check(content(new).decode() == later and os.listdir(f"{MEDIA}/race") == ["F.pl.srt"], "a disk without hardlinks works too")
@@ -149,6 +170,10 @@ for what, fn in (("read", lambda: subs.read(f"{MEDIA}/pipe/F.pl.srt")), ("writte
 for name in ("Alien.mkv", "Alien - Covenant.mkv", "Alien.en.srt", "Alien - Covenant.en.srt", "Alien - Lost.en.srt"):
     put(f"{MEDIA}/flat/{name}", b"x")
 names = lambda film: [os.path.basename(s["path"]) for s in media.sidecars(f"{MEDIA}/flat/{film}")]      # noqa: E731
+for name in ("Film.mkv", "Film.pl.mkv", "Film.pl.srt", "Odd.mkv", "Odd.en.srt.mkv", "Odd.en.srt"):
+    put(f"{MEDIA}/flat/{name}", b"x")
+check(names("Film.mkv") == ["Film.pl.srt"], f"a second copy named after a language doesn't take them away -> {names('Film.mkv')}")
+check(names("Odd.mkv") == ["Odd.en.srt"], "a video named like a subtitle file does no harm")
 check(names("Alien.mkv") == ["Alien - Lost.en.srt", "Alien.en.srt"] and names("Alien - Covenant.mkv") == ["Alien - Covenant.en.srt"], f"films in one folder: each has its own -> {names('Alien.mkv')}")
 
 # ------------------------------------------------------------------ subtitles made to keep the only worker busy
@@ -218,7 +243,24 @@ sub = f"{MEDIA}/again/Aaa/F.pl.srt"
 cid = writer.save("radarr", 1, 11, "retime", sub, later)
 results.change("radarr", 11, status="ignored")
 listed[:] = [title(1, 102, "Bbb", 13), title(2, 101, "Aaa", 12), title(3, 103, "Ccc", 11)]      # 1 and 2 swapped, all files renumbered
+put(f"{CFG}/cache/posters/radarr-1-poster.jpg", b"Aaa")
+p = f"{MEDIA}/again/Bbb/F.pl.srt"
+swap = writer.Swap("radarr", 2, 12, "bazarr", [p], "pol")
+swap.ordered({"since": 0, "names": ["x"], "ids": [], "at": 0})
+kept_text = content(p)
+put(p, b"")          # Bazarr left it empty, and nobody waited for it any longer
+old_rows = db.q("SELECT title, enabled FROM items ORDER BY item_id")
 engine.sync_library("radarr")
+engine.sync_files("radarr", 1, touch=False)
+check(db.q("SELECT title, enabled FROM items ORDER BY item_id") == old_rows and len(db.q("SELECT 1 FROM files")) == 3, "several numbers mean other titles: perhaps a wrong address, so nothing changes before you say so")
+check(settings.get("_missing_radarr")["strange"] == 2 and any("other titles under" in a["title"] for a in db.q("SELECT title FROM activity")), "...and it asks")
+right, listed[:] = list(listed), [title(1, 101, "Aaa", 11), title(2, 102, "Bbb", 12), title(3, 103, "Ccc", 13)]
+engine.sync_library("radarr")
+check(not settings.get("_missing_radarr") and db.q("SELECT title, enabled FROM items ORDER BY item_id") == old_rows, "the right address again: all is as it was")
+listed[:] = right
+engine.sync_library("radarr")
+engine.job_confirm_removal("radarr")
+check(not settings.get("_missing_radarr") and not os.path.exists(f"{CFG}/cache/posters/radarr-1-poster.jpg"), "you confirm: the list is read anew, without the old pictures")
 got = {i["title"]: i["enabled"] for i in db.q("SELECT title, enabled FROM items")}
 check(got == {"Aaa": 0, "Bbb": 0, "Ccc": 1}, f"what wasn't chosen isn't monitored; what stayed the same is -> {got}")
 for n in (1, 2, 3):
@@ -226,6 +268,8 @@ for n in (1, 2, 3):
 got = {f["file_id"]: os.path.basename(os.path.dirname(f["path"])) + str(f["item_id"]) for f in db.q("SELECT * FROM files")}
 check(got == {13: "Bbb1", 12: "Aaa2", 11: "Ccc3"}, f"every file belongs to its own film -> {got}")
 check(results.rows("radarr", 11)["pol"]["status"] == "unchecked", "...and has none of the other's results")
+engine.job_late(swap.cid)
+check(content(p) == kept_text and not db.q("SELECT 1 FROM changes WHERE status='pending'"), "an order to Bazarr from before is settled: the subtitles it emptied are back")
 check(any("numbers its titles anew" in a["title"] for a in db.q("SELECT title FROM activity")), "it's said in Activity")
 b = history.back(cid)
 check(b and not b["blocked"] and history.change(cid)["title"] is None, "an earlier change belongs to no title now, but can still be undone")

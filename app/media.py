@@ -133,11 +133,12 @@ def sidecars(video_path):
     except OSError:
         return out
     longer = [s for s, ext in map(os.path.splitext, entries) if ext.lower() in VIDEO_EXTS and s != stem and s.startswith(stem)]
+    longer = [s for s in longer if not all(t in FLAG_WORDS or languages.known(t) for t in re.split(r"[._ \-]+", s[len(stem):].lower()) if t)]      # Film.pl.mkv is the same film
     for f in sorted(entries):      # the order on disk must not decide anything
         low = f.lower()
         if not low.endswith(SUB_EXTS) or not f.startswith(stem):
             continue
-        if any(f.startswith(s) and f[len(s)] in "._ -" for s in longer) or not os.path.isfile(os.path.join(folder, f)):
+        if any(f.startswith(s) and f[len(s):][:1] in tuple("._ -") for s in longer) or not os.path.isfile(os.path.join(folder, f)):
             continue  # "Alien - Covenant.en.srt" isn't for "Alien.mkv" when that film is there too; a pipe isn't a subtitle
         rest = f[len(stem):]
         if rest and rest[0] not in "._ -":
