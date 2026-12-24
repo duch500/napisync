@@ -24,9 +24,9 @@ check(not (features.GENERATE or features.REMOVE_TRACKS or features.DUBBARR), "in
 here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 risky = re.compile(r"os\.(remove|unlink|rename|renames|replace|rmdir|removedirs|link|symlink|truncate|utime|chmod|chown)\(|"
                    r"shutil\.(move|copy\w*|rmtree)|(?<!\w)open\([^)\n]*,\s*[\"'][rwxab+]*[wxa+]|\.write_(text|bytes)\(|\.unlink\(")
-# not library files: old database copies and the rights of the data folder, cached posters, the Whisper process's own socket, clips made for judging
+# not library files: old database copies and the rights of the data folder, cached posters (kept.py forgets those of a renumbered title), the Whisper process's own socket, clips made for judging
 # (clips.py and kept.py work only in their own folders under /config: see below)
-allowed = {"db.py": 4, "asr.py": 2, "main.py": 2, "clips.py": 6, "kept.py": 3}
+allowed = {"db.py": 4, "asr.py": 2, "main.py": 2, "clips.py": 6, "kept.py": 4}
 stray = {}
 for name in sorted(os.listdir(os.path.join(here, "app"))):
     if not name.endswith(".py") or name == "writer.py":
