@@ -1144,7 +1144,7 @@ async def api_files(request: Request, action: str):
     model = str(data.get("model") or "")
     if action in ("generate", "bazarr", "replace", "regenerate", "cut-cc") and dry:
         return JSONResponse({"error": i18n.t("Dry run is on, so the files stay as they are. You can switch it off in Settings.")}, 400)
-    if action == "fix" and len(ids) > 1:
+    if action == "fix" and (len(ids) > 1 or data.get("sure") is True):
         return fix_sure(app_name, ids)
     if action == "human":
         if dry or not bazarr.Bazarr().configured:

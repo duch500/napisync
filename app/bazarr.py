@@ -198,6 +198,7 @@ class Bazarr:
             for i, j in self._ours(self.jobs() or {}, order).items():
                 if j.get("status") == "pending":
                     self._req("DELETE", "system/jobs", params={"id": i})
+                    order["withdrawn"] = True
         except (BazarrError, settings.DryRun) as e:
             log.info("couldn't take the order back: %s", e)
         return not self.working(order)

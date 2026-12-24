@@ -209,6 +209,7 @@ READ_SPOTS = 8           # fewer spots than this aren't read this way
 JUMP_WINS = 0.9          # a jump has one number more to play with, so it has to fit better than any ratio by this much
 FREE_WINS = 0.85         # the same for a ratio nobody knows
 STRAY = 0.5              # a spot this far (seconds) from what the whole says doesn't belong to it
+APART = 1.0              # ...and this far, with lines that agree with each other, it's no noise: that part of the film is off
 
 
 def _misfit(offs, mid):
@@ -441,10 +442,15 @@ class Checker:
         if v["kind"] == "in_sync" or not self.text_ok:
             return self.enough(v)
         # Anything but a clean result: listen at more places, then read all the lines together.
-        self.sample(self.cfg.clips, phase=0.0)
-        good = sorted((w for w in self.windows if w["status"] == "ok" and w.get("pairs") and not w.get("probe")), key=lambda w: w["t"])
-        return self.classify_lines(good, tol) if len(good) >= READ_SPOTS and self.text_ok else self.enough(self.classify(
-            [w for w in self.windows if w["status"] == "ok"], self.tol))
+        for phase in (0.0, 0.75):
+            self.sample(self.cfg.clips, phase=phase)
+            good = sorted((w for w in self.windows if w["status"] == "ok" and w.get("pairs") and not w.get("probe")), key=lambda w: w["t"])
+            if len(good) < READ_SPOTS or not self.text_ok:
+                return self.enough(self.classify([w for w in self.windows if w["status"] == "ok"], self.tol))
+            v = self.classify_lines(good, tol)
+            if v["kind"] != "unclear":
+                break
+        return v
 
     def enough(self, v):
         """Few spots or only the rhythm of speech: is that enough for a correction?"""
@@ -465,11 +471,32 @@ class Checker:
 
         def firm(v):
             return {**v, "firm": True}
+        def far(w, x):
+            return abs(x) > APART and len(w["pairs"]) >= 3 and w.get("spread", 0) <= STRAY
         said = read_lines(good)
+        if said and said[0] == "ratio" and abs(said[1] - 1) * (self.cues[-1].start - self.cues[0].start) < CONTRADICTION:
+            said = "ratio", 1.0        # in so short a film the drift is smaller than the noise
         if said is None or said[0] == "ratio":
             b = said[1] - 1 if said else 0.0
             a = _fit([(np.array([p for p, _ in w["pairs"]]), np.array([o for _, o in w["pairs"]])) for w in good], 1 + b)[1]
             left = os_ - b * ts - a
+            apart = [far(w, x) for x, w in zip(left, good)]
+            if any(apart):
+                parts, last = [], None
+                for w, off in zip(good, apart):
+                    if parts and off == last and abs(w["offset"] - parts[-1][-1]["offset"]) <= APART:
+                        parts[-1].append(w)
+                    else:
+                        parts.append([w])
+                    last = off
+                astray = sum(abs(w["offset"] - statistics.median(x["offset"] for x in p)) > STRAY for p in parts for w in p)
+                segs = self.find_cuts(good, tol, parts=parts) if 2 <= len(parts) <= 3 and astray <= few // 2 else None
+                if segs:
+                    return firm(verdict("cut", f"Subtitles were timed for a different cut: {len(segs)} parts "
+                                        f"({', '.join('%+.1fs' % s['offset'] for s in segs)}).", self, segments=segs))
+                w = good[apart.index(True)]
+                return verdict("unclear", f"Around {int(w['t'] // 60)}:{int(w['t'] % 60):02d} the gap is {w['offset']:+.2f}s, unlike in the rest "
+                               f"of the film ({float(np.median(os_)):+.2f}s). That part may come from another cut.", self)
             if said and (np.abs(left) > STRAY).sum() <= few:
                 ends = [a + b * t for t in (self.cues[0].start, self.cues[-1].start)]
                 off = float(np.median(os_))
@@ -485,7 +512,8 @@ class Checker:
         else:
             parts = [[w for w in good if (w["t"] < said[1]) == first] for first in (True, False)]
             mids = [statistics.median(o for w in p for _, o in w["pairs"]) for p in parts]
-            if sum(abs(w["offset"] - m) > STRAY for p, m in zip(parts, mids) for w in p) <= few:
+            gaps = [(w, w["offset"] - m) for p, m in zip(parts, mids) for w in p]
+            if sum(abs(x) > STRAY for _, x in gaps) <= few and not any(far(w, x) for w, x in gaps):
                 segs = self.find_cuts(good, tol, parts=parts)
                 if segs:
                     return firm(verdict("cut", f"Subtitles were timed for a different cut: {len(segs)} parts "

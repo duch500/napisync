@@ -57,6 +57,28 @@ for kw, want, what in (({}, "in_sync", "in sync"), ({"by": 1.0}, "offset", "1 s 
                        ({"ratio": FPS["23"], "by": .1}, "drift 23.976 → 24 fps", "the other way"), ({"jump": 1.2}, "cut", "another cut")):
     got = verdicts(**kw)
     check(got.get(want, 0) >= 48 and not set(got) - {want, "review"}, f"60 films, {what}: right or left to you, never something else -> {got}")
+for where, film_ in ((.85, 5400), (.85, 1500), (.08, 5400)):       # the jump is seen at one or two spots only
+    wrong = 0
+    for seed in range(60):
+        w = spots(10, random.Random(seed), film=film_)
+        for x in w:
+            if (x["t"] > film_ * where) == (where > .5):
+                x["offset"], x["pairs"] = x["offset"] + 5, [[t, o + 5] for t, o in x["pairs"]]
+                x["spread"] = .2
+        v = Paper(w, film_).classify_lines(w, .35)
+        wrong += v["kind"] not in ("cut", "unclear") and any(abs(x["offset"]) > 3 for x in w)
+    check(wrong == 0, f"a part 5 s off is never thrown out as noise ({where:.0%} of {film_ // 60} min) -> {wrong} of 60")
+got = {}
+for seed in range(60):
+    w = spots(10, random.Random(seed), by=.5, film=600)
+    v = Paper(w, 600).classify_lines(w, .35)
+    got[v["fps"] or v["kind"]] = got.get(v["fps"] or v["kind"], 0) + 1
+check(not set(got) - {"offset", "unclear", "in_sync"}, f"10 minutes: a drift smaller than the noise isn't claimed -> {got}")
+more = {}
+for seed in range(60):          # still not clear at ten spots: fifteen
+    v = Paper([], 1240).classify_lines(sorted(spots(15, random.Random(seed), ratio=FPS["24"], by=.1), key=lambda w: w["t"]), .35)
+    more[v["fps"] or v["kind"]] = more.get(v["fps"] or v["kind"], 0) + 1
+check(more.get("24 → 23.976 fps", 0) >= 54 and not set(more) - {"24 → 23.976 fps", "unclear"}, f"five more spots settle most of the unclear ones -> {more}")
 v = Paper([]).classify_lines(sorted(spots(10, random.Random(3), ratio=1.0005 + .01), key=lambda w: w["t"]), .35)
 check(v["kind"] == "drift" and not v["fps"] and not sync.sure(v), f"a ratio nobody knows is found, but never corrected wholesale -> {v['detail']}")
 
@@ -67,6 +89,15 @@ def by_rhythm(*pairs, film=1240, length=120):
     return p.enough(p.classify(p.windows, p.tol))
 
 
+wrong = 0
+for seed in range(60):
+    rnd = random.Random(seed)
+    w = sorted(spots(15, rnd), key=lambda x: x["t"])
+    for x in w:
+        by = rnd.uniform(-3.5, 3.5)
+        x["offset"], x["pairs"], x["spread"] = x["offset"] + by, [[t, o + by] for t, o in x["pairs"]], .2
+    wrong += Paper(w).classify_lines(w, .35)["kind"] != "unclear"
+check(wrong <= 1, f"times all over the place aren't any kind of cut or drift -> {wrong} of 60")
 v = by_rhythm((500, 1.36), (580, .75), (654, .19))
 check(v["kind"] == "review", f"S12E05: a drift seen in two and a half minutes only -> {v['kind']}: {v['detail']}")
 v = by_rhythm((200, .09), (420, .12), (640, .74), (860, .3), (1080, .35))
@@ -120,6 +151,9 @@ for by in (1.0, .4, -2.5, 0.0):
     check(abs((w["offset"] or 0) - by) < .01 and all(x["offset"] == x["offset"] for x in w["windows"] if x["status"] == "ok"),
           f"line for line the same, {by:+.1f} s: measured exactly -> {w['kind']} {w['offset']}")
 
+pl, en = film(None, [(a + (5 if a > 1190 else 0), e + (5 if a > 1190 else 0), t) for a, e, t in EN])
+check(en[0] in ("out_of_sync", "review") and en[1]["kind"] in ("cut", "unclear"), f"the last fifth is 5 s late: that's not in sync -> {en[2]}")
+
 # ------------------------------------------------------------------ an audio track without a language
 pl, en = film(PL, EN, audio=(("und", 1, ""),))
 check(en[0] == "in_sync" and pl[0] == "in_sync", f"the words show that the track is the original, so Polish is measured with it -> {pl[2]}")
@@ -133,6 +167,10 @@ check(pl[0] == "out_of_sync" and pl[1].get("ref") == "eng" and abs(pl[1]["offset
 # ------------------------------------------------------------------ who translated it
 check(content.machine(subs.parse(T.fixtures.srt(SIGNED), "srt").cues) == "gemini-2.5-flash", "Bazarr's signature is recognised")
 check(not content.machine([subs.Cue(1, 2, "He translated with great care, Google it"), subs.Cue(3, 4, "Translated by Jan Kowalski")]), "...a person's isn't one")
+for text, want in (("# Subtitles translated with x-ai/grok-4 # ", "x-ai/grok-4"), ("Translated by Claude Bernard", ""), ("Translated by Bingham & Sons", ""),
+                   ("It was translated by Claude himself.", ""), ("Translated with love by Ai Kobayashi", ""), ("Translated by Google Translate", "Google Translate"),
+                   ("Translated by GPT-4o", "GPT-4o")):
+    check(content.machine([subs.Cue(1, 2, text)]) == want, f"signature: {text} -> {want or 'a person'}")
 b = FakeBazarr(delay=.1).install()
 for k, v in {"bazarr_url": "http://bazarr.test", "bazarr_api_key": "key", "bazarr_set_profile": False}.items():
     settings.set(k, v)
@@ -181,6 +219,35 @@ with TestClient(app, base_url="http://localhost") as c:
     check(open(path, "rb").read() == was, "undone: the translation is back, byte for byte")
     settings.set("bazarr_url", "")
 
+    # -------------------------------------------------------------- the mark stays
+    settings.set("bazarr_url", "http://bazarr.test")
+    b.history = [{"action": 6, "subtitles_path": f"/data/m{n + 1}/F.pl.srt"}]
+    film(PL, EN)
+    c.post("/api/rate/good", json={"app": "radarr", "file_id": n, "lang": "eng"}, headers=H)
+    T.drain()
+    check(json.loads(results.rows("radarr", n)["pol"]["verdict"])["machine"] == "Bazarr", "judging English doesn't wipe the mark off the Polish")
+    engine.enqueue("check_now", "radarr", n)
+    T.drain()
+    check(json.loads(results.rows("radarr", n)["pol"]["verdict"])["machine"] == "Bazarr", "...nor does measuring it again")
+
+    # -------------------------------------------------------------- stopped just as Bazarr finishes
+    settings.set("dry_run", False)
+    film(SIGNED, EN)
+    path = f"{MEDIA}/m{n}/F.pl.srt"
+    was = open(path, "rb").read()
+    b.offers, wait = [offer("z")], T.engine_mod.bazarr.Bazarr.wait
+    b.write = lambda what: T.write(path, T.shifted(HUMAN, 9))
+
+    def stopped(self, order, *a, **kw):
+        wait(self, order, *a, **kw)
+        raise T.engine_mod.Cancelled
+    T.engine_mod.bazarr.Bazarr.wait = stopped
+    engine.enqueue("human_now", "radarr", n, "pol")
+    T.drain()
+    T.engine_mod.bazarr.Bazarr.wait = wait
+    check(open(path, "rb").read() == was, "stopped at that very moment: the subtitles you had are back")
+    settings.set("bazarr_url", "")
+
     # -------------------------------------------------------------- many at once
     settings.set("dry_run", True)
     film(T.shifted(PL, 1.0), EN)
@@ -192,6 +259,12 @@ with TestClient(app, base_url="http://localhost") as c:
     r = post("/api/files/fix", app="radarr", ids=[sure, unsure, both]).json()
     planned = {(p["file_id"], p["lang"]) for p in db.q("SELECT file_id, lang FROM planned")}
     check(r["queued"] == 2 and r["left"] == 1 and planned == {(sure, "pol"), (both, "pol"), (both, "eng")}, f"only what's beyond doubt goes on the list -> {r}, {planned}")
+    film(T.shifted(PL, 1.0), EN)
+    page = c.get(f"/item/radarr/{n}").text
+    check('"sure":true' in page, "the button for many says so, even when there's one file")
+    v = json.loads(results.rows("radarr", n)["pol"]["verdict"])
+    results.put("radarr", n, "pol", status="out_of_sync", verdict=json.dumps({**v, "strong": False}))
+    check(post("/api/files/fix", app="radarr", ids=[n], sure=True).json() == {"ok": True, "queued": 0, "left": 1}, "...and the server keeps to it")
     r = post("/api/items/fix", app="radarr", ids=[unsure]).json()
     check(r["queued"] == 0 and r["left"] == 1, "...from the library, too")
     post("/api/files/fix", app="radarr", ids=[unsure], lang="pol")

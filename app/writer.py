@@ -443,6 +443,11 @@ class Swap:
             if saved:
                 self.back[p] = data
 
+    def unaccounted(self, there):
+        """The order ended, but nobody looked at what it brought: files that changed and may be Bazarr's or anybody's."""
+        new = [p for p in there if _read(p) != self.before.get(p) and not self._brought(p, _read(p))]
+        self.arrived(new, new, failed=True)
+
     def ordered(self, order):
         """Written down before Bazarr is asked: whatever happens to Napisync, the copies stay until the file is accounted for."""
         self.order = order
@@ -833,6 +838,12 @@ def _still_needed(film, bak, mark=None, now_at=()):
     return None
 
 
+def _where(kept, now_at):
+    """The copy of a film: where it was put, or next to the film if its folder was renamed since."""
+    moved = (os.path.join(os.path.dirname(p), BACKUP_DIR, os.path.basename(kept)) for p in now_at)
+    return kept if os.path.isfile(kept) else next((p for p in moved if os.path.isfile(p)), kept)
+
+
 def _delete_copies(ch):
     """{copy: its size, 0 if it was gone already, None if it stays} of the originals this change has kept."""
     extra = db.jload(ch["extra"], {}) or {}
@@ -841,10 +852,7 @@ def _delete_copies(ch):
         films[extra["original"]] = ch["path"]
     out, now_at = {}, _films_now(ch) if films else []
     for kept in _copies_of(ch):
-        bak = kept
-        if kept in films and not os.path.isfile(kept):       # the film's folder was renamed, with the copy in it
-            moved = (os.path.join(os.path.dirname(p), BACKUP_DIR, os.path.basename(kept)) for p in now_at)
-            bak = next((p for p in moved if os.path.isfile(p)), kept)
+        bak = _where(kept, now_at) if kept in films else kept
         if not os.path.isfile(bak) and kept in films and _gone_for_good(os.path.dirname(os.path.dirname(kept)), ch, now_at):
             out[kept] = 0
             continue
@@ -863,6 +871,7 @@ def drop_original(change_id):
     bak = extra.get("original")
     if not bak:
         raise CantRestore(say("This original is already gone."))
+    bak = _where(bak, _films_now(ch))
     if why := _still_needed(ch["path"], bak, extra.get("new"), _films_now(ch)):
         raise CantRestore(why)
     size = os.path.getsize(bak) if os.path.isfile(bak) else 0

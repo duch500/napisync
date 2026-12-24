@@ -6,7 +6,7 @@ More reliable measuring, after a scan of a whole series (279 episodes). No chang
 
 **Check your titles again after the update:** results from older versions stay as they are, but aren't fixed many at once.
 
-- When the result isn't clear, Napisync listens at five more places and reads all matched lines together. It tells a slow drift (24 → 23.976 fps), another cut and plain noise apart much better. Such files take longer to check
+- When the result isn't clear, Napisync listens at five to ten more places and reads all matched lines together. It tells a slow drift (24 → 23.976 fps), another cut and plain noise apart much better. Such files take longer to check
 - Words heard in one language are the reference for the others. Subtitles translated from English have the same times, so they no longer count as proof that the English ones fit. The other way round, English that's off tells by how much the translation is off
 - Subtitles line for line the same as those in another language, only shifted, are compared correctly. Until now this comparison was silently skipped
 - “Fix the certain ones” corrects only what words were heard for. The others are counted, for you to look at one by one. The server keeps to this rule, not just the page

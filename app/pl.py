@@ -1389,6 +1389,8 @@ RULES = (
     (r"In sync: typically ([+-][\d.]+)s, at most ([+-][\d.]+)s at (\d+) spots\.", r"Zgodne: zwykle \1s, najwyżej \2s w \3 miejscach."),
     (r"But the usable spots are all in one part of the film, so it isn't certain\.", r"Zmierzone miejsca są jednak w jednej części filmu, więc to nic pewnego."),
     (r"Measured too roughly to correct it by that\.", r"Pomiar jest zbyt zgrubny, żeby na jego podstawie poprawiać."),
+    (r"Around (\d+:\d+) the gap is ([+-][\d.]+)s, unlike in the rest of the film \(([+-][\d.]+)s\)\. That part may come from another cut\.",
+     r"Około \1 różnica to \2s, inaczej niż w reszcie filmu (\3s). Ten fragment może pochodzić z innej wersji."),
     (r"The gap goes from ([+-][\d.]+)s to ([+-][\d.]+)s, and even (\d+) spots don't tell what kind of change would correct it\.",
      r"Różnice sięgają od \1s do \2s i nawet \3 miejsc nie mówi, jaka zmiana by to poprawiła."),
     (r"Subtitles are ([\d.]+)s late all the way through\.", r"Spóźnione o \1s przez cały film."),

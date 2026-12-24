@@ -30,15 +30,16 @@ _OWN = {k: set(v.split()) for k, v in {
 _SCRIPT = {"rus", "ukr", "bul", "mac", "gre", "heb", "ara", "per", "tha", "jpn", "kor", "chi", "hin", "tam", "tel"}
 
 
-# What translators sign a file with, for example Bazarr's "# Subtitles translated with gemini-2.5-flash # "
-_SIGNED = re.compile(r"translated\s+(?:with|by|using|from \w+ (?:with|by|using))\W+((?:google|gemini|gemma|deepl|chatgpt|gpt|openai|claude|lingarr|"
-                     r"libretranslate|deepseek|llama|mistral|qwen|microsoft|bing|yandex|argos|nllb|ai\b)[\w.:/-]*)", re.I)
+# What translators sign a file with: Bazarr's "# Subtitles translated with gemini-2.5-flash # ", or a program's name that
+# can't be a person's.
+_SIGNED = re.compile(r"^\W*#\s*subtitles translated with\s+(\S+)\s*#|\btranslated\s+(?:with|by|using)\s+"
+                     r"((?:google translate|deepl|chatgpt|openai|lingarr|libretranslate|gemini|deepseek)\b[\w.:/-]*|(?:gpt|claude|gemma|llama|mistral|qwen|grok)-[\w.:/-]+)", re.I)
 
 
 def machine(cues):
     """Which program translated this subtitle, if the file says so itself ('' if it doesn't)."""
     cues = sorted(cues, key=lambda c: c.start)
-    return next((m[1].rstrip(".:/-") for c in (*cues[:3], *cues[-2:]) if (m := _SIGNED.search(c.plain))), "")
+    return next(((m[1] or m[2]).rstrip(".:/-") for c in (*cues[:3], *cues[-2:]) if (m := _SIGNED.search(c.plain))), "")
 
 
 def _english(text, lang):

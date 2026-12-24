@@ -1248,7 +1248,8 @@ class Engine:
                 if err or not ch["source"] or ch["source"]["kind"] == "image":
                     continue
                 try:
-                    self.in_sync[code] = (self.load_sub(local, ch["source"]), 0.0)
+                    self.asis[code] = self.load_sub(local, ch["source"])
+                    self.in_sync[code] = (self.asis[code], 0.0)
                     self.strong.add(code)
                 except (subs.Unsure, OSError, RuntimeError) as e:
                     log.warning("can't compare with the %s subtitle of %s: %s", code, local, e)
@@ -1297,12 +1298,12 @@ class Engine:
                 except (subs.Unsure, OSError, RuntimeError):
                     continue
                 w = self.compare_languages(v, sub, code, ch["info"]["duration"])
+                w.update({k: v[k] for k in ("content", "machine") if k in v})
                 if proposed:
                     if w["kind"] == "review" or (w.get("strong") and w.get("ref")):
                         self.apply_verdict(app, results.file(app, file_id), item, name, local, sig, src, sub, w, ch["info"]["duration"],
                                            False, report=not item.get("enabled"))
                 elif w["kind"] in ("in_sync",) + sync.FIXABLE and results.rows(app, file_id)[code]["status"] == "review":
-                    w["content"] = v.get("content")
                     self.apply_verdict(app, results.file(app, file_id), item, name, local, sig, src, sub, w, ch["info"]["duration"],
                                        False, report=not item.get("enabled"))
         self.refresh_item(app, f["item_id"])
@@ -1692,6 +1693,8 @@ class Engine:
         vv = sync.verify(self.clip_fn(local, src["audio_n"]), new, src["lang"], src.get("audio_lang"), duration, cfg(),
                          before=sub, make=self.by_lines(v, src["lang"], duration), **(src.get("check_kw") or {}))
         if vv["kind"] != "in_sync":
+            self.in_sync.pop(lang, None)        # so it doesn't tell when the lines of the others should be, either
+            self.strong.discard(lang)
             msg = f"{v['detail']} Re-timing didn't check out ({vv['detail']})"
             anime = self.is_anime(item)
             if self.will_replace(anime) and not manual:
@@ -2252,6 +2255,8 @@ class Engine:
         if swap.order and not b.withdraw(swap.order):
             log.warning("Bazarr is still working on change %s: its file will be accounted for when it comes", swap.cid)
             return False
+        if swap.order and not swap.order.get("withdrawn"):      # stopped just as Bazarr finished
+            swap.unaccounted([p for p in there() if self.named_by_bazarr(p, languages.primary())])
         swap.cancel(there())
         return True
 
@@ -2322,7 +2327,7 @@ class Engine:
         sub = self.load_sub(local, src)
         v, track = self.run_check(local, sub, src, ch, duration, anime=anime)
         v = self.compare_languages(v, sub, target, duration)
-        v["content"] = content.notes(sub.speech_cues(), target)
+        v["content"], v["machine"] = content.notes(sub.speech_cues(), target), content.machine(sub.cues)
         if v["kind"] in sync.FIXABLE:
             fixed = sync.apply_fix(sub, v)
             vv = sync.verify(self.clip_fn(local, track["n"]), fixed, target, track["lang"], duration, cfg(), before=sub,
@@ -2480,6 +2485,8 @@ class Engine:
                 sub = self.load_sub(local, src)
                 v = {"kind": "review", "detail": ch["why"] or say("There is no reliable audio track to compare with."), "windows": [],
                      "content": content.notes(sub.speech_cues(), target)}
+            if kind == "translate":
+                v["machine"] = v.get("machine") or "Bazarr"
             good = v["kind"] == "in_sync" or bool(text)
             v["detail"] = after_swap(v["detail"])
             detail = f"{what} {v['detail']}" + (" Re-timed and confirmed." if text else "")
