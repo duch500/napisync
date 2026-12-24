@@ -143,6 +143,7 @@ TEXTS = {
         "Poszukać w Bazarrze napisów napisanych przez ludzi zamiast tłumaczeń maszynowych ({n})? Każde są mierzone i w razie potrzeby poprawiane. Gdy nic nie pasuje, tłumaczenie zostaje. Obowiązuje dzienny limit pobrań.",
     "Look for human translations ({n})": "Szukaj ludzkich tłumaczeń ({n})",
     "Look for a human translation": "Szukaj ludzkiego tłumaczenia",
+    "If none fits, these subtitles stay": "Jeśli nic nie pasuje, te napisy zostają",
     "Another file in this language is in sync. Put this one aside and use that one? You can undo this in History.":
         "Inny plik w tym języku jest zgodny. Odłożyć ten i używać tamtego? Możesz to cofnąć w Historii.",
     "Use the other file, it's in sync": "Użyj drugiego pliku, jest zgodny",
