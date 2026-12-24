@@ -1268,6 +1268,10 @@ MESSAGES = {
     " Backups that stay, because the disk didn't answer or there's no good film in their place: {left}.":
         " Kopie, które zostają, bo dysk nie odpowiadał albo na ich miejscu nie ma dobrego filmu: {left}.",
     "Another version of the subtitles was kept": "Zachowano inną wersję napisów",
+    "Rejected subtitles are kept for {n} days": "Odrzucone napisy zostają w kopii przez {n} dni",
+    "Files that came through Bazarr and didn't fit: {n}. If one of them was yours, it's in {folder}": "Pliki, które przyszły przez Bazarra i nie pasowały: {n}. Jeśli któryś był Twój, leży w {folder}",
+    "The film has been renamed or replaced since, and these subtitles aren't with it any more, so nothing was changed. The backup of the original stays.": "Film ma już inną nazwę albo inne wydanie i tych napisów przy nim nie ma, więc nic nie zmieniono. Kopia oryginału zostaje.",
+    "the file is in UTF-8, but some of its characters are damaged": "plik jest w UTF-8, ale część znaków jest uszkodzona",
     "{name} was saved by somebody else, or left unfinished by Bazarr, while Napisync was replacing subtitles. The copy: {copy}":
         "{name}: ktoś inny zapisał ten plik albo Bazarr go nie dokończył, gdy Napisync podmieniał napisy. Kopia: {copy}",
     "The backup of the original is damaged or cut short, so nothing was changed. It's still in the {x} folder next to the video.":

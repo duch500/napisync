@@ -87,6 +87,8 @@ class Subtitle:
         too short to be seen: re-timing never loses text."""
         for c in self.cues:
             s, e = fn(c.start, c.end)
+            if self.fmt == "vtt" and "<" in c.text:
+                c.text = _move_words(c.text, c.start, c.end, s, e)
             c.start, c.end = max(0.0, s), max(0.01, e)
         return self
 
@@ -251,6 +253,10 @@ def decode(data, lang=None):
     text = _strict(data, "utf-8")
     if text is not None:
         return text
+    text = data.decode("utf-8", "surrogateescape")
+    stray = sum("\udc80" <= ch <= "\udcff" for ch in text)
+    if sum(ch >= "\x80" for ch in text) - stray > max(2, 2 * stray):
+        raise UnsureEncoding(say("the file is in UTF-8, but some of its characters are damaged"))
     lang = lang or "eng"
     if lang in _SCRIPTS:
         text = _other_script(data, lang)
@@ -337,6 +343,7 @@ def _parse(text, fmt):
 # ------------------------------------------------------------------ SRT
 
 _TIME = re.compile(r"(?:(\d{1,3}):)?(\d{1,2}):(\d{1,2})[,.](\d{1,3})")      # WebVTT may leave the hours out
+_PLACE = re.compile(r"X1:\s*\d+\s+X2:\s*\d+\s+Y1:\s*\d+\s+Y2:\s*\d+", re.I)     # where on the screen: some SRT files say it
 _ARROW = re.compile(r"\s*(\S{1,40})\s*-->\s*(\S{1,40})(.*)$")
 
 
@@ -346,6 +353,15 @@ def _t_srt(s):
         raise ValueError(s)
     h, mi, se, ms = m.groups()
     return int(h or 0) * 3600 + int(mi) * 60 + int(se) + int(ms.ljust(3, "0")) / 1000
+
+
+_WORD_TIME = re.compile(r"<((?:\d{1,3}:)?\d{1,2}:\d{1,2}\.\d{3})>")
+
+
+def _move_words(text, start, end, new_start, new_end):
+    """Times inside a WebVTT line (karaoke) keep their place in it."""
+    scale = (new_end - new_start) / (end - start) if end > start else 1
+    return _WORD_TIME.sub(lambda m: f"<{ts_srt(new_start + (_t_srt(m[1]) - start) * scale, '.')}>", text)
 
 
 def _time_line(line):
@@ -370,7 +386,8 @@ def _parse_srt(text):
     def close():
         text = "\n".join(body or []).strip()
         if at and text:
-            cues.append(Cue(at[0], at[1], text))
+            place = _PLACE.search(at[2])
+            cues.append(Cue(at[0], at[1], text, {"place": place[0]} if place else {}))
 
     for line in text.split("\n"):
         t = _time_line(line)
@@ -424,7 +441,7 @@ def clean_text(text):
 def dump_srt(cues):
     out = []
     for i, c in enumerate(sorted(cues, key=lambda c: c.start), 1):
-        out.append(f"{i}\n{ts_srt(c.start)} --> {ts_srt(c.end)}\n{clean_text(c.text)}\n")
+        out.append(f"{i}\n{ts_srt(c.start)} --> {ts_srt(c.end)}{'  ' + c.extra['place'] if c.extra.get('place') else ''}\n{clean_text(c.text)}\n")
     return "\n".join(out)
 
 

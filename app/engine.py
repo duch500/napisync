@@ -458,6 +458,7 @@ class Engine:
 
     def job_cleanup(self):
         writer.cleanup(int(settings.get("video_backup_days") or 7))
+        writer.prune_rejected()
         db.prune()
         clips.prune()
 
@@ -823,9 +824,10 @@ class Engine:
     def needs_cleaning(text):
         return "\\h" in text or "\\N" in text or re.search(r"\{\\(?!an[1-9]\})", text) is not None
 
-    def clean_codes(self, app, file_id, path=None):
+    def clean_codes(self, app, file_id, path=None, measured=None):
         """An SRT/VTT file with ASS codes left in it (\\h, \\N, {\\i1}): most players show them as text.
-        Rewrite it clean (timing and words unchanged); the original is kept for Restore. True if it changed."""
+        Rewrite it clean (timing and words unchanged); the original is kept for Restore. True if it changed.
+        measured: checksum of the file that was just checked; another one isn't touched."""
         if settings.get("dry_run") or not settings.get("clean_codes"):
             return False
         f = results.file(app, file_id)
@@ -836,8 +838,10 @@ class Engine:
         if not path or not path.lower().endswith((".srt", ".vtt")) or not os.path.isfile(path):
             return False
         try:
-            with open(path, "rb") as fh:
-                text = subs.decode(fh.read(), src.get("lang") or languages.primary())
+            data = subs.read(path)
+            if measured and writer.sha(data) != measured:
+                return False
+            text = subs.decode(data, src.get("lang") or languages.primary())
             text = text.replace("\r\n", "\n")
             if not self.needs_cleaning(text):
                 return False
@@ -846,7 +850,7 @@ class Engine:
             if new == text:
                 return False
             writer.save(app, f["item_id"], file_id, "clean", path, new,
-                        extra={"why": "removed formatting codes players show as text"}, lang=languages.primary())
+                        extra={"why": "removed formatting codes players show as text"}, lang=languages.primary(), expect={path: writer.sha(data)})
         except Exception as e:  # noqa: BLE001
             log.warning("couldn't clean %s: %s", path, e)
             return False
@@ -1448,7 +1452,7 @@ class Engine:
         src["audio_n"], src["audio_lang"], src["check_kw"] = track["n"], track["lang"], track["kw"]
         self.apply_verdict(app, f, item, name, local, sig, src, sub, v, duration, manual, report=report)
         if not report and src.get("kind") == "sidecar":
-            self.clean_codes(app, file_id)
+            self.clean_codes(app, file_id, measured=sub.sha)
 
     def check_picture(self, app, f, name, local, sig, src, ch, manual, report=False, anime=False):
         """Picture subtitles (Blu-ray PGS, DVD VobSub): no words to read, but each picture's on-screen time is
