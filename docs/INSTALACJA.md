@@ -31,6 +31,7 @@ cd /opt/napisync
 curl -fLO https://raw.githubusercontent.com/duch500/napisync/main/docker-compose.yml
 curl -fL -o .env https://raw.githubusercontent.com/duch500/napisync/main/.env.example
 chown 1000:1000 data
+chmod 700 data
 chmod 600 .env
 nano .env
 ```
@@ -38,6 +39,7 @@ nano .env
 - `mkdir -p` tworzy też brakujące foldery nadrzędne
 - `curl -f` przy błędzie kończy pracę, zamiast zapisać stronę z błędem, `-L` podąża za przekierowaniami, `-O` zostawia nazwę pliku, a `-o` nadaje inną
 - `chown 1000:1000` oddaje folder użytkownikowi, na którym działa kontener
+- `chmod 700` wpuszcza do folderu tylko tego użytkownika, bo w bazie są klucze API. Napisync ustawia to też przy każdym starcie
 - `chmod 600` pozwala czytać plik tylko właścicielowi, bo mogą w nim być klucze API
 
 | Zmienna | Znaczenie |
@@ -48,6 +50,7 @@ nano .env
 | `NAPISYNC_UID`, `NAPISYNC_GID` | Użytkownik i grupa, na których działa kontener, domyślnie 1000. Muszą mieć prawo czytać bibliotekę |
 | `TZ` | Strefa czasowa, na przykład `Europe/Warsaw`. Możesz ją też wybrać w pierwszych krokach |
 | `NAPISYNC_BIND`, `NAPISYNC_PORT` | Adres i port na serwerze. Domyślnie wszystkie adresy i 6465 |
+| `NAPISYNC_LOCAL_NAMES` | Własne nazwy, pod którymi otwierasz Napisync, oddzielone przecinkami. Potrzebne tylko do założenia konta pod taką nazwą albo do korzystania pod nią bez logowania |
 | `NAPISYNC_CPUS`, `NAPISYNC_MEMORY`, `NAPISYNC_THREADS` | Limity: rdzenie, pamięć i wątki. Wątków nie może być więcej niż rdzeni |
 
 Do kogo należy biblioteka, sprawdzisz poleceniem `ls -ln /ścieżka/do/biblioteki` (`-n` pokazuje numery zamiast nazw). Trzecia i czwarta kolumna to użytkownik i grupa. Jeśli zmienisz `NAPISYNC_UID` lub `NAPISYNC_GID`, podaj te same numery w `chown`.
@@ -81,7 +84,7 @@ docker compose ps
 
 ## 3. Pierwsze kroki i pierwszy plik
 
-1. Otwórz `http://192.168.1.10:6465`. Nowa instalacja zaczyna po angielsku, a język wybierasz pod formularzem. Załóż konto z hasłem, które ma co najmniej 8 znaków.
+1. Otwórz `http://192.168.1.10:6465`. Nowa instalacja zaczyna po angielsku, a język wybierasz pod formularzem. Załóż konto z hasłem, które ma co najmniej 8 znaków. Na tym etapie użyj adresu IP lub lokalnej nazwy serwera. Pod inną nazwą, na przykład `napisync.example.com`, Napisync najpierw poprosi o wpisanie jej do `NAPISYNC_LOCAL_NAMES` w `.env`.
 2. Otworzą się „Pierwsze kroki”:
    - **Sonarr i Radarr:** adres i klucz API. Wystarczy jeden z tych programów. Klucz jest w Sonarrze lub Radarrze, w Settings → General. Podaj adres serwera, a nie `localhost`, bo wewnątrz kontenera oznacza on samego Napisync.
    - **Foldery:** Napisync sprawdza, czy widzi główne foldery. Na początku powinno być „Znaleziony, tylko do odczytu”.
@@ -149,7 +152,7 @@ location / {
 
 W `.env` ustaw `FORWARDED_ALLOW_IPS` na adres proxy, nigdy na `*`, i uruchom `docker compose up -d`. Jeśli proxy działa na tym samym serwerze albo w Dockerze, Napisync może widzieć adres z sieci Dockera. Żeby go poznać, otwórz stronę przez proxy i sprawdź adresy na początku linii w `docker compose logs --tail 20 napisync` (`--tail 20` pokazuje ostatnie 20 linii).
 
-Ruch przez proxy zawsze wymaga logowania, także przy ustawieniu „Poza siecią lokalną”. Wyjątkiem jest sposób logowania „Zewnętrzne (reverse proxy)”, który wyłącza logowanie w samym Napisync. Nie wystawiaj Napisync do internetu, nawet za proxy. Więcej jest w [SECURITY.md](../SECURITY.md) (po angielsku).
+Ruch przez proxy zawsze wymaga logowania, także przy ustawieniu „Poza siecią lokalną”. To ustawienie działa tylko pod adresem IP, lokalną nazwą (`nas`, `nas.lan`, `nas.local`) i nazwami z Ustawienia → Bezpieczeństwo → „Nazwy serwera”. Wyjątkiem jest sposób logowania „Zewnętrzne (reverse proxy)”, który wyłącza logowanie w samym Napisync. Nie wystawiaj Napisync do internetu, nawet za proxy. Więcej jest w [SECURITY.md](../SECURITY.md) (po angielsku).
 
 ## 8. Bazarr, Jellyfin, Plex i raport tygodniowy
 

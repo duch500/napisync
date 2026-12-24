@@ -31,6 +31,7 @@ cd /opt/napisync
 curl -fLO https://raw.githubusercontent.com/duch500/napisync/main/docker-compose.yml
 curl -fL -o .env https://raw.githubusercontent.com/duch500/napisync/main/.env.example
 chown 1000:1000 data
+chmod 700 data
 chmod 600 .env
 nano .env
 ```
@@ -38,6 +39,7 @@ nano .env
 - `mkdir -p` also creates missing parent folders
 - `curl -f` stops on an error instead of saving an error page, `-L` follows redirects, `-O` keeps the file's name and `-o` sets another one
 - `chown 1000:1000` gives the folder to the user the container runs as
+- `chmod 700` lets only that user into the folder, because the database holds API keys. Napisync also sets this at every start
 - `chmod 600` lets only the owner read the file: it may hold API keys
 
 | Variable | Meaning |
@@ -48,6 +50,7 @@ nano .env
 | `NAPISYNC_UID`, `NAPISYNC_GID` | User and group the container runs as, 1000 by default. They must be able to read the library |
 | `TZ` | Time zone, for example `Europe/London`. You can also choose it in the first steps |
 | `NAPISYNC_BIND`, `NAPISYNC_PORT` | Address and port on the server. By default all addresses and 6465 |
+| `NAPISYNC_LOCAL_NAMES` | Your own names Napisync is opened under, separated by commas. Needed only to create the account under such a name, or to use Napisync there without a login |
 | `NAPISYNC_CPUS`, `NAPISYNC_MEMORY`, `NAPISYNC_THREADS` | Limits: cores, memory and threads. Don't set more threads than cores |
 
 Check who owns your library with `ls -ln /path/to/library` (`-n` shows numbers instead of names). The third and fourth columns are the user and the group. If you change `NAPISYNC_UID` or `NAPISYNC_GID`, use the same numbers in `chown`.
@@ -81,7 +84,7 @@ docker compose ps
 
 ## 3. First steps and the first file
 
-1. Open `http://192.168.1.10:6465`. You can choose English or Polish below the form. Create an account: the password needs at least 8 characters.
+1. Open `http://192.168.1.10:6465`. You can choose English or Polish below the form. Create an account: the password needs at least 8 characters. For this step use the IP address or a local name of the server. Under another name, such as `napisync.example.com`, Napisync asks for `NAPISYNC_LOCAL_NAMES` in `.env` first.
 2. “First steps” opens:
    - **Sonarr and Radarr:** address and API key. One of the programs is enough. You find the key in Sonarr or Radarr, in Settings → General. Use the server's address, not `localhost`: inside the container that means Napisync itself.
    - **Folders:** Napisync checks whether it can see the main folders. “Found, read-only” is right at the start.
@@ -149,7 +152,7 @@ location / {
 
 In `.env` set `FORWARDED_ALLOW_IPS` to the proxy's address, never to `*`, and run `docker compose up -d`. If the proxy runs on the same server or in Docker, Napisync may see an address of a Docker network. To find it, open a page through the proxy and look at the addresses at the start of the lines in `docker compose logs --tail 20 napisync` (`--tail 20` shows the last 20 lines).
 
-Traffic through a proxy always needs a login, also with the setting “Outside the local network”. The exception is the login method “External (reverse proxy)”, which switches off Napisync's own login. Don't put Napisync on the open internet, even behind a proxy. More in [SECURITY.md](../SECURITY.md).
+Traffic through a proxy always needs a login, also with the setting “Outside the local network”. That setting works only under an IP address, a local name (`nas`, `nas.lan`, `nas.local`) and the names from Settings → Security → “Names of the server”. The exception is the login method “External (reverse proxy)”, which switches off Napisync's own login. Don't put Napisync on the open internet, even behind a proxy. More in [SECURITY.md](../SECURITY.md).
 
 ## 8. Bazarr, Jellyfin, Plex and the weekly report
 

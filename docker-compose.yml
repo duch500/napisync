@@ -1,7 +1,7 @@
 # Napisync. The values in ${...} come from the .env file next to this one (made from .env.example).
 services:
   napisync:
-    image: ghcr.io/duch500/napisync:0.9.0
+    image: ghcr.io/duch500/napisync:0.9.1
     container_name: napisync
     restart: unless-stopped
     user: "${NAPISYNC_UID:-1000}:${NAPISYNC_GID:-1000}"
@@ -9,6 +9,7 @@ services:
       - "${NAPISYNC_BIND:-0.0.0.0}:${NAPISYNC_PORT:-6465}:6464"
     environment:
       TZ: "${TZ:-Etc/UTC}"
+      NAPISYNC_LOCAL_NAMES: "${NAPISYNC_LOCAL_NAMES:-}"
       FORWARDED_ALLOW_IPS: "${FORWARDED_ALLOW_IPS:-127.0.0.1}"
       OMP_NUM_THREADS: "${NAPISYNC_THREADS:-2}"
       SONARR_URL: "${SONARR_URL:-}"

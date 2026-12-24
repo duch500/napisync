@@ -73,6 +73,7 @@ cd /opt/napisync
 curl -fLO https://raw.githubusercontent.com/duch500/napisync/main/docker-compose.yml
 curl -fL -o .env https://raw.githubusercontent.com/duch500/napisync/main/.env.example
 chown 1000:1000 data
+chmod 700 data
 chmod 600 .env
 nano .env
 ```
@@ -80,6 +81,7 @@ nano .env
 - `mkdir -p` tworzy też brakujące foldery nadrzędne
 - `curl -f` przy błędzie kończy pracę, zamiast zapisać stronę z błędem, `-L` podąża za przekierowaniami, `-O` zostawia nazwę pliku, a `-o` nadaje inną
 - `chown 1000:1000` oddaje folder użytkownikowi, na którym działa kontener
+- `chmod 700` wpuszcza do folderu tylko tego użytkownika
 - `chmod 600` pozwala czytać plik tylko właścicielowi
 
 W `.env` ustaw:

@@ -1,5 +1,29 @@
 # Changelog
 
+## Napisync 0.9.1
+
+Fixes after a review of the code: no file gets lost, and logging in is stricter. The structure of the database doesn't change. One new, optional variable in `.env`: `NAPISYNC_LOCAL_NAMES`.
+
+**After the update you have to log in again, once.**
+
+Files:
+
+- Downloads from Bazarr: a subtitle file you save yourself in the meantime is never deleted or taken for Bazarr's. When it has to give way, a copy stays and the change can be undone
+- An error during saving no longer removes the copy before the old version is surely back in place
+- “Delete all backups” waits its turn in the queue, deletes only files made by Napisync, and keeps the entry in History for a copy it couldn't delete
+- Before an original movie is put back or deleted, Napisync checks that the other file is whole
+- Paths are mapped on their own only when no title from a folder can be seen and at least two titles agree. A mapping that leads away from folders that are in place is reported in “Activity”, not changed
+- A file that says it's longer than a day isn't measured. A file that brought Napisync down twice waits until you press “Check”
+
+Login and settings:
+
+- Changing the account needs the present password and logs out other browsers. Logging out also logs out every browser
+- With login required only “Outside the local network”, no login is needed only under an IP address, a local name (`nas`, `nas.lan`) and the names entered in Settings → Security → “Names of the server”. Under other names Napisync asks for the password. The same names are needed to create the first account
+- A saved API key is only used with the address it was saved with. After changing the server or the port, enter the key again. An address that's removed takes its key along
+- Settings are saved as a whole: if one field is wrong, nothing is saved
+- The data folder can be opened only by the user Napisync runs as
+- Newer minimum versions of the libraries
+
 ## Napisync 0.9.0
 
 The first public version. From here on this list is in English; older entries are in Polish.

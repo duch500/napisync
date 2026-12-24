@@ -73,6 +73,7 @@ cd /opt/napisync
 curl -fLO https://raw.githubusercontent.com/duch500/napisync/main/docker-compose.yml
 curl -fL -o .env https://raw.githubusercontent.com/duch500/napisync/main/.env.example
 chown 1000:1000 data
+chmod 700 data
 chmod 600 .env
 nano .env
 ```
@@ -80,6 +81,7 @@ nano .env
 - `mkdir -p` also creates missing parent folders
 - `curl -f` stops on an error instead of saving an error page, `-L` follows redirects, `-O` keeps the file's name and `-o` sets another one
 - `chown 1000:1000` gives the folder to the user the container runs as
+- `chmod 700` lets only that user into the folder
 - `chmod 600` lets only the owner read the file
 
 In `.env` set:
