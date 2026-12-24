@@ -1,5 +1,33 @@
 # Changelog
 
+## Napisync 0.9.4
+
+The rest of the fixes after the review of the code. No change of the database, no new variables in `.env`.
+
+Files:
+
+- Napisync doesn't write or delete through symbolic links that somebody put in place of its temporary files or its backup folder. The folder of a movie that is a link itself works as before
+- A path from Sonarr or Radarr can't lead out of the mapped folder, and nothing is saved in Napisync's own folders or those of the system
+- A subtitle file that somebody saves in the very moment Napisync makes one with the same name isn't overwritten
+- Subtitles with tens of thousands of lines no longer keep the program busy for minutes. More than 100,000 lines are refused. Something that isn't an ordinary file is never read as subtitles
+- With several movies in one folder, `Alien - Covenant.en.srt` is no longer taken for the subtitles of `Alien.mkv` when `Alien - Covenant.mkv` is there too
+- When Sonarr or Radarr is set up again and its numbers mean other titles, Napisync forgets the old results and doesn't monitor what you didn't choose. Earlier changes can still be undone
+
+Connections and login:
+
+- Testing a connection no longer holds up all the other pages
+- Requests and the answers of other programs have a size limit
+- A password written into the address of a service isn't shown in the log or in History
+- Settings say what the “External” login means
+- The addresses for Dubbarr answer only when Dubbarr is set up
+
+ffmpeg, Whisper and the image:
+
+- ffmpeg opens only files, doesn't get the API keys, and what it says has a limit
+- Whisper's models are fetched in exact versions, and only when they aren't there. Whisper's process doesn't get the API keys
+- Clips, covers and kept texts leave at least 300 MB free on the disk with Napisync's data
+- The image is built from exact versions of all libraries, with checksums. The published image is built again every week, to get the fixes of ffmpeg and Debian, and a new version is published only after the tests
+
 ## Napisync 0.9.3
 
 How long it will take. No change of the database, no new variables in `.env`.

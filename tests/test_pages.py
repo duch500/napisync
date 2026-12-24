@@ -104,7 +104,7 @@ def visible(html):
 
 # names of other programs' buttons and of things that have no other name
 OTHERS = ("Settings → Connect → Webhook", "On File Import", "On File Upgrade", "Settings → General → Security", "Show Advanced", "Headers",
-          "docker logs", "Dry run", "Live", "English", "Harry Potter and the", NASTY)
+          "docker logs", "Dry run", "Live", "English", NASTY)
 
 film(1, {"pl": SAID, "en": SAID}, "Aaa")
 film(2, {"pl": T.shifted(SAID, 1.2), "en": SAID}, "Bbb")

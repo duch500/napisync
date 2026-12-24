@@ -1,0 +1,14 @@
+# What Napisync needs. The exact versions with their checksums are in requirements.txt, made from this file:
+#   uv pip compile --universal --python-version 3.12 --generate-hashes requirements.in -o requirements.txt
+fastapi>=0.168,<1.0
+starlette>=1.6,<2
+opentelemetry-api<1.46  # 1.46 changed get_logger(); FastAPI's built-in telemetry then crashes every request
+uvicorn>=0.30,<1.0
+jinja2>=3.1.6,<4
+httpx>=0.27,<1.0
+itsdangerous>=2.2,<3
+python-multipart>=0.0.31
+apprise>=1.11,<3
+faster-whisper>=1.1,<2
+numpy>=1.26
+tzdata

@@ -8,6 +8,9 @@ updates:
       python:
         patterns: ["*"]
     open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: opentelemetry-api       # see requirements.in
+        versions: [">=1.46"]
 
   - package-ecosystem: docker
     directory: /

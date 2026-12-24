@@ -24,17 +24,18 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PORT=6464
 
 RUN apt-get update \
+ && apt-get upgrade -y \
  && apt-get install -y --no-install-recommends python3 python3-pip ffmpeg tini util-linux \
  && rm -rf /var/lib/apt/lists/* \
  && ln -sf /usr/bin/python3 /usr/local/bin/python
 
 WORKDIR /app
 COPY requirements.txt .
-RUN pip install -r requirements.txt
+RUN pip install --require-hashes -r requirements.txt
 
 # downloaded on the CPU at build time (no GPU in CI); runs on the GPU
-RUN python -c "from faster_whisper import WhisperModel; \
-WhisperModel('${WHISPER_MODEL}', device='cpu', compute_type='int8', download_root='/opt/whisper')" \
+COPY app/models.py /tmp/models.py
+RUN python /tmp/models.py "${WHISPER_MODEL}" /opt/whisper \
  && chmod -R a+rX /opt/whisper
 
 COPY LICENSE ./

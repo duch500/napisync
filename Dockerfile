@@ -1,4 +1,5 @@
-FROM python:3.12-slim
+# Pinned; Dependabot moves it on. The packages of Debian itself are brought up to date below.
+FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 LABEL org.opencontainers.image.authors="duch500, Jetring1992 (Subarr)" \
       org.opencontainers.image.vendor="duch500" \
       org.opencontainers.image.title="Napisync" \
@@ -21,15 +22,16 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PORT=6464
 
 RUN apt-get update \
+ && apt-get upgrade -y \
  && apt-get install -y --no-install-recommends ffmpeg tini \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 COPY requirements.txt .
-RUN pip install -r requirements.txt
+RUN pip install --require-hashes -r requirements.txt
 
-RUN python -c "from faster_whisper import WhisperModel; \
-WhisperModel('${WHISPER_MODEL}', device='cpu', compute_type='int8', download_root='/opt/whisper')" \
+COPY app/models.py /tmp/models.py
+RUN python /tmp/models.py "${WHISPER_MODEL}" /opt/whisper \
  && chmod -R a+rX /opt/whisper
 
 COPY LICENSE ./

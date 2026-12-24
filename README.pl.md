@@ -6,7 +6,7 @@
 
 Napisync sprawdza, czy napisy w bibliotece Sonarra i Radarra pasują do dźwięku. Pokazuje, co się nie zgadza, poprawia czasy po kliknięciu, a gdy nie ma pewności, daje Ci do oceny krótkie klipy. To aplikacja w przeglądarce, którą uruchamiasz u siebie, w jednym kontenerze Dockera.
 
-> **To młody program.** Wersja 0.9 poprzedza 1.0, a 1.0 ukaże się po osobnym audycie bezpieczeństwa. Domyślnie działa tryb próbny (dry run): dopóki go nie wyłączysz, Napisync tylko sprawdza i raportuje. Nie wystawiaj go do internetu.
+> **To młody program.** Wersja 0.9 poprzedza 1.0, a 1.0 ukaże się po niezależnym audycie bezpieczeństwa. Domyślnie działa tryb próbny (dry run): dopóki go nie wyłączysz, Napisync tylko sprawdza i raportuje. Nie wystawiaj go do internetu.
 
 | Biblioteka | Jeden film |
 |---|---|

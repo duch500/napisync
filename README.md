@@ -6,7 +6,7 @@
 
 Napisync checks whether the subtitles in your Sonarr and Radarr library are in sync with the audio. It shows what is off, fixes the timing when you click, and gives you short clips to judge when it isn't sure. It is a web app that you run yourself, in one Docker container.
 
-> **This is young software.** 0.9 comes before 1.0, and 1.0 will follow a separate security audit. Dry run is on by default: Napisync only checks and reports until you switch it off. Keep it off the open internet.
+> **This is young software.** 0.9 comes before 1.0, and 1.0 will follow an independent security audit. Dry run is on by default: Napisync only checks and reports until you switch it off. Keep it off the open internet.
 
 | Library | One movie |
 |---|---|

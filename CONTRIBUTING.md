@@ -11,7 +11,7 @@ You need Linux with Python 3.12, `ffmpeg` and `espeak-ng`. On Debian or Ubuntu:
 ```bash
 sudo apt-get install ffmpeg espeak-ng python3-venv
 python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
+.venv/bin/pip install --require-hashes -r requirements.txt
 PYTHON=.venv/bin/python tools/run_tests.sh
 ```
 
@@ -20,6 +20,8 @@ PYTHON=.venv/bin/python tools/run_tests.sh
 ```bash
 .venv/bin/python -m tests.test_encoding
 ```
+
+`requirements.txt` holds exact versions and is made from `requirements.in`; the command is at the top of that file.
 
 Whisper is simulated in the tests, so no model is downloaded.
 

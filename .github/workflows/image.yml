@@ -1,18 +1,48 @@
-# Builds the Docker image and tries it out the way a new user would. Only a version tag (v0.9.0) also publishes it.
+# Builds the Docker image and tries it out the way a new user would. Only a version tag (v0.9.0) also publishes it,
+# after the tests. Every Monday the last version is built again, so that it gets the fixes of Debian and ffmpeg.
 name: Image
 
 on:
   push:
-    branches: [main, "etap-*"]
+    branches: [main, "etap-*", "audyt-*"]
     tags: ["v*"]
     paths-ignore: ["**.md", "docs/**", "tests/**", ".github/ISSUE_TEMPLATE/**"]
   workflow_dispatch:
+  schedule:
+    - cron: "17 4 * * 1"
 
 permissions:
   contents: read
 
 jobs:
+  tests:
+    if: github.ref_type == 'tag'
+    uses: ./.github/workflows/tests.yml
+
+  last:       # the newest version of Napisync there is; Subarr's tags are in this repository too, with higher numbers
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.find.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: find
+        run: |
+          for tag in $(git tag --list 'v[0-9]*' --sort=-v:refname); do
+            if git show "$tag:docker-compose.yml" 2>/dev/null | grep -qF "image: ghcr.io/duch500/napisync:${tag#v}"; then
+              echo "tag=$tag" >> "$GITHUB_OUTPUT"
+              break
+            fi
+          done
+
   image:
+    needs: [tests, last]
+    # skipped tests (not a tag) don't stop it, failed ones do; on Mondays only if something has been published
+    if: ${{ !failure() && !cancelled() && (github.event_name != 'schedule' || needs.last.outputs.tag != '') }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
@@ -24,6 +54,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ needs.last.outputs.tag || github.ref }}
       - name: The version is the same everywhere
         run: |
           version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' app/main.py)
@@ -43,7 +74,7 @@ jobs:
           sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends ffmpeg espeak-ng python3-numpy
           python3 tools/try_image.py
       - name: Publish
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' || github.event_name == 'schedule'
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
