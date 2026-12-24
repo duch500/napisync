@@ -1,9 +1,11 @@
 """SQLite storage. One connection shared across threads, guarded by a lock."""
 import json
+import logging
 import os
 import sqlite3
 import threading
 import time
+from contextlib import contextmanager
 
 from .words import say
 
@@ -114,6 +116,7 @@ MIGRATIONS = (_subarr_columns, _result_per_language, _undo_and_plans, _files_and
 
 _lock = threading.RLock()
 _conn = None
+_together = False
 
 
 def _copy_before_migration(c, version):
@@ -162,6 +165,10 @@ def conn():
     global _conn
     if _conn is None:
         os.makedirs(CONFIG_DIR, exist_ok=True)
+        try:
+            os.chmod(CONFIG_DIR, 0o700)       # the database holds the API keys of the other programs
+        except OSError as e:
+            logging.getLogger("subarr").warning("can't close the data folder to other accounts: %s", e.__class__.__name__)
         c = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=30)
         c.row_factory = sqlite3.Row
         try:
@@ -188,8 +195,29 @@ def x(sql, args=()):
     with _lock:
         c = conn()
         cur = c.execute(sql, args)
-        c.commit()
+        if not _together:
+            c.commit()
         return cur.lastrowid
+
+
+@contextmanager
+def together():
+    """Everything written inside is saved at once, or none of it. Nobody else writes meanwhile, so keep it short."""
+    global _together
+    with _lock:
+        if _together:       # part of a bigger one
+            yield
+            return
+        c = conn()
+        _together = True
+        try:
+            yield
+            c.commit()
+        except BaseException:
+            c.rollback()
+            raise
+        finally:
+            _together = False
 
 
 def log(kind, title, message="", app=None, item_id=None, file_id=None):

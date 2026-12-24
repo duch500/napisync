@@ -1,11 +1,14 @@
 """Settings stored in the database, with environment-variable overrides for secrets."""
 import json
 import os
+import re
 import secrets
 import time
 from datetime import datetime, timedelta
 from functools import lru_cache
 from zoneinfo import ZoneInfo, available_timezones
+
+import httpx
 
 from . import db
 from .words import say
@@ -19,6 +22,7 @@ DEFAULTS = {
     # security (mirrors Sonarr/Radarr)
     "auth_method": "forms",            # forms | basic | external
     "auth_required": "enabled",        # enabled | disabled_for_local
+    "local_names": "",                 # names of the server that count as local, besides the obvious ones
     "api_key": "",
     "webhook_token": "",               # only its SHA-256: the token itself is shown once, when it's made
     "secret_key": "",
@@ -130,7 +134,13 @@ ENV_OVERRIDES = {
     "jellyfin_api_key": "JELLYFIN_API_KEY",
     "whisper_device": "WHISPER_DEVICE",
     "api_key": "SUBARR_API_KEY",
+    "local_names": "NAPISYNC_LOCAL_NAMES",
 }
+
+# Each saved key belongs to the address it was saved with.
+KEY_OF = {"sonarr_url": "sonarr_api_key", "radarr_url": "radarr_api_key", "bazarr_url": "bazarr_api_key",
+          "dubbarr_url": "dubbarr_api_key", "jellyfin_url": "jellyfin_api_key", "plex_url": "plex_token"}
+KEY_AGAIN = say("Enter the API key as well: the saved one is only for the address it was saved with.")
 
 
 def _secret_file(var):
@@ -162,6 +172,29 @@ def get(key):
         return row["value"]
 
 
+def place(url):
+    """(scheme, server, port), read the way the requests themselves read it. None: not an address."""
+    try:
+        u = httpx.URL(str(url or "").strip())
+        return (u.scheme, u.host.lower(), u.port or {"http": 80, "https": 443}.get(u.scheme)) if u.host else None
+    except (httpx.InvalidURL, ValueError, TypeError):
+        return None
+
+
+def key_fits(url_key, url):
+    """May the saved key go to this address? A key from the environment with no address saved yet: there it's the first one."""
+    saved = get(url_key)
+    if not saved:
+        return env_value(KEY_OF[url_key]) is not None
+    return saved == url or place(url) is not None and place(saved) == place(url)
+
+
+def local_names():
+    """The names from Settings, as they show up in an address: without http://, port and the rest."""
+    names = (re.sub(r"^\w+://", "", n) for n in re.split(r"[\s,;]+", str(get("local_names") or "").lower()))
+    return {n for n in (re.sub(r"[:/].*$", "", n).strip(".") for n in names) if n}
+
+
 _secrets = None
 
 
@@ -180,6 +213,7 @@ def set(key, value):  # noqa: A001
     _secrets = None
     db.x("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
          (key, json.dumps(value)))
+    _secrets = None      # somebody may have asked for them in between
 
 
 def all_public():

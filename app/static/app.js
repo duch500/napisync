@@ -330,7 +330,7 @@
       catch (err) { toast(err.message, true); }
     });
     $("#save-cred").addEventListener("click", async () => {
-      try { await api("/api/settings/credentials", { username: $("#cred-user").value, password: $("#cred-pass").value }); toast(tx("Account changed")); $("#cred-pass").value = ""; }
+      try { await api("/api/settings/credentials", { username: $("#cred-user").value, password: $("#cred-pass").value, current: $("#cred-current").value }); toast(tx("Account changed")); $("#cred-pass").value = $("#cred-current").value = ""; }
       catch (err) { toast(err.message, true); }
     });
     $("#run-diag").addEventListener("click", async (e) => {

@@ -120,10 +120,12 @@
 
 <div class="card" data-sec="sec"><h2>{{ _('Login') }}</h2>
   {{ sel('auth_method', _('Login method'), (('forms',_('Form')),('basic',_('Browser window (Basic)')),('external',_('External (reverse proxy)')))) }}
-  {{ sel('auth_required', _('Require login'), (('enabled',_('Always')),('disabled_for_local',_('Outside the local network')))) }}</div>
+  {{ sel('auth_required', _('Require login'), (('enabled',_('Always')),('disabled_for_local',_('Outside the local network'))), _('Without a login, every device in your network can change your files and settings.')) }}
+  {{ inp('local_names', _('Names of the server'), help=_('Your own names Napisync is opened under, separated by commas. Without a login it opens only under an IP address, a local name such as nas or nas.lan, and the names given here.'), ph='napisync.example.com') }}</div>
 <div class="card" data-sec="sec"><h2>{{ _('Change the account') }}</h2>
   <div class="f"><div><label for="cred-user">{{ _('Username') }}</label></div><input id="cred-user" value="{{ username }}" autocomplete="username"></div>
-  <div class="f"><div><label for="cred-pass">{{ _('New password') }}</label><small>{{ _('At least 8 characters.') }}</small></div><input id="cred-pass" type="password" autocomplete="new-password"></div>
+  <div class="f"><div><label for="cred-current">{{ _('Present password') }}</label></div><input id="cred-current" type="password" autocomplete="current-password"></div>
+  <div class="f"><div><label for="cred-pass">{{ _('New password') }}</label><small>{{ _('At least 8 characters. Other browsers will have to log in again.') }}</small></div><input id="cred-pass" type="password" autocomplete="new-password"></div>
   <div class="row"><button type="button" class="btn push" id="save-cred">{{ _('Change account') }}</button></div></div>
 <div class="card" data-sec="sec"><h2>{{ _('API key') }}</h2><p class="mut">{{ _('For scripts, in the X-Api-Key header. The full key is shown only once, right after you create a new one.') }}{% if s.api_key_from_env %} {{ _('Set by SUBARR_API_KEY.') }}{% endif %}</p>
   <div class="f" style="display:block"><div class="row" style="justify-content:flex-start"><input class="mono" id="api-key" readonly value="{{ s.api_key }}" aria-label="{{ _('API key') }}" style="max-width:360px">

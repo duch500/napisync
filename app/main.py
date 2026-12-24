@@ -20,7 +20,7 @@ from . import arr, asr, auth, bazarr, clips, db, features, history, i18n, langua
 from .engine import JOB_NAMES, engine, job_text
 from .i18n import say
 
-__version__ = "0.9.0"
+__version__ = "0.9.1"
 UPSTREAM = "Subarr 0.18.1"
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
@@ -137,7 +137,7 @@ PUBLIC = ("/static/", "/api/health", "/login", "/setup", "/favicon.ico")
 
 @app.middleware("http")
 async def security(request: Request, call_next):
-    path = request.url.path
+    path = request.scope["path"]       # the one the pages are found by; request.url is made with what the browser says in Host
     method = request.method
     i18n.page_language(page_language(request) if path in ("/login", "/setup") else None)
     request.state.user = None
@@ -184,11 +184,11 @@ async def security(request: Request, call_next):
 
 @app.exception_handler(Exception)
 async def crash_page(request: Request, exc: Exception):
-    logging.getLogger("subarr").exception("error on %s", request.url.path)
+    logging.getLogger("subarr").exception("error on %s", request.scope["path"])
     msg = redact.redact(f"{exc.__class__.__name__}: {exc}")[:500]
-    if request.url.path.startswith("/api/"):
+    if request.scope["path"].startswith("/api/"):
         return JSONResponse({"error": msg}, status_code=500)
-    return templates.TemplateResponse(request, "error.html", {"request": request, "where": request.url.path, "msg": msg, **look(request)},
+    return templates.TemplateResponse(request, "error.html", {"request": request, "where": request.scope["path"], "msg": msg, **look(request)},
                                       status_code=500)
 
 
@@ -247,7 +247,7 @@ def look(request):
 def render(request, name, **ctx):
     base = {
         "request": request,
-        "path": request.url.path,
+        "path": request.scope["path"],
         "counts": counts(),
         "csrf": request.state.csrf,
         "dry_run": settings.get("dry_run"),
@@ -310,14 +310,26 @@ def _login_cookie(resp, request, user):
                     secure=request.url.scheme == "https", max_age=auth.SESSION_AGE)
 
 
+def strange_name(request):
+    """The first account can be made only under a name of this network: see auth.known_name. None: it's fine."""
+    if auth.known_name(request):
+        return None
+    return templates.TemplateResponse(request, "setup.html", {"request": request, **look(request), "error": None, "closed": True,
+                                                              "csrf": request.state.csrf}, status_code=403)
+
+
 @app.get("/setup", response_class=HTMLResponse)
 def setup_page(request: Request):
+    if no := strange_name(request):
+        return no
     return templates.TemplateResponse(request, "setup.html", {"request": request, **look(request), "error": None,
                                                               "csrf": request.state.csrf})
 
 
 @app.post("/setup")
 async def setup_post(request: Request):
+    if no := strange_name(request):
+        return no
     form = await request.form()
     if not auth.csrf_ok(request, form.get("csrf")):
         return RedirectResponse("/setup", 303)
@@ -325,17 +337,19 @@ async def setup_post(request: Request):
     method = form.get("auth_method") if form.get("auth_method") in ("forms", "basic") else "forms"
     required = form.get("auth_required") if form.get("auth_required") in ("enabled", "disabled_for_local") else "enabled"
     error = None
-    if len(user) < 1 or len(pw) < 8:
+    if not auth.good_account(user, pw):
         error = i18n.t("Enter a username and a password with at least 8 characters.")
     elif pw != pw2:
         error = i18n.t("The passwords differ.")
     if error:
         return templates.TemplateResponse(request, "setup.html", {"request": request, **look(request), "error": error,
                                                                   "csrf": request.state.csrf})
-    auth.create_user(user, pw)
-    settings.set("auth_method", method)
-    settings.set("auth_required", required)
-    settings.set("ui_language", i18n.ui())
+    with db.together():
+        if not auth.create_user(user, pw, first=True):
+            return RedirectResponse("/login", 303)
+        settings.set("auth_method", method)
+        settings.set("auth_required", required)
+        settings.set("ui_language", i18n.ui())
     resp = RedirectResponse("/welcome", 303)
     _login_cookie(resp, request, user)
     return resp
@@ -375,6 +389,8 @@ async def logout(request: Request):
     resp = RedirectResponse("/login", 303)
     if auth.csrf_ok(request, form.get("csrf")):
         resp.delete_cookie(auth.SESSION_COOKIE)
+        if auth.read_session(request.cookies.get(auth.SESSION_COOKIE)):
+            auth.end_sessions()       # a copy of the cookie is of no use any more
     return resp
 
 
@@ -1340,7 +1356,7 @@ async def api_seen(request: Request):
 
 SETTING_TYPES = {
     "sonarr_url": str, "sonarr_api_key": str, "radarr_url": str, "radarr_api_key": str,
-    "auth_method": str, "auth_required": str, "dry_run": bool, "scan_interval_min": int, "path_mappings": str,
+    "auth_method": str, "auth_required": str, "local_names": str, "dry_run": bool, "scan_interval_min": int, "path_mappings": str,
     "subtitle_language": str, "second_language": str, "more_languages": list, "clips_auto": bool, "clip_max_mb": int, "clip_max_days": int, "accept_late": float, "accept_early": float, "monitor_new": bool, "auto_fix": bool, "auto_generate_missing": bool, "auto_generate_bad": bool,
     "assume_untagged_sidecar": bool, "check_forced": bool, "trust_disc_subs": bool, "remove_bad_embedded": bool, "subs_only_mine": bool, "subs_also_keep": str, "clean_codes": bool, "keep_sdh_forced": bool,
     "bazarr_set_profile": bool, "bazarr_profile": str,
@@ -1361,10 +1377,10 @@ LIMITS = {"clip_max_mb": (50, 50000), "clip_max_days": (1, 365), "whisper_idle_m
 @app.post("/api/settings")
 async def api_settings(request: Request):
     data = await body(request)
-    errors = []
+    errors, new = [], {}
     before = {k: settings.get(k) for k in SETTING_TYPES}
     if "languages" in data:      # one list on the page, in order of importance
-        codes = list(dict.fromkeys(c for c in data["languages"] if c in languages.LANGS)) if isinstance(data["languages"], list) else []
+        codes = list(dict.fromkeys(c for c in data["languages"] if isinstance(c, str) and c in languages.LANGS)) if isinstance(data["languages"], list) else []
         if not codes:
             return JSONResponse({"error": i18n.t("Leave at least one language.")}, 400)
         data |= {"subtitle_language": codes[0], "second_language": (codes[1:2] or [""])[0], "more_languages": codes[2:]}
@@ -1376,6 +1392,8 @@ async def api_settings(request: Request):
             continue  # unchanged secret
         try:
             if typ is bool:
+                if not isinstance(v, int):      # "false" would switch it on
+                    raise ValueError
                 v = bool(v)
             elif typ is int:
                 lo, hi = LIMITS.get(k, (0, 10 ** 6))
@@ -1390,9 +1408,10 @@ async def api_settings(request: Request):
                 v = [e for e in v if e in notify.EVENTS]
             else:
                 v = str(v).strip()[:4000]
+                v.encode()            # half a character can't be shown on the page
                 if k == "notify_urls" and (v := settings.unmask_urls(v)) is None:
                     raise ValueError
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             errors.append(k)
             continue
         if k.endswith("_url") and k != "notify_urls" and v and not re.match(r"^https?://", v):
@@ -1408,18 +1427,34 @@ async def api_settings(request: Request):
            (k in ("quiet_hours", "check_hours") and v and not re.match(r"^\d{1,2}-\d{1,2}$", v)):
             errors.append(k)
             continue
-        settings.set(k, v)
-    if int(settings.get("min_clips")) > int(settings.get("check_clips")):
-        settings.set("min_clips", int(settings.get("check_clips")))
-    settings_changed(before)
+        new[k] = v
     if errors:
         return JSONResponse({"ok": False, "errors": errors}, 400)
+    if not keys_follow(new):
+        return JSONResponse({"error": i18n.tr(settings.KEY_AGAIN)}, 400)
+    save_settings(new, before)
     return {"ok": True}
 
 
-def settings_changed(before):
-    """After any change: note it in the history, and do what it calls for."""
-    diff = history.note_settings(before)
+def keys_follow(new):
+    """A saved key never goes to another server: with a new address comes a new key (False: it's missing), without one the key goes too."""
+    for url, key in settings.KEY_OF.items():
+        if url in new and key not in new and settings.get(key) and settings.env_value(key) is None and not settings.key_fits(url, new[url]):
+            if new[url]:
+                return False
+            new[key] = ""
+    return True
+
+
+def save_settings(new, before, also=lambda: None):
+    """All of them and the line in History, or nothing. Then what the change calls for."""
+    with db.together():
+        for k, v in new.items():
+            settings.set(k, v)
+        if int(settings.get("min_clips")) > int(settings.get("check_clips")):
+            settings.set("min_clips", int(settings.get("check_clips")))
+        also()
+        diff = history.note_settings(before)
     if "time_zone" in diff:
         settings.apply_zone()
     if {"subtitle_language", "second_language", "more_languages"} & set(diff):
@@ -1442,11 +1477,10 @@ async def api_settings_restore(cid: int):
     if newer:
         return JSONResponse({"error": i18n.t("These settings were changed again later: {newer}. Undo the newer change first.", newer=', '.join(newer))}, 400)
     before = {k: settings.get(k) for k in SETTING_TYPES}
-    for k, v in ch["before"].items():
-        if k in SETTING_TYPES and k not in history.SECRET and settings.env_value(k) is None:
-            settings.set(k, v)
-    db.x("UPDATE setting_changes SET status='restored' WHERE id=?", (cid,))
-    settings_changed(before)
+    new = {k: v for k, v in ch["before"].items() if k in SETTING_TYPES and k not in history.SECRET and settings.env_value(k) is None}
+    if not keys_follow(new):
+        return JSONResponse({"error": i18n.t("This change can't be undone here, because the key that went with the old address isn't kept. Enter the address and the key in Settings.")}, 400)
+    save_settings(new, before, lambda: db.x("UPDATE setting_changes SET status='restored' WHERE id=?", (cid,)))
     return {"ok": True}
 
 
@@ -1454,48 +1488,59 @@ async def api_settings_restore(cid: int):
 async def api_credentials(request: Request):
     data = await body(request)
     user, pw = str(data.get("username") or "").strip(), str(data.get("password") or "")
-    if not user or len(pw) < 8:
+    if not auth.good_account(user, pw):
         return JSONResponse({"error": i18n.t("Enter a username and a password with at least 8 characters.")}, 400)
-    auth.create_user(user, pw)
-    return {"ok": True}
+    ip = request.client.host if request.client else ""
+    if auth.has_user():
+        if auth.rate_limited(ip):
+            return JSONResponse({"error": i18n.t("Too many attempts. Wait 5 minutes.")}, 429)
+        if not auth.right_password(str(data.get("current") or "")):
+            auth.record_failure(ip)
+            return JSONResponse({"error": i18n.t("The present password is wrong.")}, 400)
+    with db.together():
+        auth.create_user(user, pw)
+        db.log("info", say("Account changed"), say("Other browsers have to log in again."))
+    resp = JSONResponse({"ok": True})
+    if settings.get("auth_method") == "forms":
+        _login_cookie(resp, request, user)
+    return resp
+
+
+def tested(app_name, data):
+    """(address, key) for a connection test: typed in, or the saved ones. A saved key only for its own address."""
+    url = str(data.get("url") or settings.get(f"{app_name}_url") or "")
+    key = str(data.get("api_key") or "")
+    if key and not key.startswith("•"):
+        return url, key
+    key = settings.get(f"{app_name}_api_key") or ""
+    if key and not settings.key_fits(f"{app_name}_url", url):
+        raise ValueError(settings.KEY_AGAIN)
+    return url, key
 
 
 @app.post("/api/settings/test/{app_name}")
 async def api_test(request: Request, app_name: str):
+    if app_name not in ("sonarr", "radarr", "bazarr", "dubbarr", "jellyfin"):
+        return JSONResponse({"error": "bad app"}, 400)
+    data = await body(request)
+    try:
+        url, key = tested(app_name, data)
+    except ValueError as e:
+        return JSONResponse({"ok": False, "error": i18n.tr(str(e))}, 400)
     if app_name == "dubbarr":
-        data = await body(request)
-        url = str(data.get("url") or settings.get("dubbarr_url") or "")
-        key = data.get("api_key")
-        if not key or str(key).startswith("•"):
-            key = settings.get("dubbarr_api_key")
         try:
             return {"ok": True, "version": peer.hello(url, key).get("version", "?")}
         except (RuntimeError, ValueError) as e:
             return JSONResponse({"ok": False, "error": i18n.tr(str(e))}, 400)
     if app_name == "bazarr":
-        data = await body(request)
-        url = str(data.get("url") or settings.get("bazarr_url") or "")
-        key = data.get("api_key")
-        if not key or str(key).startswith("•"):
-            key = settings.get("bazarr_api_key")
         try:
             st = bazarr.Bazarr(url, key).status() or {}
             return {"ok": True, "version": st.get("bazarr_version", "?")}
         except bazarr.BazarrError as e:
             return JSONResponse({"ok": False, "error": i18n.tr(str(e))}, 400)
     if app_name == "jellyfin":
-        data = await body(request)
-        key = data.get("api_key")
-        ok, text = await asyncio.to_thread(plex.test_jellyfin, str(data.get("url") or ""), None if not key or str(key).startswith("•") else str(key),
-                                           str(data["mappings"])[:4000] if data.get("mappings") is not None else None)
+        ok, text = await asyncio.to_thread(plex.test_jellyfin, url, key, str(data["mappings"])[:4000] if data.get("mappings") is not None else None)
         return {"ok": True, "version": text} if ok else JSONResponse({"ok": False, "error": text}, 400)
-    if app_name not in ("sonarr", "radarr"):
-        return JSONResponse({"error": "bad app"}, 400)
-    data = await body(request)
-    url = str(data.get("url") or settings.get(f"{app_name}_url") or "")
-    key = data.get("api_key")
-    if not key or str(key).startswith("•"):
-        key = settings.get(f"{app_name}_api_key")
     try:
         st = arr.client(app_name, url, key).status() or {}
         return {"ok": True, "version": st.get("version", "?")}

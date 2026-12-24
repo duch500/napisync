@@ -641,7 +641,19 @@ TEXTS = {
     "Outside the local network": "Poza siecią lokalną",
     "Change the account": "Zmiana konta",
     "New password": "Nowe hasło",
-    "At least 8 characters.": "Co najmniej 8 znaków.",
+    "At least 8 characters. Other browsers will have to log in again.":
+        "Co najmniej 8 znaków. Inne przeglądarki będą musiały zalogować się ponownie.",
+    "Present password": "Obecne hasło",
+    "Without a login, every device in your network can change your files and settings.":
+        "Bez logowania każde urządzenie w Twojej sieci może zmieniać pliki i ustawienia.",
+    "Names of the server": "Nazwy serwera",
+    "Your own names Napisync is opened under, separated by commas. Without a login it opens only under an IP address, a local name such as nas or nas.lan, and the names given here.":
+        "Własne nazwy, pod którymi otwierasz Napisync, oddzielone przecinkami. Bez logowania działa tylko adres IP, nazwa lokalna, na przykład nas lub nas.lan, oraz nazwy wpisane tutaj.",
+    "The account can't be created under this address.": "Pod tym adresem nie można założyć konta.",
+    "Napisync doesn't know this name, and it might belong to somebody else's page. Open Napisync by the IP address of the server, for example http://192.168.1.10:6465.":
+        "Napisync nie zna tej nazwy, a mogłaby należeć do cudzej strony. Otwórz Napisync pod adresem IP serwera, na przykład http://192.168.1.10:6465.",
+    "To use your own name already now, put it into .env as NAPISYNC_LOCAL_NAMES and start the container again.":
+        "Jeśli już teraz chcesz użyć własnej nazwy, wpisz ją w pliku .env jako NAPISYNC_LOCAL_NAMES i uruchom kontener ponownie.",
     "Change account": "Zmień konto",
     "For scripts, in the X-Api-Key header. The full key is shown only once, right after you create a new one.":
         "Dla skryptów, w nagłówku X-Api-Key. Pełny klucz widać tylko raz, zaraz po utworzeniu nowego.",
@@ -962,6 +974,9 @@ TEXTS = {
     "The shift can be at most {x} s.": "Przesunięcie może mieć najwyżej {x} s.",
     "Without a shift there is nothing to save.": "Bez przesunięcia nie ma czego zapisać.",
     "This change of settings can't be undone.": "Tej zmiany ustawień nie da się cofnąć.",
+    "This change can't be undone here, because the key that went with the old address isn't kept. Enter the address and the key in Settings.":
+        "Tej zmiany nie da się tu cofnąć, bo klucz do starego adresu nie jest przechowywany. Wpisz adres i klucz w Ustawieniach.",
+    "The present password is wrong.": "Obecne hasło jest nieprawidłowe.",
     "These settings were changed again later: {newer}. Undo the newer change first.":
         "Te ustawienia zmieniły się później: {newer}. Najpierw cofnij nowszą zmianę.",
     "First enter an address to send the report to and save the settings.":
@@ -1221,6 +1236,10 @@ MESSAGES = {
         "Według nagłówka plik trwa {x} godz., co nie może być prawdą, więc nie został zmierzony. Może być uszkodzony.",
     "Napisync was cut off {n} times while checking this file, so it leaves it alone. Press Check to try once more.":
         "Napisync został {n} razy przerwany podczas sprawdzania tego pliku, więc go zostawia. Kliknij „Sprawdź”, żeby spróbować jeszcze raz.",
+    "Enter the API key as well: the saved one is only for the address it was saved with.":
+        "Podaj też klucz API: zapisany klucz jest tylko do adresu, z którym go zapisano.",
+    "Account changed": "Zmieniono konto",
+    "Other browsers have to log in again.": "Inne przeglądarki muszą zalogować się ponownie.",
     "A path mapping looks wrong": "Mapowanie ścieżek wygląda na błędne",
     "{app} keeps files under {root}, and Napisync has {there} of those folders in that very place. But the mapping {line} sends it elsewhere. Remove that line in Settings if it isn't yours.":
         "{app} trzyma pliki w {root} i Napisync widzi tam {there} z tych folderów. Mapowanie {line} kieruje go jednak gdzie indziej. Jeśli to nie Twój wpis, usuń tę linię w Ustawieniach.",

@@ -130,6 +130,7 @@ with TestClient(main.app) as c:
     check("Jellyfin" in side() and side().count("Połączono") == 3, "the corner says that Jellyfin is connected, next to Radarr")
     settings.set("jellyfin_url", "")
     check("Jellyfin" in side() and side().count("Połączono") == 2, "...or that it isn't")
+    settings.set("jellyfin_url", "http://jellyfin.test")       # the saved key is only for this address
     answer.update({"is": {"Items": [{"Type": "Movie", "Overview": "Były zabójca wraca.", "ProviderIds": {"Tmdb": "1"}}]}})
     r = c.post("/api/settings/test/jellyfin", json={"url": "http://jellyfin.test", "api_key": "••••"}, headers=H)
     check(r.status_code == 200 and "Były zabójca" in r.json()["version"] and asked[-1][2]["headers"]["Authorization"].endswith('"secret-key"'),
@@ -140,6 +141,7 @@ with TestClient(main.app) as c:
         check(r.status_code == 400 and word in r.json()["error"] and "k2" not in r.text, f"...or what's wrong -> {r.json()['error']}")
     queued = []
     engine.enqueue = lambda *job: queued.append(job)
-    c.post("/api/settings", json={"jellyfin_url": "http://jellyfin.test"}, headers=H)
+    settings.set("jellyfin_url", "")
+    c.post("/api/settings", json={"jellyfin_url": "http://jellyfin.test", "jellyfin_api_key": "secret-key"}, headers=H)
     check(("list_library",) in queued, "after connecting the descriptions come by themselves")
 T.done()

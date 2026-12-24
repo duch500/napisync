@@ -7,6 +7,7 @@ import collections
 import hashlib
 import hmac
 import ipaddress
+import re
 import secrets
 import time
 
@@ -31,6 +32,7 @@ def hash_password(pw):
 
 def verify_password(pw, stored):
     try:
+        pw.encode()
         _, salt_b64, dk_b64 = stored.split("$")
         salt, dk = base64.b64decode(salt_b64), base64.b64decode(dk_b64)
     except (ValueError, AttributeError):
@@ -43,9 +45,24 @@ def has_user():
     return db.q1("SELECT 1 FROM users") is not None
 
 
-def create_user(username, pw):
-    db.x("DELETE FROM users")
-    db.x("INSERT INTO users (username, pw_hash) VALUES (?, ?)", (username, hash_password(pw)))
+def good_account(username, pw):
+    """What the pages ask for, and text that can be saved at all."""
+    try:
+        return bool(username.encode() and pw.encode()) and len(pw) >= 8
+    except UnicodeEncodeError:
+        return False
+
+
+def create_user(username, pw, first=False):
+    """Replaces the only account, or leaves the old one as it was. first: only if there's none yet; False when there is."""
+    pw_hash = hash_password(pw)
+    with db.together():
+        if first and has_user():
+            return False
+        db.x("DELETE FROM users")
+        db.x("INSERT INTO users (username, pw_hash) VALUES (?, ?)", (username, pw_hash))
+        end_sessions()
+    return True
 
 
 def check_credentials(username, pw):
@@ -54,6 +71,12 @@ def check_credentials(username, pw):
         hash_password(pw)  # same timing whether or not the user exists
         return False
     return verify_password(pw, u["pw_hash"])
+
+
+def right_password(pw):
+    """The password of the only account, whatever its name."""
+    u = db.q1("SELECT username FROM users")
+    return bool(u) and check_credentials(u["username"], pw)
 
 
 # ---------------------------------------------------------------- rate limit
@@ -76,7 +99,12 @@ def _serializer():
 
 
 def make_session(username):
-    return _serializer().dumps({"u": username})
+    return _serializer().dumps({"u": username, "n": settings.get("_sessions") or 0})
+
+
+def end_sessions():
+    """Every browser has to log in again: the cookies given out so far carry an older number."""
+    settings.set("_sessions", (settings.get("_sessions") or 0) + 1)
 
 
 def read_session(token):
@@ -86,7 +114,7 @@ def read_session(token):
         data = _serializer().loads(token, max_age=SESSION_AGE)
     except BadSignature:
         return None
-    u = data.get("u")
+    u = data.get("u") if data.get("n") == (settings.get("_sessions") or 0) else None
     return u if u and db.q1("SELECT 1 FROM users WHERE username=?", (u,)) else None
 
 
@@ -98,6 +126,25 @@ def is_local(ip):
     except ValueError:
         return False
     return a.is_private or a.is_loopback or a.is_link_local
+
+
+LOCAL_ENDINGS = (".local", ".lan", ".home.arpa", ".internal", ".localdomain", ".localhost")
+
+
+def known_name(request):
+    """Was the page opened under a name that only this network can give? A page from the internet can have its own name
+    point here, and the browser then takes it for ours. An IP address, a name without a dot or a local one can't be used for that."""
+    m = re.fullmatch(r"(?:\[([0-9a-f:.]+)\]|([a-z0-9._-]+))(?::\d{1,5})?", request.headers.get("host", "").strip().lower())
+    if not m:
+        return False
+    name = (m[1] or m[2]).rstrip(".")
+    try:
+        ipaddress.ip_address(name)
+        return True
+    except ValueError:
+        if m[1] or not name:
+            return False
+    return "." not in name or name.endswith(LOCAL_ENDINGS) or name in settings.local_names()
 
 
 def api_key_ok(request):
@@ -148,7 +195,7 @@ def browser_user(request):
     ip = request.client.host if request.client else ""
     if method == "external":
         return "external"
-    if settings.get("auth_required") == "disabled_for_local" and is_local(ip) and not proxied(request):
+    if settings.get("auth_required") == "disabled_for_local" and is_local(ip) and not proxied(request) and known_name(request):
         return "local"
     if method == "basic":
         return basic_user(request)

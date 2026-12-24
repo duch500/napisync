@@ -1,5 +1,10 @@
 {% extends "_auth.html" %}{% from "_macros.html" import ic %}{% block title %}{{ _('First start') }}{% endblock %}
-{% block box %}<form class="card" method="post" action="/setup">
+{% block box %}{% if closed %}<div class="card">
+  <h1 class="brand">{{ ic('logo') }} Napisync</h1>
+  <div class="msg" role="alert">{{ _('The account can\'t be created under this address.') }}</div>
+  <p>{{ _('Napisync doesn\'t know this name, and it might belong to somebody else\'s page. Open Napisync by the IP address of the server, for example http://192.168.1.10:6465.') }}</p>
+  <p class="mut">{{ _('To use your own name already now, put it into .env as NAPISYNC_LOCAL_NAMES and start the container again.') }}</p>
+</div>{% else %}<form class="card" method="post" action="/setup">
   <h1 class="brand">{{ ic('logo') }} Napisync</h1>
   <p class="mut">{{ _('Create an account first. Napisync doesn\'t work without one, so that no stranger on the network can change your files.') }}</p>
   {% if error %}<div class="msg" role="alert">{{ error }}</div>{% endif %}
@@ -12,5 +17,5 @@
   <label class="field">{{ _('Password, at least 8 characters') }}<input type="password" name="password" autocomplete="new-password" minlength="8" required></label>
   <label class="field">{{ _('Repeat the password') }}<input type="password" name="password2" autocomplete="new-password" minlength="8" required></label>
   <button class="btn pri">{{ _('Save and continue') }}</button>
-</form>{% endblock %}
+</form>{% endif %}{% endblock %}
 {% block langs %}<div class="langs" role="navigation" aria-label="{{ _('Language') }}">{% for k, n in UI.items() %}<a href="?lang={{ k }}" lang="{{ k }}"{% if k == ui() %} aria-current="true"{% endif %}>{{ n }}</a>{% endfor %}</div>{% endblock %}
