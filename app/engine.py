@@ -2150,8 +2150,8 @@ class Engine:
 
     def from_video(self, local, info, path):
         """Is all of this English file in an English track of the video? Then nothing is lost with it. If in doubt: no."""
-        def plain(text):
-            return re.sub(r"<[^>]*>|\{[^}]*\}|\W", "", text).lower()
+        def plain(cue):
+            return re.sub(r"\W", "", cue.plain).lower()
         try:
             mine = subs.parse(subs.decode(subs.read(path), "eng"), subs.fmt_of(path)).cues
             for t in info["subs"] if mine else ():
@@ -2159,8 +2159,8 @@ class Engine:
                     continue
                 said = collections.defaultdict(list)
                 for c in self.load_sub(local, {"kind": "embedded", "n": t["n"], "fmt": "ass" if t["codec"] in ("ass", "ssa") else "srt"}).cues:
-                    said[plain(c.text)].append(c.start)
-                if all(any(abs(c.start - at) < .1 for at in said[plain(c.text)]) for c in mine):
+                    said[plain(c)].append(c.start)
+                if all(any(abs(c.start - at) < .1 for at in said[plain(c)]) for c in mine):
                     return True
             return False
         except (subs.Unsure, OSError, RuntimeError, KeyError) as e:

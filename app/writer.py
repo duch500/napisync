@@ -12,13 +12,14 @@ import hashlib
 import json
 import logging
 import os
+import re
 import shutil
 import stat
 import threading
 import time
 from contextlib import contextmanager
 
-from . import cc, db, features, history, i18n, languages, media, peer, settings, subs
+from . import cc, db, features, history, i18n, languages, library, media, peer, settings, subs
 from .words import say
 
 log = logging.getLogger("subarr.writer")
@@ -228,14 +229,25 @@ def _keep(cid, before):
     return out
 
 
+def _tell(at, spare, rows):
+    """Copies of other versions that no undoing would bring back: where they are goes into Activity. Returns them."""
+    used = {copy for _, copy, *_ in rows}
+    left = [[p, copy, mark] for p, copy, mark in spare if copy not in used and sha(_read(p)) != mark]
+    for p, copy, _ in left:
+        db.log("info", say("Another version of the subtitles was kept"),
+               say("{name} was saved by somebody else, or left unfinished by Bazarr, while Napisync was replacing subtitles. The copy: {copy}",
+                   name=os.path.basename(p), copy=copy), *at)
+    return {"spare": left} if left else {}
+
+
 def _forget(cid):
     """A change that never happened. If some other version of a file gave way meanwhile, that is what can be undone."""
-    ch = db.q1("SELECT extra FROM changes WHERE id=? AND status='pending'", (cid,)) or {}
+    ch = db.q1("SELECT * FROM changes WHERE id=? AND status='pending'", (cid,)) or {}
     spare = (db.jload(ch.get("extra"), {}) or {}).get("spare") or []
     last = {p: [p, copy, mark, sha(_read(p))] for p, copy, mark in spare if os.path.isfile(copy)}
     rows = [r for r in last.values() if r[2] != r[3]]
     if rows:
-        _describe(cid, rows, {"spare": [x for x in spare if x[1] not in {r[1] for r in rows}]})
+        _describe(cid, rows, _tell((ch["app"], ch["item_id"], ch["file_id"]), spare, rows))
         db.x("UPDATE changes SET status='active', path=? WHERE id=?", (rows[0][0], cid))
         return
     shutil.rmtree(os.path.join(originals(), str(cid)), ignore_errors=True)
@@ -341,6 +353,7 @@ def recover():
                     # somebody else's version is there by now: it stays, and the original can still be put back
                     _describe(ch["id"], [[p, bak, was, now[p]] for p, bak, was, _ in rows], extra)
             db.x("UPDATE changes SET status='active' WHERE id=?", (ch["id"],))
+            _tell((ch["app"], ch["item_id"], ch["file_id"]), extra.get("spare") or [], rows)
             log.info("change %s was cut short: it's complete", ch["id"])
         except (OSError, RuntimeError) as e:
             log.warning("couldn't settle change %s yet: %s", ch["id"], e)
@@ -452,14 +465,7 @@ class Swap:
             os.remove(path)
 
     def _other_versions(self, rows):
-        """Copies that no undoing would bring back: where they are goes into Activity. Returns them."""
-        used = {copy for _, copy, *_ in rows}
-        left = [[p, copy, mark] for p, copy, mark in self.spare if copy not in used and sha(_read(p)) != mark]
-        for p, copy, _ in left:
-            db.log("info", say("Another version of the subtitles was kept"),
-                   say("{name} was saved by somebody else, or left unfinished by Bazarr, while Napisync was replacing subtitles. The copy: {copy}",
-                       name=os.path.basename(p), copy=copy), *self.at)
-        return {"spare": left} if left else {}
+        return _tell(self.at, self.spare, rows)
 
     def finish(self, path, text=None, gone=(), extra=None, measured=None):
         """Keep `path` (rewritten as `text`), without the files in `gone`. measured: the checksum it was measured with.
@@ -478,6 +484,9 @@ class Swap:
         for p in dict.fromkeys([*self.before, path, *self.new]):
             old, new = self.before.get(p), _read(p)
             if p not in self.before and p != path and not self._brought(p, new):
+                if new and self.failed.get(p) == sha(new):       # half a file, most likely: players would take it for a good one
+                    self._spare(p, new)
+                    _switch(self.cid, p, None, sha(new))
                 continue          # not ours to undo
             if old != new:
                 rows.append([p, self.copies.get(p), sha(old), sha(new)])
@@ -501,12 +510,12 @@ class Swap:
                         _switch(self.cid, p, data, sha(now))
                         now = data
                     elif now != data and self.failed.get(p) == sha(now):      # no telling whose: the old one is back, and this is kept
-                        copy = self._spare(p, now)
-                        _switch(self.cid, p, data, sha(now))
-                        rows.append([p, copy, sha(now), sha(data)])
+                        copy, half = self._spare(p, now), sha(now)
+                        _switch(self.cid, p, data, half)
                         now = data
-                    if now != self.before.get(p) and all(p != r[0] for r in rows):
-                        # their version is in place, and the one from before can still be put back
+                        if data == self.before.get(p):
+                            rows.append([p, copy, half, sha(data)])
+                    if now != self.before.get(p):       # their version is in place, and the one from before can still be put back
                         rows.append([p, self.copies.get(p), sha(self.before.get(p)), sha(now)])
                 for p in there:
                     if p in self.back or not os.path.isfile(p):
@@ -570,6 +579,7 @@ def settle_late(ch, there, wanted=None):
         old = _kept(row[1], row[2]) if row[1] else None
     except CantRestore:
         old = None
+    extra |= {"spare": [], **_tell((ch["app"], ch["item_id"], ch["file_id"]), extra.get("spare") or [], rows)}
     _describe(ch["id"], rows, {**extra, "preview": history.preview(old, _read(path), path, ch["lang"])})
     db.x("UPDATE changes SET status='active', path=? WHERE id=?", (path, ch["id"]))
     return [] if empty else [p for p, _, _, after in rows if after]
@@ -790,8 +800,30 @@ def _restore_cut(ch, extra):
     return ch
 
 
-def _still_needed(film, bak, mark=None):
-    """Why the original of a film has to stay: there's no good film in its place. None: it may go. mark: see _is."""
+def _films_now(ch):
+    """Where Sonarr or Radarr has the film (or that very episode) of this change now: it may have been renamed or upgraded."""
+    def episode(path):
+        return re.findall(r"s\d+e\d+", os.path.basename(path or "").lower())
+    rows = db.q("SELECT file_id, path FROM files WHERE app=? AND item_id=?", (ch["app"], ch["item_id"]))
+    return [settings.map_path(r["path"]) for r in rows
+            if r["path"] and (ch["app"] == "radarr" or r["file_id"] == ch["file_id"] or (episode(r["path"]) and episode(r["path"]) == episode(ch["path"])))]
+
+
+def _gone_for_good(folder, ch, now_at):
+    """That folder isn't there, although its library is, and the film is elsewhere by now or was deleted from Sonarr or Radarr.
+    A film that should be there but isn't may be on a disk that's away."""
+    app = ch["app"]
+    if os.path.isdir(folder) or (db.q1("SELECT 1 FROM items WHERE app=? AND item_id=?", (app, ch["item_id"])) and not any(map(os.path.isfile, now_at))):
+        return False
+    roots = {library.root_of(i["path"]) for i in db.q("SELECT DISTINCT path FROM items WHERE app=?", (app,))} - {""}
+    return any(folder.startswith(root + "/") and library.online(root) for root in roots)
+
+
+def _still_needed(film, bak, mark=None, now_at=()):
+    """Why the original of a film has to stay: there's no good film in its place. None: it may go. mark: see _is.
+    now_at: where the film may be by now."""
+    if not os.path.isfile(film):
+        film = next((p for p in now_at if os.path.isfile(p)), film)
     if not os.path.isfile(film) or not os.path.getsize(film):
         return say("The video isn't in its place, so the original stays.")
     if not _is(film, mark):         # another release by now? It has to be a film at least
@@ -807,9 +839,16 @@ def _delete_copies(ch):
     films = dict([bak, film] for film, bak in extra.get("moved") or [] if bak) if ch["kind"] == "remove_embedded" else {}
     if extra.get("original"):
         films[extra["original"]] = ch["path"]
-    out = {}
-    for bak in _copies_of(ch):
-        why = _still_needed(films[bak], bak, extra.get("new")) if bak in films and os.path.isfile(bak) else None
+    out, now_at = {}, _films_now(ch) if films else []
+    for kept in _copies_of(ch):
+        bak = kept
+        if kept in films and not os.path.isfile(kept):       # the film's folder was renamed, with the copy in it
+            moved = (os.path.join(os.path.dirname(p), BACKUP_DIR, os.path.basename(kept)) for p in now_at)
+            bak = next((p for p in moved if os.path.isfile(p)), kept)
+        if not os.path.isfile(bak) and kept in films and _gone_for_good(os.path.dirname(os.path.dirname(kept)), ch, now_at):
+            out[kept] = 0
+            continue
+        why = _still_needed(films[kept], bak, extra.get("new"), now_at) if kept in films and os.path.isfile(bak) else None
         if why:
             log.warning("%s stays: %s", bak, why)
         out[bak] = None if why else _delete(bak)
@@ -824,7 +863,7 @@ def drop_original(change_id):
     bak = extra.get("original")
     if not bak:
         raise CantRestore(say("This original is already gone."))
-    if why := _still_needed(ch["path"], bak, extra.get("new")):
+    if why := _still_needed(ch["path"], bak, extra.get("new"), _films_now(ch)):
         raise CantRestore(why)
     size = os.path.getsize(bak) if os.path.isfile(bak) else 0
     if size:

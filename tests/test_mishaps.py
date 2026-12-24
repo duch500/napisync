@@ -5,7 +5,9 @@ Run:  python -m tests.test_mishaps
 """
 import json
 import os
+import shutil
 import struct
+import subprocess
 import time
 
 from tests import helpers as T
@@ -208,6 +210,48 @@ except writer.Changed:
     check(read(f"{folder}/F.pl.srt") == was, "a file that isn't the measured one isn't rewritten")
 swap.cancel([f"{folder}/F.pl.srt"])
 check({read(f"{folder}/F.pl.srt"), *copies()} >= {mine, was}, "...and nothing is lost")
+
+def noted(text):
+    return any(text in (r["message"] or "") for r in db.q("SELECT message FROM activity"))
+
+
+# the original, Bazarr's candidate, a version you saved, and half a file at the end
+p = f"{MEDIA}/four/F.pl.srt"
+for o in (b"original", None):
+    if o:
+        put(p, o)
+    swap = writer.Swap("radarr", n, n, "bazarr", [p] if o else [], "pol")
+    put(p, b"candidate")
+    swap.arrived([p], [p])
+    put(p, mine)
+    swap.protect([p])
+    put(p, b"half")
+    swap.arrived([p], [p], True)
+    swap.cancel([p])
+    row = json.loads(db.q1("SELECT extra FROM changes WHERE id=?", (swap.cid,))["extra"])["files"]
+    check(read(p) == mine and (noted(f"originals/{swap.cid}/") if o else row[0][2] == writer.sha(b"half")), f"your version is back, and Activity or History says where half a file is ({'with' if o else 'without'} an original)")
+    if o:
+        check(row[0][2] == writer.sha(o), "...and undoing leads to the original, not to half a file")
+    os.remove(p)
+
+swap = writer.Swap("radarr", n, n, "bazarr", [], "pol")
+put(p, b"half")
+swap.arrived([p], [p], True)
+other = put(p.replace(".pl.", ".pl.hi."), T.fixtures.srt(PL).encode())
+swap.protect([p])
+swap.arrived([other], [other])
+swap.finish(other)
+check(not os.path.exists(p) and os.path.exists(other) and noted(f"originals/{swap.cid}/"), "half a file from a failed order doesn't stay next to the good one")
+os.remove(other)
+
+put(p, b"original")
+swap = writer.Swap("radarr", n, n, "bazarr", [p], "pol")
+put(p, mine)
+swap.protect([p])
+swap.ordered({"what": "x"})
+put(p, b"came late")
+writer.settle_late(db.q1("SELECT * FROM changes WHERE id=?", (swap.cid,)), [p], [p])
+check(noted(f"originals/{swap.cid}/") and mine in copies(), "a file that came late took the place of yours: Activity says where yours is")
 for k in ("bazarr_url", "bazarr_api_key"):
     settings.set(k, "")
 settings.set("second_language", "")
@@ -264,9 +308,10 @@ settings.set("dry_run", False)
 
 def cut(cid, folder, new=b"cut" * 9, was=b"original" * 9, status="active"):
     video, bak = put(f"{folder}/F.mkv", new), put(f"{folder}/{writer.BACKUP_DIR}/{cid}.F.mkv", was)
+    movie(cid, video)
     st = os.stat(video)
-    db.x("INSERT INTO changes (id, ts, app, item_id, file_id, kind, path, extra, status) VALUES (?, 1, 'radarr', 1, 1, 'strip_cc', ?, ?, ?)",
-         (cid, video, json.dumps({"original": bak, "size": len(was), "new": [st.st_size, int(st.st_mtime)]}), status))
+    db.x("INSERT INTO changes (id, ts, app, item_id, file_id, kind, path, extra, status) VALUES (?, 1, 'radarr', ?, ?, 'strip_cc', ?, ?, ?)",
+         (cid, cid, cid, video, json.dumps({"original": bak, "size": len(was), "new": [st.st_size, int(st.st_mtime)]}), status))
     return video, bak
 
 
@@ -429,14 +474,17 @@ for k, v in {"bazarr_url": "http://bazarr.test", "bazarr_api_key": "key"}.items(
 media.probe = listen
 settings.set("subtitle_language", "pol")
 settings.set("second_language", "eng")
+LINES = [(a, b, x.replace(" ", "\n", 1)) for a, b, x in EN]
 for text, stays, what in ((mine, True, "yours stays"), (None, False, "the track taken out of the video goes")):
     n += 1
     folder = f"{MEDIA}/t{n}"
-    movie(n, T.mkv(f"{folder}/F.mkv", [("eng", 1, "")], subs=[("eng", EN)], seconds=12))
+    movie(n, T.mkv(f"{folder}/F.mkv", [("eng", 1, "")], subs=[("eng", LINES)], seconds=12))
+    subprocess.run(["ffmpeg", "-v", "error", "-i", f"{folder}/F.mkv", "-map", "0", "-c", "copy", "-c:s", "ass", f"{folder}/x.mkv"], check=True)
+    os.replace(f"{folder}/x.mkv", f"{folder}/F.mkv")
     b = FakeBazarr(delay=.2).install()
 
     def translated(_what, d=folder, text=text):
-        put(f"{d}/F.en.srt", text) if text else T.write(f"{d}/F.en.srt", EN)
+        put(f"{d}/F.en.srt", text) if text else T.write(f"{d}/F.en.srt", LINES)
         T.write(f"{d}/F.pl.srt", PL)
     b.write = translated
     b.subtitles = [{"code2": "en", "path": None, "id": 8, "embedded_track_id": 1, "forced": False, "hi": False}]
@@ -468,10 +516,34 @@ for i, left in enumerate((None, b"x"), 900):
           f"Delete all: the only good copy of a film stays (in its place: {left})")
     db.x("DELETE FROM changes WHERE id=?", (cid,))
 
+cid, bak = cut_film(950, None)
+lib = f"{MEDIA}/c950"
+movie(950, T.mkv(f"{lib}/F.Remux.mkv", [("eng", 1, "")], seconds=12))
+writer.clear_backups(True)
+check(not os.path.exists(bak) and db.q1("SELECT status FROM changes WHERE id=?", (cid,))["status"] == "expired", "the film was renamed or upgraded: its old original may go")
+cid, bak = cut_film(951, None)
+movie(951, f"{MEDIA}/c951/F.mkv")
+shutil.rmtree(f"{MEDIA}/c951")
+writer.clear_backups(True)
+check(db.q1("SELECT status FROM changes WHERE id=?", (cid,))["status"] == "active", "a film that Radarr still has, but isn't there: its disk may be away")
+db.x("DELETE FROM items WHERE app='radarr' AND item_id=951")
+db.x("DELETE FROM files WHERE app='radarr' AND file_id=951")
+writer.clear_backups(True)
+check(db.q1("SELECT status FROM changes WHERE id=?", (cid,))["status"] == "expired", "the film's whole folder was deleted, and the library is there: nothing is left to keep")
+db.x("INSERT INTO items (app, item_id, title, path) VALUES ('sonarr', 952, 'S', ?)", (f"{MEDIA}/s952",))
+ep = T.mkv(f"{MEDIA}/s952/S.S01E02.mkv", [("eng", 1, "")], seconds=12)
+db.x("INSERT INTO files (app, file_id, item_id, label, path) VALUES ('sonarr', 2, 952, 'S01E02', ?)", (ep,))
+bak = put(f"{MEDIA}/s952/{writer.BACKUP_DIR}/S.S01E01.mkv", read(ep))
+cid = db.x("INSERT INTO changes (ts, app, item_id, file_id, kind, path, extra, status) VALUES (1,'sonarr',952,1,'strip_cc',?,?,'active')",
+           (f"{MEDIA}/s952/S.S01E01.mkv", json.dumps({"original": bak, "new": [1, 1]})))
+writer.clear_backups(True)
+check(os.path.isfile(bak), "another episode doesn't stand in for the missing one")
+
 away = f"{MEDIA}/away"
 bak = put(f"{away}/{writer.BACKUP_DIR}/F.mkv", b"original")
-cid = db.x("INSERT INTO changes (ts, app, item_id, file_id, kind, path, extra, status) VALUES (1,'radarr',1,1,'remove_embedded',?,?,'active')",
+cid = db.x("INSERT INTO changes (ts, app, item_id, file_id, kind, path, extra, status) VALUES (1,'radarr',960,960,'remove_embedded',?,?,'active')",
            (f"{away}/F.mkv", json.dumps({"moved": [[f"{away}/F.mkv", bak]]})))
+movie(960, f"{away}/F.mkv")
 os.rename(away, away + "-gone")
 writer.cleanup(7)
 os.rename(away + "-gone", away)
