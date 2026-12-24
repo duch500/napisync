@@ -1005,13 +1005,15 @@ with TestClient(app, base_url="http://localhost") as c:
     check(u["subtitles"]["n"] > 0 and u["folders"] > 0, f"backups counted -> {u}")
     check("Usuń wszystkie kopie" in c.get("/settings").text, "Settings has the Clear backups buttons")
     r = c.post("/api/backups/clear", headers=H, json={"what": "videos"})
+    drain()
     u2 = c.get("/api/backups", headers=H).json()
     check(r.status_code == 200 and u2["videos"]["n"] == 0 and u2["subtitles"]["n"] == u["subtitles"]["n"],
           f"Clear video backups leaves subtitle backups -> {u2}")
     r = c.post("/api/backups/clear", headers=H, json={"what": "all"})
+    drain()
     u3 = c.get("/api/backups", headers=H).json()
     active = db.q1("SELECT COUNT(*) n FROM changes WHERE status='active'")["n"]
-    check(u3["subtitles"]["n"] == 0 and u3["videos"]["n"] == 0 and active == 0 and r.json()["deleted"] > 0,
+    check(u3["subtitles"]["n"] == 0 and u3["videos"]["n"] == 0 and active == 0 and r.status_code == 200,
           f"Clear all backups empties them and Restore is turned off -> {u3}, active={active}")
 
 shutil.rmtree(MEDIA, ignore_errors=True)

@@ -808,11 +808,8 @@ async def api_backups_clear(request: Request):
     data = await body(request)
     if settings.get("dry_run"):
         return JSONResponse({"error": i18n.t("Dry run is on: the backups stay.")}, 400)
-    videos_only = data.get("what") == "videos"
-    n, size = writer.clear_backups(videos_only)
-    db.log("info", say("Video backups deleted") if videos_only else say("All backups deleted"),
-           say("Files: {x}, {size}. These changes can't be undone any more.", x=n, size=i18n.size(size)))
-    return {"ok": True, "deleted": n, "bytes": size}
+    engine.enqueue("clear_backups", data.get("what") == "videos")       # nobody else may be at the files meanwhile
+    return {"ok": True}
 
 
 @app.get("/api/tasks")

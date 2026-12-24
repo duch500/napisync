@@ -154,10 +154,12 @@ class Bazarr:
                         tell(at.get("progress_value") or 0, at["progress_max"])
                 elif mine and len(mine) == len(order["ids"]):
                     failed = [j for j in mine.values() if j["status"] != "completed"]
+                    order["failed"] = bool(failed)
                     return True, (_said(failed[0]) or say("the job in Bazarr failed")) if failed else self._last_words(mine)
                 else:
                     quiet += 1
                     if quiet >= QUIET:
+                        order["failed"] = any(j["status"] == "failed" for j in twins.values())
                         return True, next((_said(j) for j in twins.values() if j["status"] == "failed"), "") or self._last_words(twins)
             if time.monotonic() > min(end, heard + AWAY):
                 return False, ""

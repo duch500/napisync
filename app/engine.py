@@ -15,7 +15,7 @@ import subprocess
 import threading
 import time
 
-from . import (arr, asr, bazarr, cc, clips, content, db, features, generate, history, languages, library, media, notify, pathfind, peer, plex, report, results, settings, subs,
+from . import (arr, asr, bazarr, cc, clips, content, db, features, generate, history, i18n, languages, library, media, notify, pathfind, peer, plex, report, results, settings, subs,
                sync, vocab, writer)
 from .words import say
 
@@ -76,7 +76,7 @@ JOB_NAMES = {"full_scan": say("Library sync"), "list_library": say("List of titl
              "restore": say("Bringing back"), "clips": say("Clips"), "clips_later": say("Clips"), "adjust": say("Shifting"),
              "offers": say("List of subtitles from Bazarr"), "pick": say("Chosen subtitles from Bazarr"), "translate": say("Translation"), "late": say("Late subtitles from Bazarr"), "late_now": say("Late subtitles from Bazarr"),
              "set_aside": say("Putting a file aside"), "compare_judged": say("Comparing languages"), "cc_item": say("Looking for CC"), "cc_item_now": say("Looking for CC"),
-             "cut_cc": say("Cutting CC"), "drop_original": say("Deleting the original of a movie"), "tidy": say("Tidying subtitles"), "tidy_now": say("Removing other subtitles")}
+             "cut_cc": say("Cutting CC"), "drop_original": say("Deleting the original of a movie"), "clear_backups": say("Deleting backups"), "tidy": say("Tidying subtitles"), "tidy_now": say("Removing other subtitles")}
 
 
 KIND_DONE = {"bazarr": "Replaced via Bazarr: ", "translate": say("Translated: ")}
@@ -96,7 +96,7 @@ def job_text(job):
     if not job:
         return ""
     lab = JOB_NAMES.get(job[0], job[0].replace("_", " ").capitalize())
-    if job[0] in ("full_scan", "list_library", "cleanup", "confirm_removal"):
+    if job[0] in ("full_scan", "list_library", "cleanup", "confirm_removal", "clear_backups"):
         return lab
     if job[0] in ("sync_item", "survey_item", "survey_now", "hook_item", "list_item", "cc_item", "cc_item_now") and len(job) >= 3:
         it = db.q1("SELECT title FROM items WHERE app=? AND item_id=?", (job[1], job[2]))
@@ -158,7 +158,7 @@ class Engine:
 
     URGENT = ("tidy_now", "restore", "fix_now", "check_now", "generate_now", "sync_item", "bazarr_now", "survey_now",
               "list_item", "list_library", "confirm_removal", "clips", "adjust", "set_aside", "compare_judged",
-              "cc_item_now", "cut_cc", "drop_original", "offers", "pick", "translate", "late_now")
+              "cc_item_now", "cut_cc", "drop_original", "clear_backups", "offers", "pick", "translate", "late_now")
     SYNC = ("full_scan", "survey_item", "hook_item", "cc_item")  # these read folders in the library, so they keep to the hours too
     HEAVY = ("generate",)
 
@@ -441,6 +441,13 @@ class Engine:
         self.enqueue("cleanup")
 
     # ------------------------------------------------------------- library
+    def job_clear_backups(self, videos_only=False):
+        """The button in Settings. A folder that doesn't answer keeps what's in it, and so does its line in History."""
+        n, size, left = writer.clear_backups(videos_only)
+        db.log("info", say("Video backups deleted") if videos_only else say("All backups deleted"),
+               say("Files: {x}, {size}. These changes can't be undone any more.", x=n, size=i18n.size(size)) +
+               (say(" Changes whose backup couldn't be reached or deleted: {left}. They can still be undone.", left=left) if left else ""))
+
     def job_cleanup(self):
         writer.cleanup(int(settings.get("video_backup_days") or 7))
         db.prune()
@@ -919,6 +926,8 @@ class Engine:
                     a["lang"] = code
         if not info:
             return None, "Couldn't read the file with ffprobe."
+        if info["duration"] > media.LONGEST:
+            return None, say("The file says it lasts {x} hours, which can't be true, so it wasn't measured. It may be damaged.", x=round(info["duration"] / 3600))
         target = languages.primary()
         side = [s for s in media.sidecars(local) if settings.get("check_forced") or not s["forced"]]
         tagged = [s for s in side if s["lang"] == target]
@@ -926,8 +935,6 @@ class Engine:
         pick = sorted(tagged, key=lambda s: (s["sdh"], len(s["tags"]), s["path"])) or untagged
         src = None
         if pick:
-        if info["duration"] > media.LONGEST:
-            return None, say("The file says it lasts {x} hours, which can't be true, so it wasn't measured. It may be damaged.", x=round(info["duration"] / 3600))
             s = pick[0]
             src = {"kind": "sidecar", "path": s["path"], "fmt": "ass" if s["fmt"] in ("ass", "ssa") else s["fmt"],
                    "lang": s["lang"] or target, "others": [x["path"] for x in tagged + untagged if x is not s]}
@@ -1057,13 +1064,6 @@ class Engine:
         if not f:
             return
         item = db.q1("SELECT * FROM items WHERE app=? AND item_id=?", (app, f["item_id"])) or {}
-        original = self.original_language(item)
-        self.in_sync = {}     # language -> (its subtitle, how far it is from the speech), for this file
-        if item.get("enabled") or manual or forced:
-            judged = self.judged(app, f, original)
-            langs = [c for c in langs if c not in judged]
-        self.unsure = []      # results that need you: said at the end, when the other languages have had their say
-        try:
         if not self.begun(app, f, manual or forced or self.lane == "urgent"):
             return
         try:
@@ -1094,6 +1094,13 @@ class Engine:
             settings.set("_checking", going)
 
     def measure_file(self, app, file_id, f, item, langs, manual, forced, lang):
+        original = self.original_language(item)
+        self.in_sync = {}     # language -> (its subtitle, how far it is from the speech), for this file
+        if item.get("enabled") or manual or forced:
+            judged = self.judged(app, f, original)
+            langs = [c for c in langs if c not in judged]
+        self.unsure = []      # results that need you: said at the end, when the other languages have had their say
+        try:
             for code in sorted(langs, key=lambda c: (c != original, c not in langs[:2], c == languages.home())):
                 if len(langs) > 1 and results.rows(app, file_id)[code]["status"] in self.HANDS_OFF:
                     continue
@@ -2037,8 +2044,9 @@ class Engine:
                     picked, origin = f"{c.get('provider')} (score {c.get('score')}%)", self.origin_of(c)
                 else:
                     picked, origin = "Bazarr's own pick", None
-                path = max(new, key=os.path.getmtime)
+                path = self.brought(swap, new)
                 try:
+                    measured = writer.sha(subs.read(path))
                     v, track, cand_src, text = self.weigh(local, path, ch, duration, anime)
                 except subs.Unsure as e:
                     notes.append(f"{picked}: {e}")
@@ -2047,7 +2055,7 @@ class Engine:
                 if v["kind"] == "in_sync" or text:
                     v["detail"] = after_swap(v["detail"])
                     result = f"{picked}: {v['detail']}" + (" Re-timed and confirmed." if text else "")
-                    cid = swap.finish(path, text, [original] if original else [], {"picked": picked, "lang": target, "origin": origin})
+                    cid = swap.finish(path, text, [original] if original else [], {"picked": picked, "lang": target, "origin": origin}, measured)
                     swap = None
                     msg = f"Replaced via Bazarr. {result}" + (f" (Before that: {'; '.join(notes)}.)" if notes else "")
                     msg += self.strip_if_bad(app, f, local, src)
@@ -2065,6 +2073,8 @@ class Engine:
             return give_up(f"tried {attempts}")
         except bazarr.BazarrError as e:
             return give_up(str(e))
+        except (writer.Changed, writer.TextLost) as e:
+            return give_up(self.STALE if isinstance(e, writer.Changed) else str(e))
         except BaseException:   # stopped, dry run switched on, a crash: never leave the video without its subtitle
             if swap:
                 self.let_go(b, swap, mine)
@@ -2098,6 +2108,7 @@ class Engine:
 
     def order(self, b, swap, names, there, call, limit=None):
         """Have Bazarr do something and wait until it's done: (files it wrote, why there are none)."""
+        swap.protect(there())
         before, order = there(), b.about_to_order(names)
         if order:
             order["clicked"] = self.lane == "urgent"
@@ -2124,10 +2135,23 @@ class Engine:
             if new or not order:
                 break
             time.sleep(bazarr.POLL)
-        swap.arrived(new)
+        # in this language Bazarr writes one file, under its own kind of name: anything else came from somebody else
+        mine, no = [p for p in new if self.named_by_bazarr(p, languages.primary())], bool(order["failed"] if order and "failed" in order else failed)
+        swap.arrived(new, mine if len(mine) == 1 else (), no)
+        new = [] if no else mine or new
         if failed and not new:
             raise failed
         return new, why
+
+    @staticmethod
+    def named_by_bazarr(path, lang):
+        """Film.pl.srt, Film.pl.hi.srt: the names Bazarr gives to what it saves in this language."""
+        return bool(re.search(r"\." + re.escape(languages.file_code(lang)) + r"(\.(hi|sdh|cc|forced))?\.(srt|ass|ssa|vtt)$", path, re.I))
+
+    @staticmethod
+    def brought(swap, new):
+        """Which of the new files to measure: the one that surely came from the order, else the newest."""
+        return next((p for p in new if p in swap.theirs), None) or max(new, key=os.path.getmtime)
 
     def let_go(self, b, swap, there):
         """Everything as it was. False: Bazarr may still bring a file, so the copies stay and job_late sees to the rest."""
@@ -2331,13 +2355,22 @@ class Engine:
         def all_there():         # a translation may first take the English track out of the video
             return self.subtitle_files(local, target, "eng")
         swap = writer.Swap(app, f["item_id"], file_id, kind, dict.fromkeys([*all_there(), *([used] if used else [])]), target)
+
+        def tidy():          # Bazarr takes an English track out of the video to translate it, and leaves it there
+            english = self.subtitle_files(local, "eng") if kind == "translate" and not swap.order else {}
+            if not any(p in swap.before for p in english):
+                with writer.undoing():
+                    for p in english:
+                        if self.named_by_bazarr(p, "eng"):
+                            swap.arrived(swap.new, [p])
+                            swap.drop(p)
         try:
             new, why = self.order(b, swap, names, there, lambda: call(b, f, media_id), limit)
             if not new:
                 raise bazarr.BazarrError(why or say("Bazarr didn't save any subtitles. The reason should be in Bazarr → System → Logs."))
-            for p in self.subtitle_files(local, "eng") if target != "eng" else ():
-                swap.drop(p)         # the English track, taken out of the video only to be translated
-            path = max(new, key=os.path.getmtime)
+            tidy()
+            path = self.brought(swap, new)
+            measured = writer.sha(subs.read(path))
             anime, duration, text = self.is_anime(item), ch["info"]["duration"], None
             src = {"kind": "sidecar", "path": path, "fmt": "ass" if path.lower().endswith((".ass", ".ssa")) else "srt", "lang": target}
             if self.check_plan(ch, anime):
@@ -2350,13 +2383,16 @@ class Engine:
             good = v["kind"] == "in_sync" or bool(text)
             v["detail"] = after_swap(v["detail"])
             detail = f"{what} {v['detail']}" + (" Re-timed and confirmed." if text else "")
-            cid = swap.finish(path, text, [used] if used else [], {"picked": what, "detail": detail, "lang": target, "origin": origin})
-        except (bazarr.BazarrError, subs.Unsure, OSError) as e:
+            cid = swap.finish(path, text, [used] if used else [], {"picked": what, "detail": detail, "lang": target, "origin": origin}, measured)
+        except (bazarr.BazarrError, subs.Unsure, OSError, writer.Changed, writer.TextLost) as e:
+            tidy()
             if self.let_go(b, swap, all_there):
-                return self.not_done(app, file_id, say("{rstrip}. The subtitles stay as they were.", rstrip=str(e).rstrip('. ')))
+                why = self.STALE if isinstance(e, writer.Changed) else str(e)
+                return self.not_done(app, file_id, say("{rstrip}. The subtitles stay as they were.", rstrip=why.rstrip('. ')))
             self._set(app, file_id, status="review", detail=self.AT_IT)
             return self.refresh_item(app, f["item_id"])
         except BaseException:
+            tidy()
             self.let_go(b, swap, all_there)
             raise
         results.resign(app, file_id, sig, local_sig(local))

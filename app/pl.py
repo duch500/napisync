@@ -814,6 +814,7 @@ TEXTS = {
     "now|Looking for CC": "Szukam CC",
     "now|Cutting CC": "Wycinam CC",
     "now|Deleting the original of a movie": "Usuwam oryginał filmu",
+    "now|Deleting backups": "Usuwam kopie",
     "Dry run": "Dry run",
     "Monitor new titles": "Monitoruj nowe tytuły",
     "Add titles to Bazarr": "Dodawaj tytuły do Bazarra",
@@ -1093,6 +1094,7 @@ MESSAGES = {
     "Looking for CC": "Szukanie CC",
     "Cutting CC": "Wycinanie CC",
     "Deleting the original of a movie": "Usunięcie oryginału filmu",
+    "Deleting backups": "Usunięcie kopii",
     "Tidying subtitles": "Porządkowanie napisów",
     "Removing other subtitles": "Usunięcie innych napisów",
     "Translated: ": "Przetłumaczono: ",
@@ -1209,6 +1211,12 @@ MESSAGES = {
     "Previous version of the file": "Poprzednia wersja pliku",
     "Subtitles saved outside Napisync": "Napisy zapisane poza Napisync",
     "Files: {x}, {size}. These changes can't be undone any more.": "Pliki: {x}, {size}. Tych zmian nie da się już cofnąć.",
+    " Changes whose backup couldn't be reached or deleted: {left}. They can still be undone.":
+        " Zmiany, których kopii nie udało się odczytać lub usunąć: {left}. Nadal można je cofnąć.",
+    "The backup of the original is damaged or cut short, so nothing was changed. It's still in the {x} folder next to the video.":
+        "Kopia oryginału jest uszkodzona lub ucięta, więc nic nie zmieniono. Nadal leży w folderze {x} obok filmu.",
+    "The video in its place isn't the one Napisync saved, and it can't be read or is much shorter, so the original stays.":
+        "Na miejscu filmu leży inny plik niż ten zapisany przez Napisync. Nie da się go odczytać albo jest dużo krótszy, więc oryginał zostaje.",
     "The file says it lasts {x} hours, which can't be true, so it wasn't measured. It may be damaged.":
         "Według nagłówka plik trwa {x} godz., co nie może być prawdą, więc nie został zmierzony. Może być uszkodzony.",
     "Napisync was cut off {n} times while checking this file, so it leaves it alone. Press Check to try once more.":

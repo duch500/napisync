@@ -254,7 +254,7 @@ DOING = {"full_scan": "Syncing the library", "list_library": "Getting the list o
          "translate": "Translating in Bazarr", "late": "Checking late subtitles from Bazarr",
          "late_now": "Checking late subtitles from Bazarr", "adjust": "now|Shifting", "set_aside": "now|Putting a file aside",
          "cc_item": "now|Looking for CC", "cc_item_now": "now|Looking for CC", "cut_cc": "now|Cutting CC",
-         "drop_original": "now|Deleting the original of a movie"}
+         "drop_original": "now|Deleting the original of a movie", "clear_backups": "now|Deleting backups"}
 
 SETTINGS = {
     "ui_language": "Language of the pages", "home_language": "Audio that needs no subtitles",
