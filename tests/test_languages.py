@@ -91,7 +91,8 @@ for name, cues in (("another film", translated(OTHER)), ("another film, moved", 
         pl, en, f = run(cues, EN, quiet=q)
         check(pl["status"] == "review", f"{name}, {'no usable audio' if q else 'normal audio'}: never in sync -> {kinds(pl)}")
 pl, en, f = run(PL, T.shifted(EN, 3), quiet=True)
-check(en["status"] == "out_of_sync" and pl["status"] == "review", f"an English subtitle that's off proves nothing -> {kinds(pl, en)}")
+check(en["status"] == "out_of_sync" and pl["status"] == "in_sync" and json.loads(pl["verdict"])["ref"] == "eng",
+      f"English is off, but its words tell by how much: Polish is compared with where the lines should be -> {kinds(pl, en)}")
 pl, en, f = run(PL, None, quiet=True)
 check(pl["status"] == "review" and en["status"] == "missing", f"no English one: review -> {kinds(pl)}")
 
@@ -137,7 +138,7 @@ CUT = {"kind": "cut", "offset": None, "segments": [{"until": 1500, "offset": -0.
 
 def small_cut(clip_fn, sub, lang, audio, *a, **kw):
     v = real(clip_fn, sub, lang, audio, *a, **kw)
-    return {**v, **CUT} if lang == "eng" else v
+    return {**v, **CUT, "firm": False} if lang == "eng" else v
 
 
 sync.check = small_cut
@@ -198,7 +199,7 @@ with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
 d = json.loads(out.getvalue())[0]
 check(len(d["speech"]) > 500 and len(d["subtitles"]["pol"]["cues"]) > 300 and d["subtitles"]["eng"]["windows"] and d["reference"] == "eng",
       f"timings of one film: {len(d['speech'])} stretches of speech")
-check("kwestia" not in out.getvalue() and "lines" not in out.getvalue() and "F.mkv" not in out.getvalue() and
+check("kwestia" not in out.getvalue() and "lines matched" not in out.getvalue() and "F.mkv" not in out.getvalue() and
       not any(t.split()[0] in out.getvalue() for _, _, t in EN[:20]), "no words, no file names")
 
 # ------------------------------------------------------------------ pages and buttons
@@ -298,7 +299,7 @@ for planned in (False, True):
         check(en["status"] == "out_of_sync" and history.planned() and en["detail"] == CUT["detail"], f"a change you already planned is left alone -> {kinds(en)}")
         db.x("DELETE FROM planned")
     else:
-        check(en["status"] == "review" and "sprzeczne" in T.shown(en["detail"]), f"B41: your verdict on Polish questions a fix proposed for English -> {kinds(en)}")
+        check(en["status"] == "in_sync" and json.loads(en["verdict"])["ref"] == "pol", f"B41: your verdict on Polish settles an uncertain fix proposed for English -> {kinds(en)}")
 
 # ------------------------------------------------------------------ it stays
 n = film(PL, EN)

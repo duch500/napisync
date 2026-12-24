@@ -141,7 +141,7 @@ class Engine:
         self.lane = self.taken = "urgent"   # which lane the running job came from; of the job taken last
         self.offline = {}   # library folder that doesn't answer -> since when
         self.parked = []    # (folder, job) waiting for it to come back
-        self.in_sync = {}   # of the file being checked: see job_check
+        self.know_nothing()
         self.progress = None   # what the running job is at, for the pages: see at()
         self.offers = {}    # (app, file id, language) -> what Bazarr offered last: see job_offers
         self.batch = None   # changes made now belong together: "Fix all"
@@ -953,6 +953,8 @@ class Engine:
         tracks = info["audio"]
         if not tracks:
             return None, "The file has no audio track."
+        if self.voice and self.voice[0] == local:
+            tracks = [{**a, "lang": self.voice[2]} if a["n"] == self.voice[1] and not a["lang"] else a for a in tracks]
         order, why = self.reference_audio(tracks, target, original)
         return {"info": info, "source": src, "audio": order, "target": target, "why": why}, None
 
@@ -1095,7 +1097,7 @@ class Engine:
 
     def measure_file(self, app, file_id, f, item, langs, manual, forced, lang):
         original = self.original_language(item)
-        self.in_sync = {}     # language -> (its subtitle, how far it is from the speech), for this file
+        self.know_nothing()
         if item.get("enabled") or manual or forced:
             judged = self.judged(app, f, original)
             langs = [c for c in langs if c not in judged]
@@ -1198,6 +1200,23 @@ class Engine:
         db.x("UPDATE files SET updated_at=? WHERE app=? AND file_id=?", (now(), at[0], at[2]))
         db.log("info", say("The original of the movie was deleted"), say("{basename}: {size} GB freed. The CC in this video can't be brought back any more.", basename=os.path.basename(ch['path']), size=f"{size / 1000000000.0:.1f}"), *at)
 
+    def know_nothing(self):
+        """What's known about the file being measured, to compare its other subtitles with."""
+        self.in_sync = {}      # language -> (its subtitle, how far it is from the speech); one that's off is kept as corrected
+        self.strong = set()    # those languages whose words were heard, or that you judged yourself
+        self.voice = None      # an audio track without a language whose words turned out to be the original language
+
+    def remember(self, code, sub, v):
+        """Words tell exactly when each line is said, so even a subtitle that's off tells when it should have been."""
+        firm = bool(v.get("firm"))
+        if v["kind"] == "in_sync":
+            self.in_sync[code] = (sub, v["offset"] or 0.0)
+        elif firm and v["kind"] in sync.FIXABLE:
+            self.in_sync[code] = (sync.apply_fix(sub, v), 0.0)
+        else:
+            return
+        self.strong.add(code) if firm else self.strong.discard(code)
+
     def judged(self, app, f, original):
         """Languages in which you said yourself that the subtitle fits. That stays until the files change. The other
         languages are measured as always, and can be compared with these when the sound doesn't decide."""
@@ -1214,6 +1233,7 @@ class Engine:
                     continue
                 try:
                     self.in_sync[code] = (self.load_sub(local, ch["source"]), 0.0)
+                    self.strong.add(code)
                 except (subs.Unsure, OSError, RuntimeError) as e:
                     log.warning("can't compare with the %s subtitle of %s: %s", code, local, e)
         return out
@@ -1226,7 +1246,7 @@ class Engine:
         item = db.q1("SELECT * FROM items WHERE app=? AND item_id=?", (app, f["item_id"])) or {}
         self.require_library(item)
         local, original = settings.map_path(f["path"]), self.original_language(item)
-        self.in_sync = {}
+        self.know_nothing()
         self.judged(app, f, original)
         self.settle(app, file_id)
 
@@ -1262,7 +1282,7 @@ class Engine:
                     continue
                 w = self.compare_languages(v, sub, code, ch["info"]["duration"])
                 if proposed:
-                    if w["kind"] == "review":
+                    if w["kind"] == "review" or (w.get("strong") and w.get("ref")):
                         self.apply_verdict(app, results.file(app, file_id), item, name, local, sig, src, sub, w, ch["info"]["duration"],
                                            False, report=not item.get("enabled"))
                 elif w["kind"] in ("in_sync",) + sync.FIXABLE and results.rows(app, file_id)[code]["status"] == "review":
@@ -1343,8 +1363,9 @@ class Engine:
         self.require_library(item)   # went away while measuring: the result means nothing
         v["content"] = content.notes(sub.speech_cues(), target)
         self.check_others(app, f, local, src, sub, v, ch, duration, anime)
-        if v["kind"] == "in_sync":
-            self.in_sync[target] = (sub, v["offset"] or 0.0)
+        self.remember(target, sub, v)
+        if v.get("firm") and target == self.original_language(item) and not track["lang"]:
+            self.voice = (local, track["n"], target)
         src["audio_n"], src["audio_lang"], src["check_kw"] = track["n"], track["lang"], track["kw"]
         self.apply_verdict(app, f, item, name, local, sig, src, sub, v, duration, manual, report=report)
         if not report and src.get("kind") == "sidecar":
@@ -1496,7 +1517,7 @@ class Engine:
         target = languages.primary()
         if not self.in_sync or target == original or target in languages.wanted()[:2]:
             return None, None
-        code, (ref, gap) = next(iter(self.in_sync.items()))
+        code, (ref, gap) = min(self.in_sync.items(), key=lambda x: x[0] not in self.strong)
         v = sync.compare(ref, gap, sub, target, duration, cfg())
         if v["kind"] != "in_sync":
             return None, None
@@ -1520,6 +1541,8 @@ class Engine:
                 if not w or w["kind"] not in self.OTHER:
                     w, _ = self.run_check(local, other, {**src, "path": path}, ch, duration, anime=anime)
                 status, detail = self.OTHER.get(w["kind"], "review"), w["detail"]
+                if lang not in self.in_sync:
+                    self.remember(lang, other, w)      # the main one is no good, but this one tells when the lines are said
             except (subs.Unsure, OSError) as e:
                 status, detail = "review", say("Not checked: {x}.", x=e)
             db.x("INSERT OR REPLACE INTO other_files (app, file_id, lang, path, status, detail, verdict, last_check) "
@@ -1529,7 +1552,7 @@ class Engine:
         """Compare with this file's subtitle in another language that was just found in sync. It decides when the audio
         couldn't; when the two say different things, nobody decides."""
         tried = []
-        for code, (ref, gap) in self.in_sync.items():
+        for code, (ref, gap) in sorted(self.in_sync.items(), key=lambda x: x[0] not in self.strong):
             if code == target:
                 continue
             other = languages.name(code)
@@ -1537,11 +1560,21 @@ class Engine:
             decided = w["kind"] in ("in_sync",) + sync.FIXABLE
             if v["kind"] in ("review", "unclear"):
                 if decided:
-                    w["ref"] = code
+                    w["ref"], w["strong"] = code, code in self.strong
                     w["detail"] = say("The audio wasn't enough, so it was compared with the subtitles: {other}. {detail}", other=other, detail=w['detail'])
                     w["audio_windows"] = v["windows"]
                     return w
                 tried.append(other)
+            elif code in self.strong and decided and not v.get("firm") and v["kind"] != "mismatch" and \
+                    not (v["kind"] == w["kind"] == "in_sync") and not sync.disagree(v, w):
+                # the rhythm of speech is measured to a few tenths of a second, heard words and the starts of lines exactly
+                w.update(ref=code, strong=True, audio_windows=v["windows"],
+                         detail=say("Compared with the subtitles: {name}. {detail}", name=other, detail=w["detail"]))
+                return w
+            elif v.get("firm") and code not in self.strong:
+                if w["kind"] == v["kind"] and not sync.disagree(v, w):
+                    v["detail"] += say(" Agrees with the subtitles: {other}.", other=other)
+                    return v
             elif sync.disagree(v, w) or (v["kind"] in sync.FIXABLE and w["kind"] == "in_sync"):
                 return {**v, "kind": "review", "detail": say("Two measurements disagree. By the audio: {detail} By the subtitles ({other}): {detail2}", detail=v['detail'], other=other, detail2=w['detail'])}
             elif decided and v["kind"] != "mismatch":      # one agreement says it all, however many languages there are
@@ -1600,7 +1633,7 @@ class Engine:
             else:
                 self._set(app, file_id, **store)
                 self.fix(app, f, item, name, local, src, sub, v, duration, manual, sig)
-        elif kind in ("mismatch", "unclear"):
+        elif kind == "mismatch" or (kind == "unclear" and features.GENERATE):
             anime = self.is_anime(item)
             auto = self.will_replace(anime)
             msg = v["detail"] + (" Not monitored, so nothing was changed." + self.new_hint() if report else
@@ -2217,19 +2250,25 @@ class Engine:
     # ------------------------------------------------------------- measuring what came
     def references(self, app, f, original, sig):
         """This film's other subtitles that are known to be in sync, to compare a new one with (self.in_sync)."""
-        self.in_sync = {}
+        self.know_nothing()
         local = settings.map_path(f["path"])
         for code, r in results.rows(app, f["file_id"]).items():
-            if code == languages.primary() or r["status"] not in ("in_sync", "fixed", "replaced") or r["sig"] != sig:
-                continue
             v = db.jload(r["verdict"], {}) or {}
+            off = r["status"] == "out_of_sync" and v.get("firm")
+            if code == languages.primary() or not (off or r["status"] in ("in_sync", "fixed", "replaced")) or r["sig"] != sig:
+                continue
             with languages.using(code):
                 ch, err = self.choose(local, self.dub_info(app, f), original)
                 if err or not ch["source"] or ch["source"]["kind"] == "image":
                     continue
                 try:
-                    gap = v.get("offset") if r["status"] == "in_sync" and v.get("kind") == "in_sync" and not results.judged(r) else 0.0
-                    self.in_sync[code] = (self.load_sub(local, ch["source"]), gap or 0.0)
+                    sub = self.load_sub(local, ch["source"])
+                    if results.judged(r) or r["status"] in ("fixed", "replaced") or v.get("kind") not in ("in_sync",) + sync.FIXABLE:
+                        self.in_sync[code] = (sub, 0.0)
+                        if results.judged(r) or v.get("firm"):
+                            self.strong.add(code)
+                    else:
+                        self.remember(code, sub, v)
                 except (subs.Unsure, OSError, RuntimeError) as e:
                     log.warning("can't compare with the %s subtitle of %s: %s", code, local, e)
 

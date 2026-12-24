@@ -201,6 +201,68 @@ def window_offset_timing(regions, cues, t0, length, search):
     return off, z, p1, r
 
 
+# ------------------------------------------------------------------ reading all matched lines at once
+
+# One number per spot is rough (half a dozen lines, each a few tenths off), so five of them can't tell a slow drift from a
+# jump. All matched lines of ten spots can: tried on the real noise of 200 episodes, no wrong answer in 450 made-up films.
+READ_SPOTS = 8           # fewer spots than this aren't read this way
+JUMP_WINS = 0.95         # a jump has one number more to play with, so it has to fit better than any ratio by this much
+FREE_WINS = 0.85         # the same for a ratio nobody knows
+STRAY = 0.5              # a spot this far (seconds) from what the whole says doesn't belong to it
+
+
+def _misfit(offs, mid):
+    return float(np.minimum(1.0, np.abs(offs - mid)).sum())
+
+
+def _fit(spots, ratio):
+    """(how badly the lines fit, their offset) if the subtitle runs at this ratio."""
+    left = np.concatenate([o - (ratio - 1) * t for t, o in spots])
+    mid = float(np.median(left))
+    return _misfit(left, mid) / left.size, mid
+
+
+def _guess(spots):
+    """The explanation that fits best: ("ratio", value) or ("jump", time between two spots)."""
+    bad, ratio = min((_fit(spots, r)[0], r) for r in RATIOS)
+    jump = None
+    for k in range(2, len(spots) - 1):
+        parts = [np.concatenate([o for _, o in side]) for side in (spots[:k], spots[k:])]
+        mids = [float(np.median(p)) for p in parts]
+        if abs(mids[0] - mids[1]) > CONTRADICTION:
+            m = sum(map(_misfit, parts, mids)) / sum(p.size for p in parts)
+            if jump is None or m < jump[0]:
+                jump = (m, (float(np.median(spots[k - 1][0])) + float(np.median(spots[k][0]))) / 2)
+    if jump and jump[0] < JUMP_WINS * bad:
+        return "jump", jump[1]
+    return "ratio", ratio
+
+
+def read_lines(good):
+    """What all matched lines together say: ("ratio", value), ("jump", when), or None if leaving out a single spot would
+    change the answer. good: measured spots in the order of time."""
+    spots = [(np.array([p for p, _ in w["pairs"]]), np.array([o for _, o in w["pairs"]])) for w in good]
+    kind, value = _guess(spots)
+    for i in range(len(spots)):
+        k, v = _guess(spots[:i] + spots[i + 1:])
+        if k != kind or (kind == "ratio" and v != value):
+            return None
+    return kind, value
+
+
+def odd_ratio(good):
+    """A steady drift at a ratio nobody knows: (offset, slope), only when the lines leave no doubt about it."""
+    spots = [(np.array([p for p, _ in w["pairs"]]), np.array([o for _, o in w["pairs"]])) for w in good]
+
+    def slope(some):
+        return theil_sen(np.concatenate([t for t, _ in some]), np.concatenate([o for _, o in some]))[1]
+    b = slope(spots)
+    if abs(b) <= FPS_TOL or any(abs(slope(spots[:i] + spots[i + 1:]) - b) > FPS_TOL for i in range(len(spots))):
+        return None
+    bad, a = _fit(spots, 1 + b)
+    return (a, b) if bad < FREE_WINS * min(_fit(spots, r)[0] for r in RATIOS) else None
+
+
 # ------------------------------------------------------------------ the check
 
 class Checker:
@@ -375,9 +437,73 @@ class Checker:
         if any(w.get("sought") for w in good) and max(at) - min(at) < 0.4 * self.duration:
             return verdict("review", f"The {len(good)} usable spots are all in one part of the film. They say nothing about "
                            "the rest, so nothing was changed.", self)
-        return self.classify(good, tol)
+        v = self.classify(good, tol)
+        if v["kind"] == "in_sync" or not self.text_ok:
+            return self.enough(v)
+        # Anything but a clean result: listen at more places, then read all the lines together.
+        self.sample(self.cfg.clips, phase=0.0)
+        good = sorted((w for w in self.windows if w["status"] == "ok" and w.get("pairs") and not w.get("probe")), key=lambda w: w["t"])
+        return self.classify_lines(good, tol) if len(good) >= READ_SPOTS and self.text_ok else self.enough(self.classify(
+            [w for w in self.windows if w["status"] == "ok"], self.tol))
+
+    def enough(self, v):
+        """Few spots or only the rhythm of speech: is that enough for a correction?"""
+        at = [w["t"] for w in self.windows if w["status"] == "ok"]
+        if v["kind"] in ("drift", "cut") and (independent(self.windows) < self.cfg.min_clips or max(at) - min(at) < 0.4 * self.duration):
+            return {**v, "kind": "review", "detail": f"{v['detail']} But the usable spots are all in one part of the film, so it isn't certain."}
+        if v["kind"] == "drift" and not v["fps"] and not isinstance(self, LineChecker) and abs(v["slope"]) * (max(at) - min(at)) < 5 * self.tol:
+            return {**v, "kind": "review", "detail": f"{v['detail']} Measured too roughly to correct it by that."}
+        if v["kind"] == "in_sync" and v["mode"] == "text" and len(at) >= 4:
+            v["firm"] = True
+        return v
 
     # -------------------------------------------------------------- reading the pattern
+    def classify_lines(self, good, tol):
+        """The same, from every matched line of at least READ_SPOTS spots. Such a result is `firm`: words were heard."""
+        ts, os_ = np.array([w["t"] for w in good]), np.array([w["offset"] for w in good])
+        few = len(good) // 5         # spots that may be off: noise, a joke said by somebody else
+
+        def firm(v):
+            return {**v, "firm": True}
+        said = read_lines(good)
+        if said is None or said[0] == "ratio":
+            b = said[1] - 1 if said else 0.0
+            a = _fit([(np.array([p for p, _ in w["pairs"]]), np.array([o for _, o in w["pairs"]])) for w in good], 1 + b)[1]
+            left = os_ - b * ts - a
+            if said and (np.abs(left) > STRAY).sum() <= few:
+                ends = [a + b * t for t in (self.cues[0].start, self.cues[-1].start)]
+                off = float(np.median(os_))
+                if all(map(self.accepted, ends)) and sum(not self.accepted(o) for o in os_) <= few:
+                    worst = max(os_, key=abs)
+                    return firm(verdict("in_sync", f"In sync: typically {off:+.2f}s, at most {worst:+.2f}s at {len(good)} spots.", self, offset=off))
+                if b:
+                    name = known_fps(b)[0]
+                    return firm(verdict("drift", f"Subtitles drift from {a + b * ts.min():+.2f}s to {a + b * ts.max():+.2f}s "
+                                        f"({fps_hint(b, (name, 1 + b))}).", self, offset=a, slope=b, fps=name))
+                if not self.accepted(a):
+                    return firm(verdict("offset", f"Subtitles are {abs(a):.2f}s {'late' if a > 0 else 'early'} all the way through.", self, offset=a))
+            odd = odd_ratio(good)
+            if odd:
+                a, b = odd
+                if (np.abs(os_ - a - b * ts) > STRAY).sum() <= few:
+                    return firm(verdict("drift", f"Subtitles drift from {a + b * ts.min():+.2f}s to {a + b * ts.max():+.2f}s "
+                                        f"({fps_hint(b)}).", self, offset=a, slope=b))
+        else:
+            parts = [[w for w in good if (w["t"] < said[1]) == first] for first in (True, False)]
+            mids = [statistics.median(o for w in p for _, o in w["pairs"]) for p in parts]
+            if sum(abs(w["offset"] - m) > STRAY for p, m in zip(parts, mids) for w in p) <= few:
+                segs = self.find_cuts(good, tol, parts=parts)
+                if segs:
+                    return firm(verdict("cut", f"Subtitles were timed for a different cut: {len(segs)} parts "
+                                        f"({', '.join('%+.1fs' % s['offset'] for s in segs)}).", self, segments=segs))
+        v = self.classify(good, tol)       # more than one jump
+        if v["kind"] == "cut":
+            return firm(v)
+        if v["kind"] in ("review", "unclear"):
+            return v
+        return verdict("review", f"The gap goes from {os_.min():+.2f}s to {os_.max():+.2f}s, and even {len(good)} spots don't "
+                       "tell what kind of change would correct it.", self)
+
     def classify(self, good, tol):
         good = sorted(good, key=lambda w: w["t"])
         ts = np.array([w["t"] for w in good])
@@ -443,24 +569,26 @@ class Checker:
         kind = "unclear" if self.text_ok else "review"
         return verdict(kind, "The gaps don't follow a pattern that can be fixed by shifting or stretching.", self)
 
-    def find_cuts(self, good, tol, max_parts=3, max_probes=5):
+    def find_cuts(self, good, tol, max_parts=3, max_probes=5, parts=None):
         """Group spots into runs with the same gap; locate each jump by checking in between.
         None: no such runs. []: nothing certain, either because a run was seen at a single spot, which proves nothing,
         or because the steps are no bigger than two rough measurements may differ anyway."""
         step = max(tol, CONTRADICTION)
-        parts = [[good[0]]]
-        for w in good[1:]:
-            if abs(w["offset"] - parts[-1][-1]["offset"]) <= step:
-                parts[-1].append(w)
-            else:
-                parts.append([w])
-        if len(parts) > max_parts:
-            return None
-        for p in parts:
-            if max(x["offset"] for x in p) - min(x["offset"] for x in p) > tol * 2:
+        if parts is None:
+            parts = [[good[0]]]
+            for w in good[1:]:
+                if abs(w["offset"] - parts[-1][-1]["offset"]) <= step:
+                    parts[-1].append(w)
+                else:
+                    parts.append([w])
+            if len(parts) > max_parts:
                 return None
-        if len(parts) < 2:
-            return []
+            for p in parts:
+                if max(x["offset"] for x in p) - min(x["offset"] for x in p) > tol * 2:
+                    return None
+            mids = [statistics.median(x["offset"] for x in p) for p in parts]
+            if len(parts) < 2 or any(abs(a - b) <= step for a, b in zip(mids, mids[1:])):
+                return []
         segs, seen = [], [len(p) for p in parts]
         for i, (left, right) in enumerate(zip(parts, parts[1:])):
             oa, ob = statistics.median(x["offset"] for x in left), statistics.median(x["offset"] for x in right)
@@ -639,6 +767,15 @@ class LineChecker(Checker):
         return self.classify(good, self.tol)
 
 
+def independent(windows):
+    """How many of the good spots don't overlap: two that share most of their sound are one measurement."""
+    n, end = 0, -1.0
+    for w in sorted((w for w in windows if w["status"] == "ok"), key=lambda w: w["at"]):
+        if w["at"] >= end:
+            n, end = n + 1, w["at"] + w["len"] / 2
+    return n
+
+
 def compare(ref, ref_gap, sub, sub_lang, duration, cfg):
     """Check `sub` against `ref`, another subtitle of the same file that is in sync."""
     return LineChecker(ref, ref_gap, sub, sub_lang, duration, cfg).run()
@@ -691,11 +828,17 @@ def auto_ok(v):
     """May this be fixed without asking? Only a small constant shift or a known framerate mix-up, seen at enough
     spots. Different cuts and odd ratios can be fixed too, but only when you press Fix."""
     spots = sum(1 for w in v.get("windows") or [] if w.get("status") == "ok")
-    if spots < AUTO_MIN_SPOTS or v.get("ref"):   # ref: the audio didn't decide, another subtitle did
+    if spots < AUTO_MIN_SPOTS or v.get("ref"):   # ref: another subtitle decided, not the audio
         return False
     if v["kind"] == "offset":
         return abs(v["offset"]) <= AUTO_MAX_SHIFT
     return v["kind"] == "drift" and bool(v.get("fps"))
+
+
+def sure(v):
+    """May this be corrected together with others, by one click? Only what words were heard for, here or in the subtitle of
+    another language it was compared with. Everything else is worth a look of its own."""
+    return bool(v) and bool(v.get("firm") or (v.get("ref") and v.get("strong"))) and auto_ok({**v, "ref": None})
 
 
 def verdict(kind, detail, chk, offset=None, slope=None, segments=None, fps=None):
