@@ -15,7 +15,7 @@ import subprocess
 import threading
 import time
 
-from . import (arr, asr, bazarr, cc, clips, content, db, features, generate, history, i18n, languages, library, media, notify, pathfind, peer, plex, report, results, settings, subs,
+from . import (arr, asr, bazarr, cc, clips, content, db, eta, features, generate, history, i18n, languages, library, media, notify, pathfind, peer, plex, report, results, settings, subs,
                sync, vocab, writer)
 from .words import say
 
@@ -145,6 +145,7 @@ class Engine:
         self.progress = None   # what the running job is at, for the pages: see at()
         self.offers = {}    # (app, file id, language) -> what Bazarr offered last: see job_offers
         self.batch = None   # changes made now belong together: "Fix all"
+        self.eta = eta.Forecast(self)
         self.nodub = {}   # app -> {file_id}: Dubbarr found no audio in your language: subtitles matter most here
 
     # ------------------------------------------------------------- queue
@@ -356,8 +357,11 @@ class Engine:
     def run_job(self, job):
         self.current, self.current_since, self.stopping = job, time.time(), False
         self.lane, self.taken = self.taken, "urgent"
+        began = time.monotonic()
+        through = None
         try:
             getattr(self, "job_" + job[0])(*job[1:])
+            through = time.monotonic() - began
         except (Cancelled, asr.Cancelled):
             self.undo_queued_status(job)
             db.log("info", "Stopped by you", job_text(job) + ". Anything it had already finished is kept.")
@@ -382,6 +386,8 @@ class Engine:
             db.log("error", "Internal error", f"{job[0]}: {e.__class__.__name__}: {e}")
         finally:
             self.current, self.progress, self.stopping, self.lane = None, None, False, "urgent"
+            if through is not None:
+                self.eta.learn(job, through)
 
     def _scheduler(self):
         time.sleep(5)

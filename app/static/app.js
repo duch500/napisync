@@ -404,7 +404,8 @@
   // ---------------------------------------------------------- live status
   const live = $("#mode"), refreshable = /^\/(series|movies|queue|activity|history|item|tasks|offers)/.test(location.pathname);
   const onTasks = location.pathname.startsWith("/tasks");
-  let last = null, step = null;
+  const of = (location.pathname.match(/^\/item\/(\w+\/\d+)/) || [])[1];
+  let last = null, step = null, eta = {};
 
   const awaiting = () => !!$("[data-awaits]", main);      // a page with nothing on it yet: it wants its answer
   // in the middle of something (choosing, typing, copying text): the next tick catches up
@@ -424,6 +425,7 @@
       if (was) { const b = $$("[data-body]", main).find((x) => x.dataset.body === was); if (b) b.focus({ preventScroll: true }); }
       toggleLabels();
       progress(step);
+      waits(eta);
       window.scrollTo(0, y);
     }
     $$("[data-live]").forEach((old) => { const n = $('[data-live="' + old.dataset.live + '"]', doc); if (n) old.innerHTML = n.innerHTML; });
@@ -446,14 +448,24 @@
     });
   }
 
+  function waits(e) {      // how long until it's done: the queue, the title, its seasons and files
+    eta = e || {};
+    $$("[data-eta]").forEach((x) => {
+      const text = eta[x.dataset.eta] || "";
+      if (x.textContent !== text) x.textContent = text;
+      x.hidden = !text;
+    });
+  }
+
   async function tick() {
     let wait = 4000;
     try {
-      const r = await fetch("/api/status", { credentials: "same-origin" });
+      const r = await fetch("/api/status" + (of ? "?item=" + of : ""), { credentials: "same-origin" });
       if (r.ok) {
         const st = await r.json();
         $("#now").textContent = st.now;
         progress(st.progress);
+        waits(st.eta);
         if (st.busy) wait = 1500;
         const key = [st.activity, st.results, st.current, st.queued, st.paused, st.dry_run].join("|");
         const small = [st.activity, st.results].concat(onTasks || awaiting() ? [st.current, st.queued, st.paused] : []).join("|");

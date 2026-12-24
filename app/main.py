@@ -20,7 +20,7 @@ from . import arr, asr, auth, bazarr, clips, db, features, history, i18n, langua
 from .engine import JOB_NAMES, engine, job_text
 from .i18n import say
 
-__version__ = "0.9.2"
+__version__ = "0.9.3"
 UPSTREAM = "Subarr 0.18.1"
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
@@ -892,14 +892,29 @@ def progress():
     return {**p, "text": text}
 
 
+def waiting_time(item=""):
+    """How long until it's done, in words: the whole queue, and for the title on the page also its seasons and files."""
+    app_name, _, n = item.partition("/")
+    title = (app_name, int(n)) if app_name in ("sonarr", "radarr") and re.fullmatch(r"[0-9]{1,12}", n) else None
+
+    def wanted(told):
+        out = {"all": ("all",)}
+        if title:
+            out["item"] = ("item", *title)
+            out.update({f"s{s[3]}": s for s in told if s[:3] == ("season", *title)})
+            out.update({f"f{r['file_id']}": ("file", title[0], r["file_id"]) for r in db.q("SELECT file_id FROM files WHERE app=? AND item_id=?", title)})
+        return out
+    return engine.eta.texts(wanted)
+
+
 @app.get("/api/status")
-def api_status():
+def api_status(item: str = ""):
     last = db.q1("SELECT MAX(id) m FROM activity")
     seen = db.q1("SELECT MAX((SELECT COALESCE(MAX(updated_at),0) FROM files), "
                  "(SELECT COALESCE(MAX(updated_at),0) FROM results)) m")
     return {"version": __version__, "busy": engine.current is not None, "current": job_label(engine.current),
             "queued": engine.queue_size(), "paused": engine.paused, "now": now_text(),
-            "progress": progress(), "activity": (last or {}).get("m") or 0, "results": seen["m"], "counts": counts(), "dry_run": settings.get("dry_run")}
+            "progress": progress(), "eta": waiting_time(item), "activity": (last or {}).get("m") or 0, "results": seen["m"], "counts": counts(), "dry_run": settings.get("dry_run")}
 
 
 @app.post("/api/scan")

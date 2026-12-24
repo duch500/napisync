@@ -282,4 +282,10 @@ sync.check = lambda *a, **kw: {**real(*a, **kw), "kind": "unclear", "firm": Fals
 pl, en = film(None, EN)
 sync.check = real
 check(en[0] == "review" and len(b.changes()) == calls, f"an unclear measurement doesn't send for a replacement -> {en[0]}")
+# ------------------------------------------------------------------ "72 of 71 line starts"
+ref = sync.np.cumsum(sync.np.random.default_rng(1).uniform(1.5, 6, 60))
+mine = sync.np.sort(sync.np.concatenate([ref, ref[::6] + .2]))      # a few lines split in two: both parts start close to the same line
+gap, together, of = sync.line_gap(ref, mine, 0.0, 240.0, 30.0)
+check(abs(gap) < .1 and together <= of, f"never more lines together than there are -> {together} of {of}")
+
 T.done()

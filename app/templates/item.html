@@ -75,17 +75,19 @@
     <div class="row">{{ bulkbtns(bulk.show, _('the whole series') if tv else _('this movie'), True) }}
       {% if item.enabled %}<button class="btn" type="button" data-post="/api/items/disable" data-body='{"app":"{{ app_name }}","ids":[{{ item.item_id }}]}' title="{{ _('Click to stop checking it') }}">{{ ic('mon') }}{{ _('Monitored') }}</button>
       {% else %}<button class="btn pri" type="button" data-post="/api/items/enable" data-body='{"app":"{{ app_name }}","ids":[{{ item.item_id }}]}'>{{ ic('mon') }}{{ _('Monitor') }}</button>{% endif %}</div>
+    <p class="eta" data-eta="item" hidden></p>
     {% if item.m.overview %}<p class="over">{{ item.m.overview }}</p>{% endif %}</div>
 </div>
 {% if not item.enabled %}<div class="flash info">{{ _('This title isn\'t monitored, so Napisync doesn\'t check it on its own. “Monitor” checks all its files and every new one during working hours, “Check” only the file you choose, right away.') }}</div>{% endif %}
 {% if seasons|length > 1 %}<div><button type="button" class="btn sm" data-toggle-all="details.srow">{{ _('Expand all') }}</button></div>{% endif %}
 {% for season, files in seasons.items() %}
 {% set sname = _('Specials') if season == 0 else _('Season ') ~ season %}
-{% if tv %}<details class="srow" data-key="season-{{ season }}" {{ 'open' if loop.first }}><summary><h2>{{ sname }}</h2><small>{{ plural(files|length, 'episode') }}{% if bulk[season].fix %}{{ _(', out of sync: {fix}', fix=(bulk[season].fix|length)) }}{% endif %}</small></summary>
+{% if tv %}<details class="srow" data-key="season-{{ season }}" {{ 'open' if loop.first }}><summary><h2>{{ sname }}</h2><small>{{ plural(files|length, 'episode') }}{% if bulk[season].fix %}{{ _(', out of sync: {fix}', fix=(bulk[season].fix|length)) }}{% endif %}</small><small class="eta" data-eta="s{{ season }}" hidden></small></summary>
 <div class="row sacts">{{ bulkbtns(bulk[season], sname|lower, False) }}</div>{% endif %}
 <div class="card">{% for file in files %}
 <article class="ep" style="--i:{{ [loop.index0, 14]|min }}"><h2>{{ file.label if tv else _('Movie file') }}</h2>
 <div class="acts"><button class="btn" type="button" data-post="/api/files/check" data-body='{"app":"{{ app_name }}","ids":[{{ file.file_id }}]}' title="{{ _('Checks all languages, because it compares them with each other') }}">{{ _('Check') }}</button></div>
+<p class="eta" data-eta="f{{ file.file_id }}" hidden></p>
 {% if file.dub.label %}<p class="dub ln" title="Dubbarr: {{ file.dub.detail or file.dub.label }}">{{ _('Dub: {label}', label=file.dub.label) }}</p>{% endif %}
 {% for f in file.shown %}{{ line(f) }}{% endfor %}
 {% if file.cc %}<div class="ln">{{ st('rev', _('CC in the picture')) }}{{ prog(None, file=app_name ~ '-' ~ file.file_id, lang='cc', hide=True) }}

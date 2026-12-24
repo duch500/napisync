@@ -729,7 +729,7 @@ def line_gap(ref, mine, t0, length, search):
     chance = a.size * near.size / (length + 2 * search) * 2 * TOGETHER
     if n1 < 8 or n1 < 0.5 * n or n1 < 1.5 * n2 or (n1 - chance) / max(1.0, chance) ** 0.5 < 4:
         return None
-    return float(np.median(d[k:k + n1])) * r, n1, n       # by number: identical times may sit exactly on the edge
+    return float(np.median(d[k:k + n1])) * r, min(n1, n), n       # pairs were counted, a line can be in two; by number: identical times may sit exactly on the edge
 
 
 CONTRADICTION = 0.6  # the audio and the other subtitle may differ by this much (seconds): both are measured roughly

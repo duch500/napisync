@@ -1,5 +1,13 @@
 # Changelog
 
+## Napisync 0.9.3
+
+How long it will take. No change of the database, no new variables in `.env`.
+
+- Tasks show when the whole queue will be done. The page of a series shows it for the series, each season and each episode, with how many are left ("12 of 24 to go")
+- The forecast goes by how long the last 50 jobs of each kind took, separately for movies and series and for a dry run. The first three jobs after the update are needed to learn that. It counts what waits before in the queue and the working hours, and it says so when background work is paused or the library doesn't answer
+- Measurement details no longer say things like "72 of 71 line starts together". The results were right
+
 ## Napisync 0.9.2
 
 More reliable measuring, after a scan of a whole series (279 episodes). No change of the database, no new variables in `.env`.
