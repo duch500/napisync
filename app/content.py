@@ -54,6 +54,12 @@ def _clock(t):
     return f"{int(t // 60)}:{int(t % 60):02d}"
 
 
+def untranslated(found):
+    """How many lines of a subtitle look English, going by its notes(); 0 if so few that they may be titles and songs."""
+    n = next((int(m[1]) for x in found or [] if (m := re.match(r"Lines that look untranslated: (\d+)", x))), 0)
+    return n if n >= 20 else 0
+
+
 def notes(cues, lang):
     """[what's odd, in Polish]"""
     out = []

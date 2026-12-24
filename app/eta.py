@@ -221,6 +221,35 @@ class Forecast:
         told, now = self.look(), settings.local_now()
         return {name: self._text(s, told[s], now) for name, s in scopes(told).items() if s in told}
 
+    PLAN = 100       # episodes named at most
+
+    def plan(self, only=None):
+        """[{key, name, url, text, seasons: [{key, name, text, files: [{name, text, now}], more}]}]: the titles in the queue, the one
+        that's done first at the top. only: (app, item id)."""
+        told, now, room, out = self.look(), settings.local_now(), self.PLAN, []
+        titles = sorted((s for s in told if s[0] == "item" and only in (None, s[1:])), key=lambda s: (not told[s]["now"], told[s]["at"]))
+        places = dict(self._files)
+        files = {}
+        for s in told:
+            if s[0] == "file" and s[1:] in places:
+                files.setdefault((s[1], *places[s[1:]]), []).append(s)
+        for _, app, item in titles[:30]:
+            r = db.q1("SELECT title FROM items WHERE app=? AND item_id=?", (app, item)) or {}
+            t = {"key": f"{app}-{item}", "name": r.get("title") or "?", "url": f"/item/{app}/{item}", "text": self._text(("item", app, item), told["item", app, item], now), "seasons": []}
+            out.append(t)
+            if app != "sonarr":
+                continue
+            mine = {s[3]: told[s] for s in told if s[:3] == ("season", app, item)}
+            for season, o in sorted(mine.items(), key=lambda x: (not x[1]["now"], x[1]["at"])):
+                fs = sorted(files.get((app, item, season), []), key=lambda s: (not told[s]["now"], told[s]["at"]))
+                shown, room = fs[:max(0, room)], room - len(fs)
+                labels = {x["file_id"]: x["label"] for x in db.q(
+                    f"SELECT file_id, label FROM files WHERE app=? AND file_id IN ({','.join('?' * len(shown))})", (app, *(s[2] for s in shown)))} if shown else {}
+                t["seasons"].append({"key": f"{app}-{item}-{season}", "name": i18n.t("Season ") + str(season) if season else i18n.t("Specials"), "text": self._text(("season",), o, now),
+                                     "files": [{"name": labels.get(s[2]) or "?", "text": self._text(s, told[s], now), "now": told[s]["now"]} for s in shown],
+                                     "more": len(fs) - len(shown)})
+        return out
+
     @staticmethod
     def _text(scope, o, now):
         whole = scope[0] in ("item", "season") and o["of"] > 1

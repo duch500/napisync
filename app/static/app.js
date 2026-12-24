@@ -404,8 +404,9 @@
   // ---------------------------------------------------------- live status
   const live = $("#mode"), refreshable = /^\/(series|movies|queue|activity|history|item|tasks|offers)/.test(location.pathname);
   const onTasks = location.pathname.startsWith("/tasks");
-  const of = (location.pathname.match(/^\/item\/(\w+\/\d+)/) || [])[1];
-  let last = null, step = null, eta = {};
+  const of = onTasks ? "tasks" : (location.pathname.match(/^\/item\/(\w+\/\d+)/) || [])[1];
+  let last = null, step = null, eta = {}, plan = [];
+  const unfolded = {};      // which seasons in the plan you opened
 
   const awaiting = () => !!$("[data-awaits]", main);      // a page with nothing on it yet: it wants its answer
   // in the middle of something (choosing, typing, copying text): the next tick catches up
@@ -426,6 +427,7 @@
       toggleLabels();
       progress(step);
       waits(eta);
+      planned(plan);
       window.scrollTo(0, y);
     }
     $$("[data-live]").forEach((old) => { const n = $('[data-live="' + old.dataset.live + '"]', doc); if (n) old.innerHTML = n.innerHTML; });
@@ -457,6 +459,39 @@
     });
   }
 
+  function planned(p) {      // the whole title, its seasons and episodes in one place
+    plan = p || [];
+    $$("[data-plan]").forEach((card) => {
+      const box = card.lastElementChild, now = JSON.stringify(plan);
+      card.hidden = !plan.length && !(eta.all && onTasks);
+      if (box.dataset.is === now) return;
+      box.dataset.is = now;
+      const focus = document.activeElement && box.contains(document.activeElement) ? document.activeElement.parentElement.dataset.key : null;
+      box.replaceChildren(...plan.map((t) => {
+        const whole = el("div", "plan"), head = el("p");
+        const name = onTasks ? el("a", null, t.name) : el("b", null, t.name);
+        if (onTasks) name.href = t.url;
+        head.append(name, el("span", "eta", t.text));
+        whole.append(head);
+        t.seasons.forEach((s) => {
+          const d = el("details"), sum = el("summary");
+          d.dataset.key = "plan-" + s.key;
+          d.open = !!unfolded[s.key];
+          d.addEventListener("toggle", () => { unfolded[s.key] = d.open; });
+          sum.append(el("b", null, s.name), el("span", "eta", s.text));
+          d.append(sum);
+          const ul = el("ul");
+          s.files.forEach((f) => { const li = el("li", f.now ? "now-on" : null); li.append(el("b", null, f.name), el("span", "eta", f.text)); ul.append(li); });
+          if (s.more) ul.append(el("li", "mut", tx("And {n} more.", { n: s.more })));
+          d.append(ul);
+          whole.append(d);
+        });
+        return whole;
+      }));
+      if (focus) { const d = $$("details", box).find((x) => x.dataset.key === focus); if (d) d.firstElementChild.focus({ preventScroll: true }); }
+    });
+  }
+
   async function tick() {
     let wait = 4000;
     try {
@@ -466,6 +501,7 @@
         $("#now").textContent = st.now;
         progress(st.progress);
         waits(st.eta);
+        planned(st.plan);
         if (st.busy) wait = 1500;
         const key = [st.activity, st.results, st.current, st.queued, st.paused, st.dry_run].join("|");
         const small = [st.activity, st.results].concat(onTasks || awaiting() ? [st.current, st.queued, st.paused] : []).join("|");

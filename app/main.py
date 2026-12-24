@@ -16,11 +16,11 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
 
-from . import arr, asr, auth, bazarr, clips, db, features, history, i18n, kept, languages, logs, net, notify, pathfind, peer, plex, redact, report, results, settings, sync, vocab, writer
+from . import arr, asr, auth, bazarr, clips, content, db, features, history, i18n, kept, languages, logs, net, notify, pathfind, peer, plex, redact, report, results, settings, sync, vocab, writer
 from .engine import JOB_NAMES, engine, job_text
 from .i18n import say
 
-__version__ = "0.9.4"
+__version__ = "0.9.5"
 UPSTREAM = "Subarr 0.18.1"
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
@@ -585,6 +585,7 @@ def item_page(request: Request, app_name: str, item_id: int):
             r["origin"] = origins.get((f["file_id"], r["lang"]))
             r["good"] = r["status"] in (*GOODS, "na", "ignored") and not r["others"] and not (r["v"].get("content"))
             r["translate"] = r["lang"] != "eng" and any(x["lang"] == "eng" and x["status"] in ("in_sync", "fixed", "replaced") for x in f["results"])
+            r["untranslated"] = content.untranslated(r["v"].get("content"))
             r["watch"] = bool(r["change"] and r["change"]["kind"] in history.TIMES)
         many = len(f["results"]) > 3
         f["shown"] = [r for n, r in enumerate(f["results"]) if not many or n < 2 or not r["good"] or r["watch"]]
@@ -595,6 +596,7 @@ def item_page(request: Request, app_name: str, item_id: int):
                 "all": [f["file_id"] for f in fs],
                 "fix": [f["file_id"] for f in fs if any(r["status"] in RESYNC and sync.sure(r["v"]) for r in f["results"])],
                 "look": sum(r["status"] in RESYNC and not sync.sure(r["v"]) for f in fs for r in f["results"]),
+                "english": [f["label"] for f in fs if any(content.untranslated(r["v"].get("content")) for r in f["results"])],
                 "machine": [f["file_id"] for f in fs if any(r["v"].get("machine") for r in f["results"])],
                 "gen": [f["file_id"] for f in fs if f["status"] in NEEDS_NEW],
                 "good": [f["file_id"] for f in fs if f["status"] in GOODS and f.get("extras") != 0],
@@ -905,11 +907,18 @@ def waiting_time(item=""):
     def wanted(told):
         out = {"all": ("all",)}
         if title:
-            out["item"] = ("item", *title)
             out.update({f"s{s[3]}": s for s in told if s[:3] == ("season", *title)})
             out.update({f"f{r['file_id']}": ("file", title[0], r["file_id"]) for r in db.q("SELECT file_id FROM files WHERE app=? AND item_id=?", title)})
         return out
     return engine.eta.texts(wanted)
+
+
+def waiting_plan(item):
+    """The same in one place: every title in the queue (Tasks), or the one on the page, with its seasons and episodes."""
+    if item == "tasks":
+        return engine.eta.plan()
+    app_name, _, n = item.partition("/")
+    return engine.eta.plan((app_name, int(n))) if app_name in ("sonarr", "radarr") and re.fullmatch(r"[0-9]{1,12}", n) else []
 
 
 @app.get("/api/status")
@@ -919,7 +928,7 @@ def api_status(item: str = ""):
                  "(SELECT COALESCE(MAX(updated_at),0) FROM results)) m")
     return {"version": __version__, "busy": engine.current is not None, "current": job_label(engine.current),
             "queued": engine.queue_size(), "paused": engine.paused, "now": now_text(),
-            "progress": progress(), "eta": waiting_time(item), "activity": (last or {}).get("m") or 0, "results": seen["m"], "counts": counts(), "dry_run": settings.get("dry_run")}
+            "progress": progress(), "eta": waiting_time(item), "plan": waiting_plan(item), "activity": (last or {}).get("m") or 0, "results": seen["m"], "counts": counts(), "dry_run": settings.get("dry_run")}
 
 
 @app.post("/api/scan")

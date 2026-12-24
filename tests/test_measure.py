@@ -139,6 +139,23 @@ check(en[0] == "out_of_sync" and en[1]["fps"] == "24 → 23.976 fps" and en[1]["
 check(pl[0] == "out_of_sync" and pl[1]["fps"] == "24 → 23.976 fps" and pl[1]["ref"] == "eng" and sync.sure(pl[1]),
       f"...so does the Polish made from it, although the rhythm alone is too rough to tell -> {pl[2]}")
 check(sync.sure(en[1]), "both may be corrected together with others")
+pl, en = film(T.shifted(PL, -1.05, late), T.shifted(EN, -1.05, late))
+check(en[1]["kind"] == pl[1]["kind"] and en[1]["fps"] == pl[1]["fps"] and pl[1]["mode"] == "same" and pl[0] == en[0], f"S07E01: the same times always get the same result, also just inside the limit -> {en[2]} / {pl[2]}")
+check("Te same czasy co w napisach: angielski" in pl[2], "...and it says why")
+
+
+def parts(cues):
+    return [(a + d, e + d, t) for a, e, t in cues for d in [.8 if a < 330 else -.4 if a < 900 else .7]]
+
+
+pl, en = film(parts(PL), parts(EN))
+check(en[1]["kind"] == pl[1]["kind"] and en[1]["segments"] == pl[1]["segments"] and en[0] == pl[0], f"S12E24: another cut in English is the same other cut in Polish -> {en[2]} / {pl[2]}")
+cut_film, cut_kind = n, en[1]["kind"]
+pl, en = film([(a + .5, e + .5, t) for a, e, t in PL[:len(PL) // 2]] + PL[len(PL) // 2:], EN)
+check(pl[1].get("mode") != "same", f"half of the lines moved: measured on their own -> {pl[2]}")
+pl, en = film(PL[:len(PL) // 2] + [(a, e, "What are you doing with the car?") for a, e, _ in PL[len(PL) // 2:]], EN)
+check(content.untranslated(pl[1]["content"]) >= 20 and pl[0] == "in_sync", f"S03E17: half of it left in English -> {pl[1]['content']}")
+half = n
 pl, en = film(T.shifted(PL, 1.0), EN)
 check(en[0] == "in_sync" and pl[0] == "out_of_sync" and abs(pl[1]["offset"] - 1) < .1, f"only the Polish is late, by exactly 1 s -> {pl[2]}")
 pl, en = film(PL, T.shifted(EN, 2.0))
@@ -195,6 +212,19 @@ with TestClient(app, base_url="http://localhost") as c:
         r = c.post(url, headers=H, json=body)
         T.drain()
         return r
+    page = c.get(f"/item/radarr/{half}").text
+    check("Część tych napisów nie jest przetłumaczona" in page and "Nieprzetłumaczone w części" in page, "half of it in English: said where nobody misses it")
+    if cut_kind == "cut":
+        post("/api/files/fix", app="radarr", ids=[cut_film], lang="pol")
+        got = results.rows("radarr", cut_film)["pol"]
+        check(got["status"] == "out_of_sync" and db.q1("SELECT 1 FROM planned WHERE file_id=? AND lang='pol'", (cut_film,)), f"the fix of that other cut is worked out and confirmed -> {T.shown(got['detail'])}")
+        db.x("DELETE FROM planned")
+    results.change("radarr", half, detail="Cancelled by you on the Tasks page.")
+    seen, real = [], T.engine_mod.Engine.check_language
+    T.engine_mod.Engine.check_language = lambda *a: seen.append(results.rows("radarr", half)["pol"]["detail"])
+    post("/api/files/check", app="radarr", ids=[half])
+    T.engine_mod.Engine.check_language = real
+    check(seen[0] == "", "“Cancelled by you” goes away as soon as the next check starts")
     page = c.get(f"/item/radarr/{n}").text
     check("Tłumaczenie maszynowe (gemini-2.5-flash)" in page and "Szukaj ludzkiego tłumaczenia" in page, "the page says so and offers to look for people's work")
     check(post("/api/files/human", app="radarr", ids=[n]).status_code == 400, "dry run: nobody is asked")

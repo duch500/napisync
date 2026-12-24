@@ -271,7 +271,9 @@ class Engine:
                     return True
         return False
 
-    def undo_queued_status(self, job, why="Cancelled by you on the Tasks page."):
+    CANCELLED = "Cancelled by you on the Tasks page."
+
+    def undo_queued_status(self, job, why=CANCELLED):
         """A cancelled generation or Bazarr request: the file goes back to what it was waiting from."""
         if job[0] in ("generate", "generate_now", "bazarr_now", "bazarr") and len(job) >= 3:
             back = [(code, r) for code, r in results.rows(job[1], job[2]).items() if r["status"] in results.QUEUED]
@@ -1116,6 +1118,9 @@ class Engine:
         f = db.q1("SELECT * FROM files WHERE app=? AND file_id=?", (app, file_id))
         if not f:
             return
+        for code, r in results.rows(app, file_id).items():
+            if r["detail"] == self.CANCELLED:       # an old message next to a check that is running would only confuse
+                results.put(app, file_id, code, detail="")
         item = db.q1("SELECT * FROM items WHERE app=? AND item_id=?", (app, f["item_id"])) or {}
         if not self.begun(app, f, manual or forced or self.lane == "urgent"):
             return
@@ -1269,6 +1274,7 @@ class Engine:
     def know_nothing(self):
         """What's known about the file being measured, to compare its other subtitles with."""
         self.in_sync = {}      # language -> (its subtitle, how far it is from the speech); one that's off is kept as corrected
+        self.told = {}         # language -> the verdict about it, of those whose words were heard
         self.asis = {}         # language -> its subtitle just as it is in the file
         self.strong = set()    # those languages whose words were heard, or that you judged yourself
         self.voice = None      # an audio track without a language whose words turned out to be the original language
@@ -1276,6 +1282,9 @@ class Engine:
     def remember(self, code, sub, v):
         """Words tell exactly when each line is said, so even a subtitle that's off tells when it should have been."""
         firm = bool(v.get("firm"))
+        self.told.pop(code, None)
+        if firm:
+            self.told[code] = v
         if v["kind"] == "in_sync":
             self.in_sync[code] = (sub, v["offset"] or 0.0)
         elif firm and v["kind"] in sync.FIXABLE:
@@ -1622,6 +1631,13 @@ class Engine:
         """Compare with this file's subtitle in another language that was just found in sync. It decides when the audio
         couldn't; when the two say different things, nobody decides."""
         tried = []
+        if not v.get("firm"):
+            for code in sorted(self.strong & self.in_sync.keys() & self.asis.keys() & self.told.keys() - {target}):
+                was = self.told[code]
+                if was["kind"] in ("in_sync",) + sync.FIXABLE and sync.same_times(sub, self.asis[code]):
+                    # line for line the same times: what the words say of the one is just as true of the other
+                    return {**was, "firm": False, "ref": code, "strong": True, "mode": "same", "cues": v.get("cues"), "audio_windows": v["windows"],
+                            "detail": say("The same times as in the subtitles: {name}, so the same result. {detail}", name=languages.name(code), detail=was["detail"])}
         for code, (ref, gap) in sorted(self.in_sync.items(), key=lambda x: x[0] not in self.strong):
             if code == target:
                 continue

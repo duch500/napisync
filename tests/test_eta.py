@@ -217,12 +217,23 @@ settings.set("ui_language", "en")
 e = c.get("/api/status").json()["eta"]
 check(set(e) == {"all"}, f"any page: only the whole queue -> {e}")
 e = c.get("/api/status?item=sonarr/1").json()["eta"]
-check(set(e) == {"all", "item", "s2", "f25", "f26"}, f"a title's page: its own seasons and files -> {e}")
+check(set(e) == {"all", "s2", "f25", "f26"}, f"a title's page: its own seasons and files -> {e}")
 for odd in ("sonarr/x", "sonarr/1%20OR%201", "x/1", "sonarr/" + "9" * 40, "/", "sonarr/²"):
     r = c.get("/api/status?item=" + odd)
-    check(r.status_code == 200 and set(r.json()["eta"]) == {"all"}, f"nonsense gets nothing -> {odd[:20]}")
+    check(r.status_code == 200 and set(r.json()["eta"]) == {"all"} and not r.json()["plan"], f"nonsense gets nothing -> {odd[:20]}")
+p = c.get("/api/status?item=sonarr/1").json()["plan"]
+check(len(p) == 1 and p[0]["name"] == "Show" and [s["name"] for s in p[0]["seasons"]] == ["Season 2"] and len(p[0]["seasons"][0]["files"]) == 2 and p[0]["text"].startswith("2 of 2 to go"),
+      f"the whole title, its seasons and episodes in one place -> {p}")
+p = c.get("/api/status?item=tasks").json()["plan"]
+check([t["name"] for t in p] == ["Show", "Other"] and p[1]["url"] == "/item/sonarr/2", "on Tasks: every title in the queue, in the order they end")
+check("plan" in c.get("/api/status").json() and not c.get("/api/status").json()["plan"], "other pages don't ask for it")
+F.PLAN = 1
+p = c.get("/api/status?item=tasks").json()["plan"]
+check(sum(len(s["files"]) for t in p for s in t["seasons"]) == 1 and sum(s["more"] for t in p for s in t["seasons"]) == 2, "a long list is cut short, and says by how much")
+F.PLAN = 100
+check("data-plan" in c.get("/tasks").text and "data-plan" in c.get("/item/sonarr/1").text, "both pages have a place for it")
 page = c.get("/item/sonarr/1").text
-check(all(f'data-eta="{k}"' in page for k in ("item", "s1", "s2", "f1", "f48")) and 'data-eta="all"' in c.get("/tasks").text, "the pages have places for it")
+check(all(f'data-eta="{k}"' in page for k in ("s1", "s2", "f1", "f48")) and 'data-eta="all"' in c.get("/tasks").text, "the pages have places for it")
 clear()
 
 # ------------------------------------------------------------------ a big library

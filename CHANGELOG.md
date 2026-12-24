@@ -1,5 +1,14 @@
 # Changelog
 
+## Napisync 0.9.5
+
+No change of the database, no new variables in `.env`.
+
+- “How long it will take” in one place: at the top of a series, and on Tasks for everything in the queue. It shows the whole title, its seasons and, after unfolding, each episode
+- Subtitles with exactly the same times as others whose words were heard get exactly the same result. Until now a translation could count as in sync while the original it was made from was off, or stay undecided
+- When many lines of a translation were left in English, the page says so clearly next to the file and lists such episodes at the top of the season
+- “Cancelled by you” disappears as soon as the next check of that file starts
+
 ## Napisync 0.9.4
 
 The rest of the fixes after the review of the code. No change of the database, no new variables in `.env`.
