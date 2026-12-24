@@ -446,7 +446,7 @@ class Engine:
         n, size, left = writer.clear_backups(videos_only)
         db.log("info", say("Video backups deleted") if videos_only else say("All backups deleted"),
                say("Files: {x}, {size}. These changes can't be undone any more.", x=n, size=i18n.size(size)) +
-               (say(" Changes whose backup couldn't be reached or deleted: {left}. They can still be undone.", left=left) if left else ""))
+               (say(" Backups that stay, because the disk didn't answer or there's no good film in their place: {left}.", left=left) if left else ""))
 
     def job_cleanup(self):
         writer.cleanup(int(settings.get("video_backup_days") or 7))
@@ -2137,7 +2137,7 @@ class Engine:
             time.sleep(bazarr.POLL)
         # in this language Bazarr writes one file, under its own kind of name: anything else came from somebody else
         mine, no = [p for p in new if self.named_by_bazarr(p, languages.primary())], bool(order["failed"] if order and "failed" in order else failed)
-        swap.arrived(new, mine if len(mine) == 1 else (), no)
+        swap.arrived(new, *((mine, no) if len(mine) == 1 else ((), no, mine)))
         new = [] if no else mine or new
         if failed and not new:
             raise failed
@@ -2145,8 +2145,27 @@ class Engine:
 
     @staticmethod
     def named_by_bazarr(path, lang):
-        """Film.pl.srt, Film.pl.hi.srt: the names Bazarr gives to what it saves in this language."""
-        return bool(re.search(r"\." + re.escape(languages.file_code(lang)) + r"(\.(hi|sdh|cc|forced))?\.(srt|ass|ssa|vtt)$", path, re.I))
+        """Film.pl.srt, Film.pl.hi.srt, Film.pt-BR.srt: the names Bazarr gives to what it saves in this language."""
+        return bool(re.search(r"\." + re.escape(languages.file_code(lang)) + r"(-[a-z]{2,4})?(\.(hi|sdh|cc|forced))?\.(srt|ass|ssa|vtt)$", path, re.I))
+
+    def from_video(self, local, info, path):
+        """Is all of this English file in an English track of the video? Then nothing is lost with it. If in doubt: no."""
+        def plain(text):
+            return re.sub(r"<[^>]*>|\{[^}]*\}|\W", "", text).lower()
+        try:
+            mine = subs.parse(subs.decode(subs.read(path), "eng"), subs.fmt_of(path)).cues
+            for t in info["subs"] if mine else ():
+                if t["lang"] != "eng" or not t["text"]:
+                    continue
+                said = collections.defaultdict(list)
+                for c in self.load_sub(local, {"kind": "embedded", "n": t["n"], "fmt": "ass" if t["codec"] in ("ass", "ssa") else "srt"}).cues:
+                    said[plain(c.text)].append(c.start)
+                if all(any(abs(c.start - at) < .1 for at in said[plain(c.text)]) for c in mine):
+                    return True
+            return False
+        except (subs.Unsure, OSError, RuntimeError, KeyError) as e:
+            log.warning("%s stays: %s", path, e)
+            return False
 
     @staticmethod
     def brought(swap, new):
@@ -2361,7 +2380,7 @@ class Engine:
             if not any(p in swap.before for p in english):
                 with writer.undoing():
                     for p in english:
-                        if self.named_by_bazarr(p, "eng"):
+                        if self.named_by_bazarr(p, "eng") and self.from_video(local, ch["info"], p):
                             swap.arrived(swap.new, [p])
                             swap.drop(p)
         try:

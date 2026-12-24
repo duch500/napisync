@@ -12,7 +12,7 @@ Files:
 - An error during saving no longer removes the copy before the old version is surely back in place
 - “Delete all backups” waits its turn in the queue, deletes only files made by Napisync, and keeps the entry in History for a copy it couldn't delete
 - Before an original movie is put back or deleted, Napisync checks that the other file is whole
-- Paths are mapped on their own only when no title from a folder can be seen and at least two titles agree. A mapping that leads away from folders that are in place is reported in “Activity”, not changed
+- Paths are mapped on their own only when no title from a folder can be seen and at least two titles agree (or the only one, if there is just one). A mapping that leads away from folders that are in place is reported in “Activity”, not changed
 - A file that says it's longer than a day isn't measured. A file that brought Napisync down twice waits until you press “Check”
 
 Login and settings:

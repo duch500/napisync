@@ -75,7 +75,7 @@ def auto_map(app):
             roots_of.setdefault(root, []).append(name)
     missing = {}
     for root, names in roots_of.items():
-        if settings.map_path(root) != root:
+        if any(root == a or root.startswith(a + "/") for a, _ in settings.path_mappings()):
             doubt(app, root, names)
         elif not os.path.isdir(root) and not any(os.path.isdir(f"{root}/{n}") for n in names):
             missing[root] = names

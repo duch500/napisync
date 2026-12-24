@@ -115,6 +115,80 @@ check(results.rows("radarr", n)["pol"]["status"] == "replaced", "Bazarr's own ba
 undo_all(n)
 check(read(f"{folder}/F.pl.srt") == was and os.listdir(folder).count("F.pl.srt") == 1, "...and undoing goes back past both")
 
+# several orders in a row, and something odd in the first of them: whatever it is, the first original stays
+HALF = BAD[:20]
+
+
+settings.set("bazarr_daily_limit", 1000)
+
+
+def after_first(first, second):
+    return lambda d, i: second(d) if i else first(d)
+
+
+def good(d):
+    T.write(f"{d}/F.pl.srt", PL)
+
+
+def cut_off(d):
+    T.write(f"{d}/F.pl.srt", HALF)
+    raise OSError("post-processing failed")
+
+
+def two_at_once(d):
+    T.write(f"{d}/F.pl.srt", WORSE)
+    put(f"{d}/F.pl.hi.srt", mine)
+
+
+def regional(d):
+    os.rename(f"{d}/F.pl.srt", f"{d}/F.pl-PL.srt")
+    T.write(f"{d}/F.pl-PL.srt", WORSE)
+
+
+for first, what in ((cut_off, "it wrote half a file and failed"), (two_at_once, "two files changed"), (regional, "a name with a region")):
+    for second in (good, fails):
+        folder, was = film(after_first(first, second), "bazarr_now", offers=2)
+        everywhere = [read(f"{folder}/{f}") for f in os.listdir(folder)] + copies()
+        check(was in everywhere and (first is not two_at_once or mine in everywhere), f"{what}, then {second.__name__}: the original still exists")
+        check(not db.q("SELECT 1 FROM changes WHERE status='pending'"), "...nothing is left open")
+        if first is two_at_once and second is fails:
+            check(read(f"{folder}/F.pl.srt") == was and read(f"{folder}/F.pl.hi.srt") == mine, "...in its place, next to your new file")
+        if not os.path.exists(f"{folder}/F.pl.srt") or read(f"{folder}/F.pl.srt") != was:
+            undo_all(n)
+        check(read(f"{folder}/F.pl.srt") == was, "...and it's back in its place, on its own or by undoing")
+real_measure, resaved = engine.weigh, b"1\n00:00:01,000 --> 00:00:02,000\nThe candidate, saved again by another program\n"
+
+
+def saved_again(local, path, *a):
+    out = real_measure(local, path, *a)
+    put(path, resaved)
+    return out
+
+
+engine.weigh = saved_again
+folder, was = film(after_first(lambda d: T.write(f"{d}/F.pl.srt", WORSE), fails), "bazarr_now", offers=2)
+engine.weigh = real_measure
+check({read(f"{folder}/F.pl.srt"), *copies()} >= {was, resaved}, "a candidate saved again between two orders: both that and the original still exist")
+undo_all(n)
+check(read(f"{folder}/F.pl.srt") == was, "...and the original can be put back")
+
+for size in (b"", None):
+    n += 1
+    folder = f"{MEDIA}/b{n}"
+    movie(n, T.mkv(f"{folder}/F.mkv", [("eng", 1, "")], seconds=12))
+    if size is not None:
+        put(f"{folder}/F.pl.srt", size)
+    b = FakeBazarr(delay=.2).install()
+    b.offers = [offer("0", 90)]
+    b.write = lambda _what, d=folder: (put(f"{d}/F.pl.srt", mine), fails())
+    engine.enqueue("offers", "radarr", n, "pol")
+    T.drain()
+    engine.enqueue("pick", "radarr", n, "pol", engine.offers["radarr", n, "pol"]["at"], 0)
+    T.drain()
+    rows = db.q("SELECT * FROM changes WHERE file_id=? AND status='active'", (n,))
+    check(mine in ([read(f"{folder}/{f}") for f in os.listdir(folder)] + copies()) and len(rows) == 1,
+          f"{'an empty file' if size is not None else 'no file'} before, one appeared and the order failed: it still exists, and History shows it")
+
 swap = writer.Swap("radarr", n, n, "bazarr", [f"{folder}/F.pl.srt"], "pol")
 put(f"{folder}/F.pl.srt", mine)              # yours, before the next order
 swap.protect([f"{folder}/F.pl.srt"])
@@ -213,7 +287,7 @@ check(status(9001) == "expired" and not os.path.exists(bak_near), "the other one
 check(not os.path.exists(orphan), "...with one that an older version had written off but not deleted")
 check(os.path.isfile(yours), "a file Napisync didn't put there stays")
 said = db.q1("SELECT * FROM activity ORDER BY id DESC LIMIT 1")
-check("1" in said["message"] and "Nadal można je cofnąć" in T.shown(said["message"]), f"it says so -> {T.shown(said['message'])}")
+check("1" in said["message"] and "które zostają" in T.shown(said["message"]), f"it says so -> {T.shown(said['message'])}")
 real_remove = os.remove
 os.remove = lambda p, *a: (_ for _ in ()).throw(PermissionError(13, "Permission denied")) if p == bak_away else real_remove(p, *a)
 n_, size, left = writer.clear_backups(True)
@@ -349,4 +423,69 @@ for _ in range(4):
         ran.append(3)
 check(ran[-4:] == [3] * 4 and not settings.get("_checking"), "an ordinary error, or Stop, doesn't count")
 engine.measure_file, engine.lane = measure, "urgent"
+# ------------------------------------------------------------------ an English file saved during a translation
+for k, v in {"bazarr_url": "http://bazarr.test", "bazarr_api_key": "key"}.items():
+    settings.set(k, v)
+media.probe = listen
+settings.set("subtitle_language", "pol")
+settings.set("second_language", "eng")
+for text, stays, what in ((mine, True, "yours stays"), (None, False, "the track taken out of the video goes")):
+    n += 1
+    folder = f"{MEDIA}/t{n}"
+    movie(n, T.mkv(f"{folder}/F.mkv", [("eng", 1, "")], subs=[("eng", EN)], seconds=12))
+    b = FakeBazarr(delay=.2).install()
+
+    def translated(_what, d=folder, text=text):
+        put(f"{d}/F.en.srt", text) if text else T.write(f"{d}/F.en.srt", EN)
+        T.write(f"{d}/F.pl.srt", PL)
+    b.write = translated
+    b.subtitles = [{"code2": "en", "path": None, "id": 8, "embedded_track_id": 1, "forced": False, "hi": False}]
+    engine.enqueue("check_now", "radarr", n)
+    T.drain()
+    engine.enqueue("translate", "radarr", n, "pol")
+    T.drain()
+    check(os.path.exists(f"{folder}/F.pl.srt") and os.path.exists(f"{folder}/F.en.srt") == stays, f"English next to a translation: {what} -> {sorted(os.listdir(folder))}")
+settings.set("bazarr_url", "")
+
+# ------------------------------------------------------------------ deleting backups when the film itself isn't fine
+def cut_film(n, left):
+    folder = f"{MEDIA}/c{n}"
+    film_ = T.mkv(f"{folder}/F.mkv", [("eng", 1, "")], seconds=12)
+    os.makedirs(f"{folder}/{writer.BACKUP_DIR}")
+    bak = f"{folder}/{writer.BACKUP_DIR}/F.mkv"
+    os.rename(film_, bak)
+    if left is not None:
+        put(film_, left)
+    return db.x("INSERT INTO changes (ts, app, item_id, file_id, kind, path, extra, status) VALUES (1,'radarr',?,?,'strip_cc',?,?,'active')",
+                (n, n, film_, json.dumps({"original": bak, "new": {}}))), bak
+
+
+media.probe = probe
+for i, left in enumerate((None, b"x"), 900):
+    cid, bak = cut_film(i, left)
+    writer.clear_backups(True)
+    check(os.path.isfile(bak) and db.q1("SELECT status FROM changes WHERE id=?", (cid,))["status"] == "active",
+          f"Delete all: the only good copy of a film stays (in its place: {left})")
+    db.x("DELETE FROM changes WHERE id=?", (cid,))
+
+away = f"{MEDIA}/away"
+bak = put(f"{away}/{writer.BACKUP_DIR}/F.mkv", b"original")
+cid = db.x("INSERT INTO changes (ts, app, item_id, file_id, kind, path, extra, status) VALUES (1,'radarr',1,1,'remove_embedded',?,?,'active')",
+           (f"{away}/F.mkv", json.dumps({"moved": [[f"{away}/F.mkv", bak]]})))
+os.rename(away, away + "-gone")
+writer.cleanup(7)
+os.rename(away + "-gone", away)
+check(db.q1("SELECT status FROM changes WHERE id=?", (cid,))["status"] == "active", "the nightly clean-up doesn't write off a backup on a disk that's away")
+
+# ------------------------------------------------------------------ a mapping of a folder to itself is a mapping, too
+db.x("DELETE FROM items")
+for t in ("Un", "Deux"):
+    os.makedirs(f"{MEDIA}/elsewhere/{t}")
+    db.x("INSERT INTO items (app, item_id, title, path) VALUES ('sonarr', ?, ?, ?)", (len(t), t, f"/nowhere-tv/{t}"))
+settings.set("path_mappings", "/nowhere-tv=/nowhere-tv")
+from app import pathfind  # noqa: E402
+
+for _ in range(2):
+    pathfind.auto_map("sonarr")
+check(settings.get("path_mappings") == "/nowhere-tv=/nowhere-tv", f"a folder mapped to itself gets no second line -> {settings.get('path_mappings')!r}")
 T.done()

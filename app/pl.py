@@ -1226,8 +1226,11 @@ MESSAGES = {
     "Previous version of the file": "Poprzednia wersja pliku",
     "Subtitles saved outside Napisync": "Napisy zapisane poza Napisync",
     "Files: {x}, {size}. These changes can't be undone any more.": "Pliki: {x}, {size}. Tych zmian nie da się już cofnąć.",
-    " Changes whose backup couldn't be reached or deleted: {left}. They can still be undone.":
-        " Zmiany, których kopii nie udało się odczytać lub usunąć: {left}. Nadal można je cofnąć.",
+    " Backups that stay, because the disk didn't answer or there's no good film in their place: {left}.":
+        " Kopie, które zostają, bo dysk nie odpowiadał albo na ich miejscu nie ma dobrego filmu: {left}.",
+    "Another version of the subtitles was kept": "Zachowano inną wersję napisów",
+    "{name} was saved by somebody else, or left unfinished by Bazarr, while Napisync was replacing subtitles. The copy: {copy}":
+        "{name}: ktoś inny zapisał ten plik albo Bazarr go nie dokończył, gdy Napisync podmieniał napisy. Kopia: {copy}",
     "The backup of the original is damaged or cut short, so nothing was changed. It's still in the {x} folder next to the video.":
         "Kopia oryginału jest uszkodzona lub ucięta, więc nic nie zmieniono. Nadal leży w folderze {x} obok filmu.",
     "The video in its place isn't the one Napisync saved, and it can't be read or is much shorter, so the original stays.":
