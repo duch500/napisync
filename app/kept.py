@@ -52,6 +52,15 @@ def put(path, n, fmt, data):
         log.warning("couldn't keep a subtitle: %s", e)
 
 
+def forget_covers(app, item_id):
+    """The pictures of a title whose number means another one now."""
+    for picture in ("poster", "fanart"):
+        try:
+            os.remove(os.path.join(db.CONFIG_DIR, "cache", "posters", f"{app}-{int(item_id)}-{picture}.jpg"))
+        except OSError:
+            pass
+
+
 def prune(days):
     """Drop what's older than that, and the oldest beyond MAX_BYTES."""
     try:

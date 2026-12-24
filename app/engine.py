@@ -15,7 +15,7 @@ import subprocess
 import threading
 import time
 
-from . import (arr, asr, bazarr, cc, clips, content, db, eta, features, generate, history, i18n, languages, library, media, notify, pathfind, peer, plex, report, results, settings, subs,
+from . import (arr, asr, bazarr, cc, clips, content, db, eta, features, generate, history, i18n, kept, languages, library, media, notify, pathfind, peer, plex, report, results, settings, subs,
                sync, vocab, writer)
 from .words import say
 
@@ -541,11 +541,7 @@ class Engine:
                 db.x(f"UPDATE {table} SET item_id=NULL, file_id=NULL WHERE app=? AND item_id=?", (app, item_id))
             db.x("DELETE FROM files WHERE app=? AND item_id=?", (app, item_id))
             db.x("DELETE FROM items WHERE app=? AND item_id=?", (app, item_id))
-        for picture in ("poster", "fanart"):
-            try:
-                os.remove(os.path.join(db.CONFIG_DIR, "cache", "posters", f"{app}-{item_id}-{picture}.jpg"))
-            except OSError:
-                pass
+        kept.forget_covers(app, item_id)
 
     def renumbered(self, app, listed, confirmed):
         """The numbers of several titles mean others now: Sonarr/Radarr was set up again, or this is another one (a wrong address?).
