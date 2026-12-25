@@ -17,7 +17,7 @@
 - [11. Własne budowanie obrazu](#11-własne-budowanie-obrazu)
 - [Typowe problemy](#typowe-problemy)
 
-Potrzebne są: Linux na 64-bitowym procesorze Intel lub AMD, Docker z Compose v2, Sonarr 4 lub Radarr i około 6 GB miejsca na dysku (szacunkowo: 4 GB na obraz, 2 GB na dane; 10 GB zostawia zapas na kopie). Kontener używa domyślnie najwyżej 2 rdzeni procesora i 3 GB pamięci. Minimum to 1 rdzeń, przy czym sprawdzanie trwa około dwa razy dłużej, i 2 GB pamięci.
+Potrzebne są: Linux na 64-bitowym procesorze Intel lub AMD, Docker z Compose v2, Sonarr 4 lub Radarr i około 6 GB miejsca na dysku (szacunkowo: 4 GB na obraz, 2 GB na dane; 10 GB zostawia zapas na kopie). Kontener używa domyślnie najwyżej 2 rdzeni procesora i 3 GB pamięci. Minimum to 1 rdzeń, przy czym sprawdzanie trwa około dwa razy dłużej, i 2 GB pamięci. Przy 1 rdzeniu ustaw w `.env` `NAPISYNC_CPUS=1` i `NAPISYNC_THREADS=1`.
 
 Polecenia uruchamiaj jako root albo dodaj przed nimi `sudo`. Adres `192.168.1.10` oznacza Twój serwer.
 
@@ -118,7 +118,7 @@ Co zapisuje Napisync:
 - Plik z napisami obok filmu jest poprawiany w miejscu, pod tą samą nazwą.
 - Napisy wbudowane w film zostają bez zmian. Poprawione trafiają do nowego pliku, na przykład `Film.Poprawione Napisync.pl.srt`.
 - Oryginał trafia do folderu `originals` w `NAPISYNC_DATA` i zostaje tam, dopóki go nie usuniesz w Ustawienia → Kopie. W Historii możesz kliknąć „Cofnij”. Cofanie działa też w dry run, ale wymaga prawa zapisu w bibliotece.
-- Pliki, które przyniósł Bazarr, a Napisync odrzucił, leżą przez 30 dni w folderze `rejected` w `NAPISYNC_DATA`, na wypadek gdyby któryś był Twój.
+- Pliki, które przyniósł Bazarr, a Napisync odrzucił, leżą przez 30 dni w folderze `rejected` w `NAPISYNC_DATA` (najwyżej 200 MB, najstarsze znikają pierwsze), na wypadek gdyby któryś był Twój.
 
 „Naprawiaj czasy bez pytania” to osobny przełącznik, domyślnie wyłączony. Włącz go dopiero wtedy, gdy zobaczysz, że wyniki dla Twoich plików są trafne. Poprawia tylko stałe przesunięcie do 30 sekund i znane pomyłki w liczbie klatek, zmierzone w co najmniej 4 miejscach.
 
@@ -235,6 +235,8 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 Zacznij od „Aktywności” i „Logów” w Napisync albo od `docker compose logs --tail 100 napisync`. Ustawienia → Diagnostyka sprawdza ffmpeg, Whispera i dostęp do biblioteki.
 
 **Strona się nie otwiera albo kontener ciągle uruchamia się od nowa.** Zajrzyj do logów. „Permission denied” albo „unable to open database file” oznacza, że folder z danymi nie należy do użytkownika z `.env`. Napraw to poleceniem `chown -R 1000:1000 /opt/napisync/data` (`-R` obejmuje też zawartość), ze swoim UID i GID, a potem uruchom `docker compose up -d`.
+
+**Docker pisze „range of CPUs is from 0.01 to 1.00”.** Komputer ma 1 rdzeń, a `.env` prosi o 2. Ustaw `NAPISYNC_CPUS=1` i `NAPISYNC_THREADS=1`.
 
 **Napisync nie znajduje folderu.** Sonarr lub Radarr widzi bibliotekę pod inną ścieżką. Porównaj ścieżkę z pierwszych kroków z opisem w części [Ścieżki](#ścieżki). Co widzi kontener, pokaże `docker compose exec napisync ls /data`.
 

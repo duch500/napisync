@@ -35,8 +35,8 @@ with socket.socket() as s:
     port = s.getsockname()[1]
 out = os.path.join(CFG, "door.log")
 code = ("import resource, uvicorn\nresource.setrlimit(resource.RLIMIT_NOFILE, (1024, 1024))\n"
-        "from app import main, net, serve\nserve.HEAD, net.BODY = 3, 2\n"
-        f"uvicorn.run(main.app, host='127.0.0.1', port={port}, http='app.serve:Patient', backlog=100, access_log=False)\n")
+        "from app import main, net, serve\nserve.HEAD, net.BODY = 3, 6\n"
+        f"uvicorn.run(main.app, host='127.0.0.1', port={port}, http='app.serve:Patient', backlog=100, timeout_graceful_shutdown=1, access_log=False)\n")
 with open(out, "w") as fh:
     server = subprocess.Popen([sys.executable, "-c", code], stdout=fh, stderr=fh)
 
@@ -79,7 +79,7 @@ try:
     t, said = time.monotonic(), b""
     while piece := s.recv(4096):
         said += piece
-    check(time.monotonic() - t < 7, f"a form that never ends is let go -> {said[:30]}")
+    check(time.monotonic() - t < 7.9, f"a form that never ends is let go -> {said[:30]}")
     s = socket.create_connection(("127.0.0.1", port), 5)
     s.settimeout(10)
     for i in range(3):          # one connection, several requests, as browsers do
@@ -89,12 +89,19 @@ try:
             said += piece
         check(b'"ok"' in said, f"an ordinary connection goes on ({i + 1})")
         time.sleep(1.5)
-finally:
+    s = socket.create_connection(("127.0.0.1", port), 5)
+    s.sendall(b"POST /login HTTP/1.1\r\nHost: x\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 100\r\n\r\ncsrf=")
+    time.sleep(.2)
+    t = time.monotonic()
     server.terminate()
+    server.wait(20)
+    check(time.monotonic() - t < 4, f"stopping doesn't wait for somebody's unfinished request -> {time.monotonic() - t:.1f} s")
+finally:
+    server.kill()
     server.wait()
     [s.close() for s in open_ones]
 with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "docker", "entrypoint.sh")) as f:
-    check("--http app.serve:Patient --backlog 100" in f.read(), "the container listens that way")
+    check("--http app.serve:Patient --backlog 100 --timeout-graceful-shutdown 5" in f.read(), "the container listens that way, and stops before Docker loses patience")
 
 # ------------------------------------------------------------------ odd requests get an answer, not a crash
 c = device("8.8.8.8")

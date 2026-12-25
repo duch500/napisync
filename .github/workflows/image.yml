@@ -5,7 +5,7 @@ name: Image
 on:
   push:
     branches: [main, "etap-*", "audyt-*"]
-    tags: ["v*"]
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]      # only finished versions: what is published also becomes "latest"
     paths-ignore: ["**.md", "docs/**", "tests/**", ".github/ISSUE_TEMPLATE/**"]
   workflow_dispatch:
   schedule:
@@ -37,7 +37,7 @@ jobs:
           fetch-depth: 0
       - id: find
         run: |
-          for tag in $(git tag --list 'v[0-9]*' --sort=-v:refname); do
+          for tag in $(git tag --list 'v[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$'); do
             if git show "$tag:docker-compose.yml" 2>/dev/null | grep -qF "image: ghcr.io/duch500/napisync:${tag#v}"; then
               echo "tag=$tag" >> "$GITHUB_OUTPUT"
               break
@@ -46,8 +46,8 @@ jobs:
 
   image:
     needs: [tests, last]
-    # skipped tests (not a tag) don't stop it, failed ones do; on Mondays only if something has been published
-    if: ${{ !failure() && !cancelled() && (github.event_name != 'schedule' || needs.last.outputs.tag != '') }}
+    # skipped tests (not a tag) don't stop it, but a tag needs them passed; on Mondays only if something has been published
+    if: ${{ !failure() && !cancelled() && (github.ref_type != 'tag' || needs.tests.result == 'success') && (github.event_name != 'schedule' || needs.last.outputs.tag != '') }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:

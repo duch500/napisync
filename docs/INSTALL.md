@@ -17,7 +17,7 @@
 - [11. Building it yourself](#11-building-it-yourself)
 - [Common problems](#common-problems)
 
-You need Linux on a 64-bit Intel or AMD processor, Docker with Compose v2, Sonarr 4 or Radarr, and about 6 GB of disk space (an estimate: 4 GB for the image, 2 GB for data; 10 GB leaves room for copies). By default the container uses at most 2 processor cores and 3 GB of memory. The minimum is 1 core, with checking about twice as slow, and 2 GB of memory.
+You need Linux on a 64-bit Intel or AMD processor, Docker with Compose v2, Sonarr 4 or Radarr, and about 6 GB of disk space (an estimate: 4 GB for the image, 2 GB for data; 10 GB leaves room for copies). By default the container uses at most 2 processor cores and 3 GB of memory. The minimum is 1 core, with checking about twice as slow, and 2 GB of memory. With 1 core set `NAPISYNC_CPUS=1` and `NAPISYNC_THREADS=1` in `.env`.
 
 Run the commands as root, or put `sudo` before them. The address `192.168.1.10` stands for your server.
 
@@ -118,7 +118,7 @@ What Napisync writes:
 - A subtitle file next to the video is corrected in place, under the same name.
 - Subtitles inside the video stay as they are. The corrected ones become a new file, for example `Movie.Corrected by Napisync.en.srt`.
 - The original goes to `originals` in `NAPISYNC_DATA` and stays there until you delete it in Settings → Backups. In History you can press “Undo”. Undoing also works in dry run, but needs a writable library.
-- Files that Bazarr brought and Napisync rejected stay in `rejected` in `NAPISYNC_DATA` for 30 days, in case one of them was yours.
+- Files that Bazarr brought and Napisync rejected stay in `rejected` in `NAPISYNC_DATA` for 30 days (at most 200 MB, the oldest go first), in case one of them was yours.
 
 “Fix timing without asking” is a separate switch, off by default. Turn it on only after you have seen that the results are right for your files. It corrects only a constant shift of up to 30 seconds and known frame rate mistakes, measured in at least 4 spots.
 
@@ -235,6 +235,8 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 Start with “Activity” and “Logs” in Napisync, or with `docker compose logs --tail 100 napisync`. Settings → Diagnostics tests ffmpeg, Whisper and access to the library.
 
 **The page doesn't open, or the container keeps restarting.** Look at the logs. “Permission denied” or “unable to open database file” means that the data folder doesn't belong to the user from `.env`. Fix it with `chown -R 1000:1000 /opt/napisync/data` (`-R` includes everything inside), with your UID and GID, and run `docker compose up -d`.
+
+**Docker says “range of CPUs is from 0.01 to 1.00”.** The computer has 1 core and `.env` asks for 2. Set `NAPISYNC_CPUS=1` and `NAPISYNC_THREADS=1`.
 
 **A folder isn't found.** Sonarr or Radarr sees the library under another path. Compare the path shown in the first steps with [Paths](#paths). To see what the container sees, run `docker compose exec napisync ls /data`.
 

@@ -67,7 +67,7 @@ Strony są po angielsku i po polsku.
 | Pamięć | 2 GB | 3 GB |
 | Dysk | 6 GB: 4 GB na obraz, 2 GB na dane | 10 GB, bo przybywa kopii zmienionych napisów |
 
-Zalecana liczba rdzeni i pamięć to domyślne limity kontenera, zmienisz je w `.env`. Więcej niż 2 rdzenie prawie nic nie przyspieszają.
+Zalecana liczba rdzeni i pamięć to domyślne limity kontenera, zmienisz je w `.env`. Na komputerze z 1 rdzeniem jest to konieczne: ustaw `NAPISYNC_CPUS=1` i `NAPISYNC_THREADS=1`, bo inaczej Docker nie uruchomi kontenera. Więcej niż 2 rdzenie prawie nic nie przyspieszają.
 
 Karta graficzna nie jest potrzebna. Sprawdzenie pliku trwa kilka minut.
 
@@ -123,3 +123,5 @@ Luki w zabezpieczeniach zgłaszaj prywatnie, tak jak opisuje [SECURITY.md](SECUR
 Napisync jest zmodyfikowaną wersją programu [Subarr](https://github.com/Jetring1992/Subarr) 0.18.1, którego autorem jest [Jetring1992](https://github.com/Jetring1992). Zmiany od grudnia 2026 r. wprowadza [duch500](https://github.com/duch500), a ich pełna lista jest w historii git. Projekt nie jest powiązany z autorem Subarra ani przez niego wspierany.
 
 Licencja: [GPL-3.0](LICENSE), taka sama jak w oryginale. Bez żadnej gwarancji.
+
+W obrazie są też programy i biblioteki innych autorów, na ich własnych licencjach: ffmpeg z Debiana (GPL), model Whispera `small` w wersji dla faster-whisper (MIT) i biblioteki Pythona wymienione w `requirements.txt` (MIT, BSD, Apache 2.0, MPL 2.0, PSF).

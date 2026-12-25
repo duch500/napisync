@@ -67,7 +67,7 @@ The pages are in English and Polish.
 | Memory | 2 GB | 3 GB |
 | Disk | 6 GB: 4 GB for the image, 2 GB for data | 10 GB, because copies of changed subtitles add up |
 
-The recommended numbers of cores and memory are the default limits of the container; you can change them in `.env`. More than 2 cores make it hardly any faster. No graphics card is needed. Checking a file takes a few minutes.
+The recommended numbers of cores and memory are the default limits of the container; you can change them in `.env`. On a computer with 1 core you have to: set `NAPISYNC_CPUS=1` and `NAPISYNC_THREADS=1`, or Docker refuses to start the container. More than 2 cores make it hardly any faster. No graphics card is needed. Checking a file takes a few minutes.
 
 ## Quick start
 
@@ -121,3 +121,5 @@ Report security problems privately, as described in [SECURITY.md](SECURITY.md). 
 Napisync is a modified version of [Subarr](https://github.com/Jetring1992/Subarr) 0.18.1 by [Jetring1992](https://github.com/Jetring1992). It has been modified since December 2026 by [duch500](https://github.com/duch500); the full list of changes is in the git history. The project is not affiliated with or endorsed by the author of Subarr.
 
 Licence: [GPL-3.0](LICENSE), the same as the original. There is no warranty.
+
+The image also contains programs and libraries by others, under their own licences: ffmpeg from Debian (GPL), the Whisper model `small` in the version for faster-whisper (MIT), and the Python libraries listed in `requirements.txt` (MIT, BSD, Apache 2.0, MPL 2.0, PSF).

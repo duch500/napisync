@@ -25,6 +25,8 @@ PYTHON=.venv/bin/python tools/run_tests.sh
 
 Whisper is simulated in the tests, so no model is downloaded.
 
+The archive of a release holds only what is needed to run Napisync. The tests, `tools` and `requirements.in` are in the repository.
+
 ## Rules
 
 - A bug first gets a test that fails because of it, then the fix.
@@ -32,7 +34,7 @@ Whisper is simulated in the tests, so no model is downloaded.
 - Every change to the library goes through `app/writer.py`: it respects dry run, keeps a copy and can be undone.
 - Changes to the database are new steps at the end of `MIGRATIONS` in `app/db.py`. Never change a released one.
 - The measuring code in `app/sync.py` is changed only together with a test that shows why.
-- Don't add films, audio, real subtitles, keys or private paths to the repository. Tests use made-up material.
+- Don't add films, audio, real subtitles, keys or private paths to the repository. Tests use made-up material; `tests/data` holds only times measured in two films, without any text.
 - Use LF line endings and UTF-8.
 
 ## Texts and languages
