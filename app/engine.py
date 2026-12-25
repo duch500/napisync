@@ -3153,6 +3153,7 @@ class Engine:
             self.batch, self.sure_only = None, False
 
     def job_restore(self, change_id, force=False, batch=None):
+        self.before = None       # not the one of another file
         ch = db.q1("SELECT * FROM changes WHERE id=?", (change_id,)) or {}
         at = (ch.get("app"), ch.get("item_id"), ch.get("file_id"))
         self.require_library(db.q1("SELECT * FROM items WHERE app=? AND item_id=?", at[:2]))
@@ -3162,7 +3163,7 @@ class Engine:
         halfway, self.halfway = self.halfway, None
         self.before = sig
         if halfway and halfway[0] == change_id:         # it was at it when the database failed: if the file is back, only the result wasn't noted
-            sig = self.before = halfway[1]
+            sig = self.before = halfway[1] or sig
             if db.q1("SELECT 1 FROM changes WHERE kind='undo' AND undo_of=? AND status='active'", (change_id,)):
                 db.x("UPDATE changes SET status='restored' WHERE id=? AND status='active'", (change_id,))
                 force = None
