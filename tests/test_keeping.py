@@ -300,6 +300,46 @@ for comes in (False, True):
     check((ch is not None) == comes and read(f"{b2}/F.pl.srt") == was and not os.path.exists(a), f"...{'and what came can be undone' if comes else 'nothing came, so there is nothing to undo'}")
 engine.WAIT = 30
 
+# you save your own file between two candidates, and the second one comes late: undoing brings yours back
+d = f"{MEDIA}/between"
+p = f"{d}/F.pl.srt"
+movie(90, f"{d}/F.mkv")
+put(f"{d}/F.mkv", b"x")
+swap = writer.Swap("radarr", 90, 90, "bazarr", [], "pol")
+swap.ordered({"at": 0})
+put(p, line("candidate 1").encode())
+swap.arrived([p], [p])
+swap.drop(p)
+put(p, line("mine").encode())
+swap.protect([p])
+swap.ordered({"at": 0})
+put(p, line("candidate 2, late").encode())
+ch = next(c for c in writer.waiting_orders() if c["file_id"] == 90)
+writer.settle_late(ch, [p], [p])
+writer.restore(ch["id"])
+check(os.path.exists(p) and read(p) == line("mine").encode(), "your file saved between two candidates comes back, it isn't deleted")
+
+# a temporary file that couldn't be deleted isn't forgotten
+real_remove = os.remove
+
+
+def stuck(path, *a, **k):
+    if str(path).endswith(".tmp"):
+        raise OSError(errno.EIO, "Input/output error")
+    return real_remove(path, *a, **k)
+
+
+p = put(f"{MEDIA}/tmp/F.pl.srt", line("a").encode())
+cid = writer._open_change("radarr", 91, 91, "bazarr", p)
+writer._describe(cid, [[p, None, writer.sha(line("a").encode()), "?"]])
+left = put(writer._tmp(cid, p), b"half")
+os.remove = stuck
+writer.recover()
+os.remove = real_remove
+check(os.path.exists(left) and db.q1("SELECT status FROM changes WHERE id=?", (cid,))["status"] == "pending", "a leftover that can't be deleted now is seen to later")
+writer.recover()
+check(not os.path.exists(left), "...and then it's gone")
+
 # ------------------------------------------------------------------ letters
 utf = "".join(f"{i + 1}\n00:{i // 60:02d}:{i % 60:02d},000 --> 00:{i // 60:02d}:{i % 60:02d},900\nIt’s me – don’t {i}\n\n" for i in range(60)).encode()
 for lang in ("eng", "pol"):

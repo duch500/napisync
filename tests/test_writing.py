@@ -115,7 +115,7 @@ def leftovers():
 
 def killed_at(name, nth, after):
     """save() of one file and removal of another, killed at the nth call of a step (before or after it's done)."""
-    count, real, clean = [0], getattr(writer, name), (writer._forget, writer._unlink, os.replace)
+    count, real, clean = [0], getattr(writer, name), (writer._forget, writer._unlink, os.replace, writer._gone)
     dead = [False]
 
     def step(*a, **kw):
@@ -138,7 +138,7 @@ def killed_at(name, nth, after):
             return fn(*a, **kw)
         return call
     setattr(writer, name, step)
-    writer._forget, writer._unlink, os.replace = map(unless_dead, clean)
+    writer._forget, writer._unlink, os.replace, writer._gone = map(unless_dead, clean)
     if name != "_switch":
         real_switch = writer._switch
         writer._switch = unless_dead(real_switch)
@@ -148,7 +148,7 @@ def killed_at(name, nth, after):
         pass
     finally:
         setattr(writer, name, real)
-        writer._forget, writer._unlink, os.replace = clean
+        writer._forget, writer._unlink, os.replace, writer._gone = clean
         if name != "_switch":
             writer._switch = real_switch
     return dead[0]

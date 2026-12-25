@@ -157,6 +157,34 @@ engine.see_to_searches()
 check(not engine.queue_size() and state(3)["status"] != "bazarr_queued", f"an unexpected error: the file waits for you, not for another try each minute -> {state(3)['status']}")
 type(engine).ask_bazarr = broken
 
+# ------------------------------------------------------------------ subtitles you chose, and a sound nobody can read
+from tests.fake_bazarr import FakeBazarr, offer  # noqa: E402
+settings.set("dry_run", False)
+settings.set("bazarr_set_profile", False)
+movie(4, T.mkv(f"{MEDIA}/4/F.mkv", [("eng", 1, "")], seconds=12))
+bz = FakeBazarr(delay=.1).install()
+bz.offers, bz.write = [offer("0", language="en")], lambda _w: T.write(f"{MEDIA}/4/F.en.srt", EN)
+engine.enqueue("offers", "radarr", 4, "eng")
+T.drain()
+audio = media.audio
+
+
+def unreadable(*_a, strict=False, **_k):
+    if strict:
+        raise media.CantRead("I/O error")
+    return media.NOTHING
+
+
+media.audio = unreadable
+engine.enqueue("pick", "radarr", 4, "eng", engine.offers["radarr", 4, "eng"]["at"], 0)
+T.drain()
+media.audio = audio
+check(os.path.exists(f"{MEDIA}/4/F.en.srt") and state(4)["status"] == "review" and "nie zmierzono" in T.shown(state(4)["detail"]), f"the subtitles you picked stay, for you to judge -> {state(4)['status']} {T.shown(state(4)['detail'])}")
+
+results.change("radarr", 4, status="bazarr_queued")
+results.put("radarr", 4, status="in_sync", detail="new")
+check(not results.before_queued, "what was known before an order is forgotten once there's something new")
+
 # ------------------------------------------------------------------ a wrong clock
 real_now = type(engine).look_after_copy.__globals__["now"]
 G = type(engine).look_after_copy.__globals__
@@ -199,10 +227,16 @@ engine.enqueue("cleanup")
 time.sleep(1.5)
 names = {t.name for t in threading.enumerate()}
 check("subarr-worker" in names and "subarr-scheduler" in names and health() == 200, f"a full disk: the threads are still there -> {names & {'subarr-worker', 'subarr-scheduler'}}")
+check(engine.trouble, "...and it's known that something is wrong")
 engine.trouble = time.time() - 600
 check(health() == 503, "...when it lasts, the health check says so")
 fails[0] = False
 db.x, db.q = db_x, db_q
+for _ in range(30):
+    if not engine.trouble:
+        break
+    time.sleep(.2)
+check(health() == 200, "...it's fine again as soon as the database answers, without waiting for a job")
 engine.enqueue("cleanup")
 for _ in range(50):
     if not engine.queue_size() and engine.current is None:

@@ -221,6 +221,14 @@ def _unlink(path):
         pass
 
 
+def _gone(path):
+    """Like _unlink, but a file that couldn't be deleted is an error: something still has to see to it."""
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass
+
+
 def _switch(cid, path, data, before):
     """path becomes `data` (None: it goes away), if it still is what it was: `before`, a checksum."""
     in_library(path)
@@ -440,7 +448,7 @@ def recover():
                 continue      # that folder isn't there now: later
             with undoing():
                 for p, *_ in rows:
-                    _unlink(_tmp(ch["id"], p))
+                    _gone(_tmp(ch["id"], p))
                 now = {p: sha(_read(p)) for p, *_ in rows}
                 if not rows or any(now[p] != after for p, _, _, after in rows):
                     for p, bak, was, after in rows:
@@ -504,7 +512,7 @@ class Swap:
             raise
 
     def _note(self):
-        _describe(self.cid, [[p, self.copies[p], sha(d), "?"] for p, d in self.before.items()] + [[p, None, None, "?"] for p in self.new],
+        _describe(self.cid, [[p, self.copies[p], sha(d), "?"] for p, d in self.before.items()] + [[p, None, None, "?"] for p in self.new if p not in self.before],
                   {**({"order": self.order} if self.order else {}), **({"spare": self.spare} if self.spare else {})})
 
     def _brought(self, path, data):
@@ -829,7 +837,7 @@ def _settle_cut(ch, extra):
     video, bak = ch["path"], extra.get("original")
     if not os.path.isdir(os.path.dirname(video)):
         return      # later
-    _unlink(_tmp(ch["id"], video))
+    _gone(_tmp(ch["id"], video))
     if bak and _there(bak) and _there(video) and not os.path.samefile(video, bak):
         _note(os.path.dirname(bak))
         db.x("UPDATE changes SET status='active' WHERE id=?", (ch["id"],))
@@ -927,7 +935,7 @@ def strip_cc(app, item_id, file_id, video, step=lambda part: None, batch=None):
         except BaseException:
             try:
                 _put_back(video, bak)
-                _unlink(tmp)
+                _gone(tmp)
                 if os.path.isdir(folder):
                     db.x("DELETE FROM changes WHERE id=? AND status='pending'", (cid,))
             except (OSError, RuntimeError) as e:       # the library went away: recover() sees to it when it's back
@@ -1007,7 +1015,7 @@ def _rows_now(ch, extra, rows):
         else:
             to = next((q for q in (p, *_names_now(p, film, now_at)) if _now(q) == after), None)
         if not to:
-            raise CantRestore(say("The film has been renamed or replaced since, and these subtitles aren't with it any more, so nothing was changed. The backup of the original stays."))
+            raise CantRestore(say("The film has been renamed or replaced since, and these subtitles aren't with it any more, so nothing was changed. The backup of the original stays: {copy}", copy=bak or "–"))
         out.append([to, bak, was, after])
     return out
 

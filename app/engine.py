@@ -368,10 +368,14 @@ class Engine:
             job = self.take()
             if job is not None:
                 return job
+            if self.trouble:       # does the database answer again, and can it be written to?
+                settings.set("_last_trouble", self.trouble)
+                self.trouble = None
             time.sleep(1)
 
     trouble = None        # since when no job could be run, because of the database or a full disk
     REST = 5
+    AGAIN = ("restore", "check", "check_now", "check_once", "fix_now", "full_scan", "list_library", "sync_item", "hook_item")     # no harm done twice
 
     def alive(self):
         """For the health check: do both threads work? It looks at nothing but memory."""
@@ -388,11 +392,15 @@ class Engine:
 
     def _worker(self):
         while True:
+            job = None
             try:
-                self.run_job(self._next_job())
+                job = self._next_job()
+                self.run_job(job)
                 self.trouble = None
             except Exception as e:  # noqa: BLE001 - the database itself didn't answer: nothing can be noted, but the work goes on
                 self.trouble = self.trouble or time.time()
+                if job and job[0] in self.AGAIN and isinstance(e, sqlite3.Error):
+                    self.put_first(job, self.lane_of(job))
                 log.error("the queue has to wait: %s: %s", e.__class__.__name__, e)
                 time.sleep(self.REST)
 
@@ -2617,6 +2625,9 @@ class Engine:
             return self.subtitle_files(local, target, "eng")
         swap = writer.Swap(app, f["item_id"], file_id, kind, dict.fromkeys([*all_there(), *([used] if used else [])]), target)
 
+        def unmeasured(why):
+            return {"kind": "review", "detail": why, "windows": [], "content": content.notes(self.load_sub(local, src).speech_cues(), target)}
+
         def tidy():          # Bazarr takes an English track out of the video to translate it, and leaves it there
             english = self.subtitle_files(local, "eng") if kind == "translate" and not swap.order else {}
             if not any(p in swap.before for p in english):
@@ -2635,12 +2646,13 @@ class Engine:
             anime, duration, text = self.is_anime(item), ch["info"]["duration"], None
             src = {"kind": "sidecar", "path": path, "fmt": "ass" if path.lower().endswith((".ass", ".ssa")) else "srt", "lang": target}
             if self.check_plan(ch, anime):
-                v, track, src, text = self.weigh(local, path, ch, duration, anime)
-                src |= {"check_kw": track["kw"], "audio_n": track["n"], "audio_lang": track["lang"]}
+                try:
+                    v, track, src, text = self.weigh(local, path, ch, duration, anime)
+                    src |= {"check_kw": track["kw"], "audio_n": track["n"], "audio_lang": track["lang"]}
+                except media.CantRead as e:       # you asked for these subtitles: they stay, only nobody could measure them
+                    v = unmeasured(say("ffmpeg couldn't read the sound ({e}), so these subtitles weren't measured. Press “Check” later.", e=e))
             else:
-                sub = self.load_sub(local, src)
-                v = {"kind": "review", "detail": ch["why"] or say("There is no reliable audio track to compare with."), "windows": [],
-                     "content": content.notes(sub.speech_cues(), target)}
+                v = unmeasured(ch["why"] or say("There is no reliable audio track to compare with."))
             if kind == "translate":
                 v["machine"] = v.get("machine") or "Bazarr"
             good = v["kind"] == "in_sync" or bool(text)

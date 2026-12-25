@@ -42,6 +42,8 @@ def judged(r, sig=None):
 def put(app, file_id, lang=None, **kw):
     """Store part of a result, for one language (default: the one being worked on)."""
     lang = lang or languages.primary()
+    if kw.get("status", QUEUED[0]) not in QUEUED:
+        before_queued.pop((app, file_id, lang), None)
     cols = list(kw)
     db.x(f"INSERT INTO results (app, file_id, lang, {', '.join(cols)}) VALUES (?,?,?{',?' * len(cols)}) "
          f"ON CONFLICT(app, file_id, lang) DO UPDATE SET {', '.join(f'{c}=excluded.{c}' for c in cols)}",

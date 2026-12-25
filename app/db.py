@@ -167,10 +167,12 @@ def _migrate(c):
             c.execute("COMMIT")
         except Exception as e:
             c.execute("ROLLBACK")
-            earlier = sorted(p for p in os.listdir(os.path.dirname(copy)) if p.startswith(f"przed-migracja-v{version}-")) if copy else []
-            if len(earlier) > 3:        # it failed before, too, and changed nothing: the first copies are enough
-                _remove(copy)
-                copy = os.path.join(os.path.dirname(copy), earlier[0])
+            if copy:        # started over and over, it fails each time and changes nothing: today's first copy and the newest are enough
+                folder, name = os.path.split(copy)
+                today = sorted((os.path.getmtime(p), p) for p in (os.path.join(folder, x) for x in os.listdir(folder)
+                               if x.startswith(f"przed-migracja-v{version}-") and x.endswith(".db")) if p != copy and time.time() - os.path.getmtime(p) < 86400)
+                for _, p in today[1:]:
+                    _remove(p)
             raise MigrationError(say("Database migration {x} failed and was rolled back: {x2}. ", x=n, x2=e)
                                  + (say("The copy from before the migration: {copy}", copy=copy) if copy else "")) from e
 

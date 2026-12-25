@@ -149,6 +149,20 @@ c = sqlite3.connect(p)
 check(not c.execute("SELECT 1 FROM sqlite_master WHERE name='results'").fetchone() and
       c.execute("SELECT COUNT(*) FROM files").fetchone()[0] == 4, "...and leaves nothing half done")
 c.close()
+folder, last = os.path.join(db.CONFIG_DIR, "backups"), ""
+old = os.path.join(folder, "przed-migracja-v1-20200101-000000.db")
+with open(old, "w") as fh:
+    fh.write("months ago")
+os.utime(old, (1e9, 1e9))
+for _ in range(5):          # a container that starts over and over
+    db._conn = None
+    try:
+        db.q("SELECT 1")
+    except db.MigrationError as e:
+        last = str(e)
+mine = [f for f in copies() if f.startswith("przed-migracja-")]
+named = last.rsplit(": ", 1)[1].strip()
+check(len(mine) <= 4 and os.path.exists(named) and os.path.exists(old) and os.path.getmtime(named) > 1e9 + 1, f"failing again and again doesn't fill the disk, and the copy it names is today's -> {mine}, {os.path.basename(named)}")
 db.MIGRATIONS = real
 check(len(db.q("SELECT * FROM results")) == 3, "the next start tries again and succeeds")
 

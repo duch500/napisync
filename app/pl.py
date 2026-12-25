@@ -1278,11 +1278,12 @@ MESSAGES = {
     "An error stopped this, see the logs.": "Przerwał to błąd, zajrzyj do logów.",
     "{app} gave an answer that makes no sense ({e}). Nothing was changed.": "{app} odpowiada bez sensu ({e}). Nic nie zmieniono.",
     "ffmpeg couldn't read the sound ({e}), so nothing is known about these subtitles. Napisync tries again with the next scan.": "ffmpeg nie mógł odczytać dźwięku ({e}), więc o tych napisach nic nie wiadomo. Napisync spróbuje ponownie przy następnym skanie.",
+    "ffmpeg couldn't read the sound ({e}), so these subtitles weren't measured. Press “Check” later.": "ffmpeg nie mógł odczytać dźwięku ({e}), więc tych napisów nie zmierzono. Kliknij później „Sprawdź”.",
     "This isn't an address: {url}": "To nie jest adres: {url}",
     "Another version of the subtitles was kept": "Zachowano inną wersję napisów",
     "Rejected subtitles are kept for {n} days": "Odrzucone napisy zostają w kopii przez {n} dni",
     "Files that came through Bazarr and didn't fit: {n}. If one of them was yours, it's in {folder}": "Pliki, które przyszły przez Bazarra i nie pasowały: {n}. Jeśli któryś był Twój, leży w {folder}",
-    "The film has been renamed or replaced since, and these subtitles aren't with it any more, so nothing was changed. The backup of the original stays.": "Film ma już inną nazwę albo inne wydanie i tych napisów przy nim nie ma, więc nic nie zmieniono. Kopia oryginału zostaje.",
+    "The film has been renamed or replaced since, and these subtitles aren't with it any more, so nothing was changed. The backup of the original stays: {copy}": "Film ma już inną nazwę albo inne wydanie i tych napisów przy nim nie ma, więc nic nie zmieniono. Kopia oryginału zostaje: {copy}",
     "the file is in UTF-8, but some of its characters are damaged": "plik jest w UTF-8, ale część znaków jest uszkodzona",
     "{name} was saved by somebody else, or left unfinished by Bazarr, while Napisync was replacing subtitles. The copy: {copy}":
         "{name}: ktoś inny zapisał ten plik albo Bazarr go nie dokończył, gdy Napisync podmieniał napisy. Kopia: {copy}",

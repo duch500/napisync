@@ -231,14 +231,14 @@ check("MKV" in cut(5)["message"] and "nie znaleziono CC" in T.shown(cut(3)["mess
 # ------------------------------------------------------------------ the power goes: recover() sorts it out
 def dies(where, name, by):
     """Stop at a point, with nothing cleaned up."""
-    real, back, unlink = getattr(where, name), writer._put_back, writer._unlink
+    real, back, unlink, gone = getattr(where, name), writer._put_back, writer._unlink, writer._gone
     setattr(where, name, by(real))
-    writer._put_back = writer._unlink = boom
+    writer._put_back = writer._unlink = writer._gone = boom
     try:
         cut(1)
     finally:
         setattr(where, name, real)
-        writer._put_back, writer._unlink = back, unlink
+        writer._put_back, writer._unlink, writer._gone = back, unlink, gone
     return [r["status"] for r in db.q("SELECT status FROM changes")], leftovers()
 
 
