@@ -1,7 +1,7 @@
 # Napisync. The values in ${...} come from the .env file next to this one (made from .env.example).
 services:
   napisync:
-    image: ghcr.io/duch500/napisync:1.0.0
+    image: ghcr.io/duch500/napisync:1.0.1
     container_name: napisync
     restart: unless-stopped
     user: "${NAPISYNC_UID:-1000}:${NAPISYNC_GID:-1000}"

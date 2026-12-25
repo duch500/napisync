@@ -1,5 +1,23 @@
 # Changelog
 
+## Napisync 1.0.1
+
+No change of the database, no new variables in `.env`.
+
+Fixing:
+
+- A good fix is refused less often. When one of the five spots listened to after a fix is beyond the limit, Napisync listens to five more and judges all of them together; at most one in five may be off. The limits themselves (0.3 s late, 0.7 s early) are the same
+- A fix that doesn't check out leaves the file “Out of sync” and says why. Until now it became “Can't be fixed”, which sent you to Bazarr for other subtitles although only the times were in doubt. “Fix the certain ones” leaves such files out, “Fix” at the file tries again. Files marked like that by 1.0.0 go back to “Out of sync” once, after the update
+
+Bazarr:
+
+- Human translations that don't fit in the day's limit of downloads wait on a list and go on the next day, also after a restart. Until now they counted as not found. Tasks shows how many wait, and you can take them off the list
+- Translations that are only partly done go first
+- “Look in Bazarr” for a title that isn't monitored isn't dropped any more when it has to wait for the next day
+- The limit is checked before the film is read, so sleeping disks stay asleep
+- When a provider in Bazarr is resting (its own limit is used up), “nothing found” isn't taken for an answer: Napisync asks again the next day
+- When Bazarr doesn't answer, the order waits an hour instead of counting as not found
+
 ## Napisync 1.0.0
 
 Before this version the project audited itself, with the help of AI, in several rounds; nobody from outside has audited it. No change of the database, no new variables in `.env`.
