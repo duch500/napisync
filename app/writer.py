@@ -331,7 +331,10 @@ def _tell(at, spare, rows):
 def _forget(cid):
     """A change that never happened. If some other version of a file gave way meanwhile, that is what can be undone."""
     ch = db.q1("SELECT * FROM changes WHERE id=? AND status='pending'", (cid,)) or {}
-    spare = (db.jload(ch.get("extra"), {}) or {}).get("spare") or []
+    extra = db.jload(ch.get("extra"), {}) or {}
+    for p, *_ in extra.get("files") or []:
+        _gone(_tmp(cid, p))         # can't be deleted now? Then this change isn't over: recover() comes back to it
+    spare = extra.get("spare") or []
     last = {p: [p, copy, mark, _now(p)] for p, copy, mark in spare if os.path.isfile(copy)}
     rows = [r for r in last.values() if r[2] != r[3]]
     if rows:
