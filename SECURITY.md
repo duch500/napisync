@@ -1,6 +1,16 @@
 # Security
 
-Only the newest version gets fixes. The code was reviewed during the work on 0.9, and what was found is fixed in 0.9.1 to 0.9.4. That was done by the project itself: an independent audit hasn't happened yet.
+Only the newest version gets fixes.
+
+## What has been checked
+
+Before 1.0 the project audited itself, with the help of AI: login and network access, writing to the library, reading hostile files, recovery after a crash, and whether the results can be trusted. What was found is described in [CHANGELOG.md](CHANGELOG.md), in 0.9.1 to 1.0.0. **Nobody from outside the project has audited it.**
+
+Known limits:
+
+- ffmpeg, which reads files that come from the internet, runs in the same container as the rest. It opens only files, doesn't get the API keys, and works without any special rights, but it isn't locked away on its own
+- An API key opens everything, including the settings
+- The image for NVIDIA cards hasn't been tested
 
 ## Reporting a vulnerability
 

@@ -6,7 +6,7 @@
 
 Napisync sprawdza, czy napisy w bibliotece Sonarra i Radarra pasują do dźwięku. Pokazuje, co się nie zgadza, poprawia czasy po kliknięciu, a gdy nie ma pewności, daje Ci do oceny krótkie klipy. To aplikacja w przeglądarce, którą uruchamiasz u siebie, w jednym kontenerze Dockera.
 
-> **To młody program.** Wersja 0.9 poprzedza 1.0, a 1.0 ukaże się po niezależnym audycie bezpieczeństwa. Domyślnie działa tryb próbny (dry run): dopóki go nie wyłączysz, Napisync tylko sprawdza i raportuje. Nie wystawiaj go do internetu.
+> **Zacznij od trybu próbnego (dry run).** Jest domyślnie włączony: dopóki go nie wyłączysz, Napisync tylko sprawdza i raportuje. Nie wystawiaj programu do internetu. Przed wersją 1.0 projekt sam przeprowadził audyt, z pomocą AI; nikt z zewnątrz go nie audytował. Więcej w [SECURITY.md](SECURITY.md) (po angielsku).
 
 | Biblioteka | Jeden film |
 |---|---|
@@ -37,6 +37,8 @@ Kilku rzeczy nie da się cofnąć: usunięcia kopii, wpisu na czarnej liście Ba
 
 Napisync słucha kilku miejsc w różnych częściach filmu, domyślnie pięciu. Gdy dźwięk i napisy są w tym samym języku, model rozpoznawania mowy Whisper zapisuje, co mówią aktorzy, a Napisync porównuje słowa i ich czasy. Gdy języki są różne, porównuje rytm mowy z chwilami, w których napisy są na ekranie. Z różnic wynika, czy napisy pasują, są przesunięte, rozjeżdżają się, czy są do innej wersji. Jeśli sam dźwięk nie wystarczy, Napisync może porównać napisy ze zgodnymi napisami w innym języku, a to, co nadal jest niepewne, trafia do „Do oceny”.
 
+Te miejsca nie obejmują początku i końca filmu, po około 15%. Jeśli tylko tam napisy się nie zgadzają, Napisync tego nie zauważy.
+
 Whisper działa na Twoim komputerze. Model `small` jest już w obrazie.
 
 ## Co sprawdzono
@@ -58,8 +60,14 @@ Strony są po angielsku i po polsku.
 
 - Linux na 64-bitowym procesorze Intel lub AMD, z Dockerem i Docker Compose v2
 - Sonarr 4 lub Radarr
-- 2 rdzenie procesora i 3 GB pamięci. To domyślne limity kontenera, zmienisz je w `.env`
-- Około 4 GB miejsca na obraz i 2 GB na dane (szacunkowo). Danych przybywa z kopiami zmienionych napisów
+
+| | Minimum | Zalecane |
+|---|---|---|
+| Procesor | 1 rdzeń, sprawdzanie trwa około dwa razy dłużej | 2 rdzenie |
+| Pamięć | 2 GB | 3 GB |
+| Dysk | 6 GB: 4 GB na obraz, 2 GB na dane | 10 GB, bo przybywa kopii zmienionych napisów |
+
+Zalecana liczba rdzeni i pamięć to domyślne limity kontenera, zmienisz je w `.env`. Więcej niż 2 rdzenie prawie nic nie przyspieszają.
 
 Karta graficzna nie jest potrzebna. Sprawdzenie pliku trwa kilka minut.
 

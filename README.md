@@ -6,7 +6,7 @@
 
 Napisync checks whether the subtitles in your Sonarr and Radarr library are in sync with the audio. It shows what is off, fixes the timing when you click, and gives you short clips to judge when it isn't sure. It is a web app that you run yourself, in one Docker container.
 
-> **This is young software.** 0.9 comes before 1.0, and 1.0 will follow an independent security audit. Dry run is on by default: Napisync only checks and reports until you switch it off. Keep it off the open internet.
+> **Start with dry run.** It is on by default: Napisync only checks and reports until you switch it off. Keep it off the open internet. Before 1.0 the project audited itself, with the help of AI; nobody from outside has audited it. More in [SECURITY.md](SECURITY.md).
 
 | Library | One movie |
 |---|---|
@@ -37,6 +37,8 @@ Some things can't be undone: deleting the copies, an entry on Bazarr's blacklist
 
 Napisync listens to a few spots spread over the video, five by default. When the audio and the subtitles are in the same language, the Whisper speech recognition model writes down what is said, and Napisync compares the words and their times. When the languages differ, it compares the rhythm of speech with the moments when subtitles are on screen. The differences show whether the subtitles fit, are shifted, drift, or belong to another version. If the audio isn't enough, Napisync can compare them with subtitles in another language that are in sync; what is still uncertain goes to “Needs review”.
 
+The spots don't cover the beginning and the end of a video, about 15% each. If only those parts are off, Napisync won't notice.
+
 Whisper runs on your own computer. The model `small` is already in the image.
 
 ## What has been tested
@@ -58,10 +60,14 @@ The pages are in English and Polish.
 
 - Linux on a 64-bit Intel or AMD processor, with Docker and Docker Compose v2
 - Sonarr 4 or Radarr
-- 2 processor cores and 3 GB of memory. These are the default limits of the container; you can change them in `.env`
-- About 4 GB of disk space for the image and 2 GB for data (estimates). The data grows with copies of changed subtitles
 
-No graphics card is needed. Checking a file takes a few minutes.
+| | Minimum | Recommended |
+|---|---|---|
+| Processor | 1 core, checking takes about twice as long | 2 cores |
+| Memory | 2 GB | 3 GB |
+| Disk | 6 GB: 4 GB for the image, 2 GB for data | 10 GB, because copies of changed subtitles add up |
+
+The recommended numbers of cores and memory are the default limits of the container; you can change them in `.env`. More than 2 cores make it hardly any faster. No graphics card is needed. Checking a file takes a few minutes.
 
 ## Quick start
 
