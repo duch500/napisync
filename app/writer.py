@@ -227,6 +227,9 @@ def _gone(path):
         os.remove(path)
     except FileNotFoundError:
         pass
+    except OSError:
+        if os.path.lexists(path):       # a read-only disk complains also about a file that isn't there
+            raise
 
 
 def _switch(cid, path, data, before):

@@ -11,7 +11,7 @@ from tests import fixtures
 from tests import helpers as T
 from tests.helpers import MEDIA, check, engine, movie, settings
 
-from app import results, subs, sync  # noqa: E402
+from app import asr, db, results, subs, sync  # noqa: E402
 
 CFG = sync.Config()
 
@@ -93,7 +93,8 @@ check(sync.same_times(en, sub_of(PL)) and not sync.same_times(en, sub_of(PL, lam
 # through the whole program
 settings.set("second_language", "eng")
 settings.set("dry_run", False)
-T.Speech(EN).install(1500)
+speech = T.Speech(EN)
+speech.install(1500)
 for n, (move, want) in enumerate(((lambda t: 0.0, "in_sync"), (lambda t: 5.0 * (700 < t < 830), "review"), (lambda t: 5.0 * (t > 1385), "review")), 1):
     movie(n, T.mkv(f"{MEDIA}/{n}/F.mkv", [("eng", 1, "")], seconds=12))
     T.write(f"{MEDIA}/{n}/F.en.srt", EN)
@@ -124,6 +125,41 @@ results.put("radarr", 5, "eng", status="review")
 engine.enqueue("check_now", "radarr", 5)
 T.drain()
 check(results.rows("radarr", 5)["pol"]["detail"] == results.JUDGED and results.rows("radarr", 5)["eng"]["status"] == "review", "what you rated yourself stays")
+
+
+def film(n, en_off, pl, noise=False, then=()):
+    """English moved by en_off(t) and these Polish lines, through the whole program: both results after every step."""
+    movie(n, T.mkv(f"{MEDIA}/{n}/F.mkv", [("eng", 1, "")], seconds=12))
+    T.write(f"{MEDIA}/{n}/F.en.srt", [(max(0, a + en_off(a)), max(.5, b + en_off(a)), t) for a, b, t in EN])
+    T.write(f"{MEDIA}/{n}/F.pl.srt", sorted((max(0, a), max(.5, b), t) for a, b, t in pl))
+    asr.backend.vad = (lambda s: [(0., s.size / T.SR)]) if noise else speech.vad       # music everywhere: the rhythm tells nothing
+    out = []
+    for job in ("check_now", *then):
+        engine.enqueue(job, "radarr", n)
+        T.drain()
+        out.append(results.rows("radarr", n))
+    asr.backend.vad = speech.vad
+    return out
+
+
+def rough(seed, move=0.0):
+    r = random.Random(seed)
+    return [(a + move + d, b + move + d, t) for a, b, t in PL if r.random() > .08 for d in [r.gauss(0, .1)]]
+
+
+for n, (seed, at, w, by, noise) in enumerate(((79, 841, 89, 30, True), (2027, 113, 81, -8, False), (2138, 436, 106, 45, True)), 20):
+    r = film(n, lambda t: by * (at < t < at + w), rough(seed), noise)[0]        # noqa: B023
+    check(r["eng"]["status"] == "review" and r["pol"]["status"] != "out_of_sync", f"English with {w} s off by {by}: it stays with you, later comparisons don't make it green -> {r['eng']['status']}, {r['pol']['status']}")
+r = film(23, lambda t: 4 * (741 < t < 911), rough(48))[0]
+check(r["pol"]["status"] == "in_sync" and r["eng"]["status"] == "review", f"good Polish isn't offered a cut because of a part of the English -> {r['pol']['status']} {T.shown(r['pol']['detail'])}; {r['eng']['status']}")
+a, b = film(24, lambda t: 4 * (560 < t < 680), [(a + 1.5, b + 1.5, t) for a, b, t in PL], True, ["fix_now"])
+check(a["pol"]["status"] == "out_of_sync" and b["pol"]["status"] == "fixed", f"Fix works after the language it was compared with was named -> {a['pol']['status']}, {b['pol']['status']} {T.shown(b['pol']['detail'])}")
+check(b["eng"]["status"] == "review", "...and that one still waits for you")
+seen = db.q1("SELECT COUNT(*) AS n FROM activity WHERE file_id=24 AND kind='review'")["n"]
+check(seen >= 1, f"...which is announced -> {seen}")
+a, b = film(25, lambda t: 1.5 + 4 * (560 < t < 680), PL, False, ["fix_now"])
+check("1,51" in T.shown(a["eng"]["detail"]) and "Około" in T.shown(a["eng"]["detail"]), f"late as a whole and a part that is off: both are said -> {T.shown(a['eng']['detail'])}")
+check("1,51" not in T.shown(b["eng"]["detail"]) and "Około" in T.shown(b["eng"]["detail"]), f"...once it's re-timed, only the part is left -> {T.shown(b['eng']['detail'])}")
 
 # ------------------------------------------------------------------ another film's subtitles, and a rough measurement far away
 for minutes in (100, 160):

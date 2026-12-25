@@ -350,6 +350,27 @@ for lang in ("eng", "pol"):
     check(text is None, f"one old letter in a file that is otherwise UTF-8: left alone, not read as something else ({lang})")
 check(subs.decode("Café à la crème, garçon! Où êtes-vous né?".encode("cp1252"), "fre") == "Café à la crème, garçon! Où êtes-vous né?", "a file that really is in an old encoding is still read")
 
+# ------------------------------------------------------------------ a read-only disk complains even about a file that isn't there
+gone, there = f"{MEDIA}/nothing.srt", put(f"{MEDIA}/there.srt", b"x")
+remove = os.remove
+
+
+def read_only(path, *_a, **_k):
+    raise OSError(errno.EROFS, "Read-only file system", path)
+
+
+os.remove = os.unlink = read_only
+said = []
+for path in (gone, there):
+    try:
+        writer._gone(path)
+        said.append("fine")
+    except OSError:
+        said.append("refused")
+os.remove = os.unlink = remove
+check(said == ["fine", "refused"], f"taking away what isn't there is fine on a read-only disk, what is there is refused -> {said}")
+os.remove(there)
+
 # ------------------------------------------------------------------ what a time line and a line of karaoke carry
 vtt = "WEBVTT\n\n00:00:10.000 --> 00:00:14.000 line:0\nOne <00:00:11.000>two <00:12.000><c>three</c>\n"
 sub = subs.parse(vtt, "vtt").retime(lambda s, e: (s + 5, e + 5))

@@ -375,7 +375,7 @@ class Engine:
 
     trouble = None        # since when no job could be run, because of the database or a full disk
     REST = 5
-    AGAIN = ("restore", "check", "check_now", "check_once", "fix_now", "full_scan", "list_library", "sync_item", "hook_item")     # no harm done twice
+    AGAIN = ("check", "check_now", "check_once", "fix_now", "full_scan", "list_library", "sync_item", "hook_item")     # no harm done twice
 
     def alive(self):
         """For the health check: do both threads work? It looks at nothing but memory."""
@@ -1355,6 +1355,7 @@ class Engine:
         self.told = {}         # language -> the verdict about it, of those whose words were heard
         self.asis = {}         # language -> its subtitle just as it is in the file
         self.strong = set()    # those languages whose words were heard, or that you judged yourself
+        self.blamed = {}       # like in_sync: languages that turned out to have a part that is off
         self.place = None      # (app, file id, path, seconds) of the film being measured: where to listen once more
         self.voice = None      # an audio track without a language whose words turned out to be the original language
 
@@ -1422,6 +1423,8 @@ class Engine:
         for code, r in results.rows(app, file_id).items():
             v, src = db.jload(r["verdict"], None), db.jload(r["source"], None)
             if r["status"] not in self.UNSETTLED or r["sig"] != sig or not v or not src or src.get("kind") == "image" or (r["detail"] or "").startswith(DISAGREE):
+                continue
+            if "around" in v:          # the sound itself said which part is off
                 continue
             proposed = r["status"] == "out_of_sync"
             if proposed and (v["kind"] not in sync.FIXABLE or v.get("ref") or any(x in v["detail"] for x in AGREES) or
@@ -1734,14 +1737,17 @@ class Engine:
             other = languages.name(code)
             w = sync.compare(ref, gap, sub, target, duration, cfg(), v["windows"])
             decided = w["kind"] in ("in_sync",) + sync.FIXABLE
+            if w["kind"] == "cut" and code in self.strong and self.other_cut(code, w):
+                continue
             if w.get("part") and code in self.strong and v["kind"] != "mismatch":
                 part, detail = w["part"], w["detail"]
-                off = self.heard_there(code, part["at"])        # which of the two is it?
-                if off is not None and abs(off) > sync.STRAY and abs(part["gap"] + off) <= sync.STRAY and self.blame(code, part["at"], off):
+                offs = self.heard_there(code, part["at"])        # which of the two is it?
+                off = next((x for x in offs if abs(x) > sync.STRAY and abs(part["gap"] + x) <= sync.STRAY), None)
+                if off is not None and self.blame(code, part["at"], off):
                     w = part["whole"]          # the other one: these are right there, too
                     decided = True
                 else:
-                    if off is not None and abs(off) <= sync.STRAY:
+                    if len(offs) > 1 and all(abs(x) <= sync.STRAY for x in offs):
                         detail = detail.replace("That part of one of the two subtitles may", "That part of these subtitles may")
                     return {**v, "kind": "review", "firm": False, "ref": code, "around": part["at"],
                             "detail": say("Compared with the subtitles: {name}. {detail}", name=other, detail=detail)}
@@ -1772,24 +1778,44 @@ class Engine:
         return v
 
     def heard_there(self, code, at):
-        """How far another language's subtitle, known to be in sync on the whole, is from what is said around this moment.
-        None: the sound doesn't tell."""
+        """How far another language's subtitle, known to be in sync on the whole, is from what is said around this moment: at two
+        spots, or fewer if the sound doesn't tell."""
+        out = []
         if not self.place:
-            return None
+            return out
         app, file_id, local, duration = self.place
         src = db.jload((results.rows(app, file_id).get(code) or {}).get("source"), {}) or {}
         if "audio_n" not in src:
-            return None
+            return out
         sub, gap = self.in_sync[code]
         c = sync.Checker(self.clip_fn(local, src["audio_n"]), sub, code, src.get("audio_lang"), duration, cfg(), **(src.get("check_kw") or {}))
         try:
-            for t in (at - 15, at - 40, at + 10):
+            for t in (at - 15, at + 15, at - 45, at + 45):
                 w = c.measure(max(0.0, min(t, duration - 30))) if c.text_ok else {"status": ""}
                 if w["status"] == "ok" and len(w.get("pairs") or ()) >= 3 and w["spread"] <= .25:
-                    return w["offset"] - gap
+                    out.append(w["offset"] - gap)
+                    if len(out) == 2:
+                        break
         except media.CantRead as e:
             log.warning("can't listen to %s around %d s: %s", local, at, e)
-        return None
+        return out
+
+    def other_cut(self, code, w):
+        """These subtitles seem to come from another cut than the ones they were compared with. Is it those that have a part in
+        the wrong place? Then they are named, and tell nothing about these."""
+        duration, ends = (self.place or (0, 0, 0, 0))[3], []
+        start = 0.0
+        for s in w["segments"]:
+            end = duration if s["until"] is None else s["until"] - s["offset"]
+            ends.append((end - start, start, end, s["offset"]))
+            start = end
+        rest = max(ends)[3]          # the longest stretch is the measure
+        for _, a, b, offset in ends:
+            if abs(offset - rest) > sync.STRAY:
+                for off in self.heard_there(code, (a + b) / 2):
+                    if abs(off) > sync.STRAY and abs(offset - rest + off) <= sync.STRAY and self.blame(code, (a + b) / 2, off):
+                        return True
+        return False
 
     def blame(self, code, at, off):
         """The language the others were compared with has a part that is off itself. False: you rated it, so it stays as it is."""
@@ -1799,10 +1825,16 @@ class Engine:
             return False
         detail = say("Around {time} these subtitles are {sec} off, unlike in the rest of the film. That part may come from another cut.",
                      time=f"{int(at // 60)}:{int(at % 60):02d}", sec=f"{off:+.2f}s")
+        was = self.told.get(code) or {}
+        if was.get("kind") in sync.FIXABLE and r["status"] not in OK_STATES:          # still so: that has to be said as well
+            detail = f"{was['detail']} {detail}"
+        f = db.q1("SELECT f.item_id, f.label, i.title FROM files f JOIN items i ON i.app=f.app AND i.item_id=f.item_id WHERE f.app=? AND f.file_id=?", (app, file_id))
+        if self.unsure is not None and f:
+            self.unsure.append((code, app, f["item_id"], file_id, f"{f['title']} {f['label'] if app == 'sonarr' else ''}".strip(), detail))
         with languages.using(code):
             self._set(app, file_id, status="review", detail=detail, verdict=json.dumps({**(db.jload(r["verdict"], {}) or {}), "kind": "review", "firm": False, "around": at, "detail": detail}))
         self.told.pop(code, None)
-        self.in_sync.pop(code, None)
+        self.blamed[code] = self.in_sync.pop(code)
         self.strong.discard(code)
         return True
 
@@ -1925,7 +1957,7 @@ class Engine:
         """How to confirm a fix that comes from comparing languages: the audio couldn't decide, so it can't confirm either."""
         if not v.get("ref"):
             return None
-        ref, gap = self.in_sync[v["ref"]]
+        ref, gap = self.in_sync.get(v["ref"]) or self.blamed[v["ref"]]
         return lambda s: sync.LineChecker(ref, gap, s, lang, duration, cfg())
 
     def write_fixed(self, app, f, item, name, local, src, sub, new, sig, detail, kind, why, args=None):
@@ -2027,7 +2059,7 @@ class Engine:
         os.makedirs(clips.folder(app, file_id), exist_ok=True)
         def shown(times):          # the place the page speaks of has to be among them
             return all(any(t + 1 < x < t + clips.LENGTH - 1 for t in times) for x in around)
-        if old and old.get("audio_n") == track["n"] and shown(old["times"]):
+        if old and old.get("audio_n") == track["n"] and (old.get("around") == around or shown(old["times"])):
             times, made, speech = old["times"], old["made"], old.get("speech") or []
         else:
             good = next((x for s, _, x in found.values() if s in OK_STATES), None) or next(iter(found.values()))[2]
@@ -2041,7 +2073,7 @@ class Engine:
                 self.on_spot(n + 1, len(times))
                 clips.cut(local, track["n"], t, clips.path(app, file_id, n))
                 speech.append(self.heard(local, track["n"], t))
-        m = {"stamp": stamp, "sig": local_sig(local), "audio_n": track["n"], "times": times, "speech": speech, "made": made, "length": clips.LENGTH, "changes": (old or {}).get("changes") or {},
+        m = {"stamp": stamp, "sig": local_sig(local), "audio_n": track["n"], "times": times, "around": around, "speech": speech, "made": made, "length": clips.LENGTH, "changes": (old or {}).get("changes") or {},
              "subs": {code: {"sha": sub.sha or stamp, "cues": clips.lines(sub, times)} for code, (_, _, sub) in found.items()}}
         if change_id:
             both = self.both_versions(change_id, local)

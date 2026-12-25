@@ -391,6 +391,7 @@ class Checker:
             if cfg.on_spot:
                 cfg.on_spot(i, len(anc))
             tries = [a] + [a + d for d in (120, -120, 240)][:cfg.max_tries]
+            missed = 0
             for k, near in enumerate(tries):
                 t, v = best_spot(dens, near, min(60, spacing / 2), lo, hi, used=used)
                 if t is None:
@@ -399,7 +400,9 @@ class Checker:
                 win = self.measure(t)
                 win["try"] = k + 1
                 out.append(win)
-                if win["status"] in ("ok", "nomatch"):
+                missed += win["status"] == "nomatch"
+                # in a long film at another speed, lines may be too far away to be told at one spot: one more try
+                if win["status"] == "ok" or missed > (self.reach > cfg.text_search):
                     break
         self.windows += out
         return out

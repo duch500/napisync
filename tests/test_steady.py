@@ -244,6 +244,31 @@ for _ in range(50):
     time.sleep(.2)
 time.sleep(.3)
 check(not engine.queue_size() and health() == 200, "...and once there's room again, the queue moves on by itself")
+# a job that already did its work isn't done twice; one that only measures is
+for job, again in (("restore", 0), ("check_now", 1)):
+    ran = []
+
+
+    def once(*_a):
+        ran.append(1)         # noqa: B023
+        if len(ran) == 1:     # noqa: B023
+            raise sqlite3.OperationalError("database or disk is full")
+
+
+    def silent(*a, **k):
+        if len(ran) == 1:     # noqa: B023
+            ran.append(0)     # noqa: B023
+            raise sqlite3.OperationalError("database or disk is full")
+        return log(*a, **k)
+
+
+    real, db.log = getattr(engine, "job_" + job), silent
+    setattr(engine, "job_" + job, once)
+    engine.enqueue(job, *((1,) if job == "restore" else ("radarr", 1)))
+    time.sleep(1.5)
+    setattr(engine, "job_" + job, real)
+    db.log = log
+    check(sum(ran) == 1 + again, f"{job} interrupted by the database: run {sum(ran)}x")
 engine.alive, alive = lambda: False, engine.alive
 check(health() == 503, "a dead thread is said to be one")
 engine.alive = alive
