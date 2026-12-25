@@ -1116,7 +1116,7 @@ def auto_ok(v):
 def sure(v):
     """May this be corrected together with others, by one click? Only what words were heard for, here or in the subtitle of
     another language it was compared with. Everything else is worth a look of its own."""
-    return bool(v) and not v.get("unseen") and bool(v.get("firm") or (v.get("ref") and v.get("strong"))) and auto_ok({**v, "ref": None})
+    return bool(v) and not v.get("unseen") and not v.get("refused") and bool(v.get("firm") or (v.get("ref") and v.get("strong"))) and auto_ok({**v, "ref": None})
 
 
 def verdict(kind, detail, chk, offset=None, slope=None, segments=None, fps=None):
@@ -1180,7 +1180,8 @@ def verify(clip_fn, sub, sub_lang, audio_lang, duration, cfg, before=None, make=
     """Re-check a fixed subtitle at fresh spots (not the ones the fix was worked out from).
 
     It has to be in sync there, and (before = the subtitle as it was) clearly better than before: measured at the
-    same spots, the typical gap is at most half of what it was."""
+    same spots, the typical gap is at most half of what it was. One spot alone is rough, even when words are compared (some 0.2 s
+    either way), so a few that say no aren't the last word: then it listens at more places and judges all of them together."""
     if make is None:
         ears = Ears(clip_fn, kw.pop("transcribe", None) or
                     (lambda smp, lang: asr.backend.transcribe(smp, cfg.model, language=lang)), kw.pop("vad", None) or asr.backend.vad)
@@ -1190,14 +1191,39 @@ def verify(clip_fn, sub, sub_lang, audio_lang, duration, cfg, before=None, make=
     c = make(sub)
     c.sample(max(3, c.cfg.min_clips), phase=0.25)
     c.sample(2, phase=0.8)
-    good = [w for w in c.windows if w["status"] == "ok"]
+    v = confirmed(c, before, make)
+    words = c.text_ok and not isinstance(c, LineChecker)
+    if v["kind"] == "in_sync" or not words or sum(not c.accepted(w["offset"]) for w in heard_well(c)) > MORE_SPOTS // SPARE:
+        return v
+    c.sample(MORE_SPOTS, phase=0.4)
+    good = heard_well(c)
+    return confirmed(c, before, make, len(good) // SPARE) if c.text_ok and len(good) >= READ_SPOTS else v
+
+
+MORE_SPOTS = 5           # listened to as well when the first five don't confirm a fix
+SPARE = 5                # of so many spots one may be beyond the limits: as when a subtitle is measured (read_all)
+
+
+def heard_well(c):
+    return sorted((w for w in c.windows if w["status"] == "ok" and not w.get("end")), key=lambda w: w["t"])
+
+
+def confirmed(c, before, make, few=0):
+    """What the spots of c say of a fix. few: so many of them may be beyond the limits. Then the rest has to leave no doubt."""
+    good = heard_well(c)
     if len(good) < 2:
         return verdict("review", "Couldn't confirm the fix (not enough dialogue at the check spots).", c)
-    if not all(c.accepted(w["offset"]) for w in good):
+    offs = [w["offset"] for w in good]
+    middle = verdict("in_sync", "", c, offset=float(np.median(offs)))
+    if sum(not c.accepted(o) for o in offs) > few:
         return verdict("unclear", "The re-timed subtitle still doesn't line up.", c)
+    if few:
+        said = read_lines(good, c.cues[-1].start - c.cues[0].start) if all(w.get("pairs") for w in good) else None
+        if c.but_there(middle, good)["kind"] != "in_sync" or any(abs(o - middle["offset"]) > APART for o in offs) or said not in (None, ("ratio", 1.0)):
+            return verdict("unclear", "The re-timed subtitle still doesn't line up.", c)
     if c.text_ok and not isinstance(c, LineChecker):       # a change of cut near the beginning or the end escapes the other spots
-        ends = c.both_ends()
-        v = c.but_there(verdict("in_sync", "", c, offset=float(np.median([w["offset"] for w in good]))), ends)
+        ends = [w for w in c.windows if w["status"] == "ok" and w.get("end")] or c.both_ends()
+        v = c.but_there(middle, ends)
         if v["kind"] != "in_sync":
             return v
     if before is not None:
@@ -1214,5 +1240,4 @@ def verify(clip_fn, sub, sub_lang, audio_lang, duration, cfg, before=None, make=
         if now > was * BETTER:
             return verdict("unclear", f"The re-timed subtitle isn't clearly better: typically {now:.2f}s off, "
                            f"{was:.2f}s before.", c)
-    return verdict("in_sync", f"Confirmed at {len(good)} new spots.", c,
-                   offset=float(np.median([w["offset"] for w in good])))
+    return verdict("in_sync", f"Confirmed at {len(good)} new spots.", c, offset=middle["offset"])

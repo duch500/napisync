@@ -123,4 +123,43 @@ check(once <= 12, f"the old subtitle is measured on what was already heard -> {o
 half = [(a + 45 * (a > 720), b + 45 * (a > 720), t) for a, b, t in SAID]
 check(Ear().verify(SAID, half)["kind"] == "in_sync", "a cut: the part that was right all along doesn't spoil the comparison")
 
+
+# ------------------------------------------------------------------ one rough spot doesn't undo a good fix (B52)
+def heard(left, was=lambda t: 1.0, text=True, film=1240):
+    """verify() of a fix that leaves left(n, t) seconds at the n-th spot listened to, at the time t. was(t): how far off it was before."""
+    seen = {}
+
+    class Known(sync.Checker):
+        def __init__(self, before):
+            super().__init__(None, subs.Subtitle("srt", [subs.Cue(t, t + 2, "a line of talk here") for t in range(20, film - 20, 4)]), "eng", "eng", film, CFG,
+                             transcribe=1, vad=1, timing_only=not text)
+            self.before = before
+
+        def measure(self, t0):
+            t = t0 + 15
+            off = seen.setdefault(t0, left(len(seen), t)) if not self.before else was(t) + seen[t0]
+            return {"t": t, "at": t0, "len": 30, "status": "ok", "mode": "text" if text else "timing", "offset": off, "spread": .1, "n": 8,
+                    "pairs": [[t - 14 + 4 * i, off] for i in range(8)]}
+    v = sync.verify(None, None, "eng", "eng", film, CFG, before=True, make=lambda s: Known(s is True))
+    return v, len(seen)
+
+
+v, n = heard(lambda n, t: .05)
+check(v["kind"] == "in_sync" and n == 9, f"a good fix takes no longer than in 1.0.0: five spots and both ends -> {n}")
+v, n = heard(lambda n, t: .36 if n == 2 else .05)
+check(v["kind"] == "in_sync" and n >= 10, f"season 7: one spot of five says +0.36 s, five more say it's fine -> {v['kind']} after {n}: {v['detail']}")
+v, n = heard(lambda n, t: .36 if n in (1, 3) else .05)
+check(v["kind"] != "in_sync" and n == 5, f"two of five: refused at once -> {v['detail']}")
+v, _ = heard(lambda n, t: .36 if n in (2, 6, 8) else .05)
+check(v["kind"] != "in_sync", "three of ten: refused")
+v, _ = heard(lambda n, t: 2.0 if n == 2 else .05)
+check(v["kind"] != "in_sync", "one spot that is far off isn't noise: refused")
+v, n = heard(lambda n, t: .5 if n == 2 else .05, text=False)
+check(v["kind"] != "in_sync" and n == 5, "by the rhythm of speech: as strict as it was")
+for what, left in (("0.35 s late all through", lambda n, t: .35), ("0.8 s early all through", lambda n, t: -.8), ("the second half 0.7 s late", lambda n, t: .7 * (t > 620)),
+                   ("the last quarter 0.8 s late", lambda n, t: .8 * (t > 930)), ("the beginning 1 s late", lambda n, t: 1.0 * (t < 124)), ("a drift of 1.2 s left", lambda n, t: (t - 620) / 1000)):
+    check(heard(left)[0]["kind"] != "in_sync", f"still refused: {what}")
+v, _ = heard(lambda n, t: .25 if n != 2 else .31, was=lambda t: -.5)
+check("clearly better" in v["detail"], f"hardly better than before: refused -> {v['detail']}")
+
 T.done()
