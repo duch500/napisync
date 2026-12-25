@@ -2,11 +2,12 @@
 
 ## Napisync 1.0.0
 
-Before this version the project audited itself, with the help of AI, in two rounds; nobody from outside has audited it. No change of the database, no new variables in `.env`.
+Before this version the project audited itself, with the help of AI, in several rounds; nobody from outside has audited it. No change of the database, no new variables in `.env`.
 
 Measuring:
 
 - With subtitles in a second language that are in sync, all the lines are compared, from the first to the last. When only a part is off, for example one scene or the first few minutes, the file goes to “Needs review”, and the page says where, and which language it is, when the sound tells. Until now a few good spots could outvote such a part, even one that the audio had heard
+- When a longer part of the file belongs to another film, the file goes to “Needs review”. Until now it could count as in sync, because the rest was right
 - Subtitles made for 25 fps are recognised in films longer than about an hour and a half. Until now they were taken for another film's
 - A single spot with several lines that plainly say “off” is no longer treated as noise
 - Before a fix is approved, the beginning and the end of the film are listened to as well

@@ -22,7 +22,7 @@ from . import arr, asr, auth, bazarr, clips, content, db, features, history, i18
 from .engine import JOB_NAMES, engine, job_text
 from .i18n import say
 
-__version__ = "0.9.5"
+__version__ = "1.0.0"
 UPSTREAM = "Subarr 0.18.1"
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),

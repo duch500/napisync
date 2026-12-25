@@ -13,7 +13,7 @@ body:
     attributes:
       label: Napisync version
       description: At the bottom of the side menu.
-      placeholder: 0.9.5
+      placeholder: 1.0.0
     validations:
       required: true
   - type: input
