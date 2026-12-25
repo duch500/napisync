@@ -118,6 +118,22 @@ def resign(app, file_id, old, new):
             db.x(f"UPDATE {table} SET sig=? WHERE app=? AND file_id=? AND sig=?", (new, app, file_id, old))
 
 
+def another_chance():
+    """Once: up to 1.0.0 a fix that didn't check out made a file "can't be fixed", and many of them were good. They're out of sync again,
+    so they can be fixed together with the others."""
+    if settings.get("_refusals_reviewed"):
+        return 0
+    n = 0
+    with db.together():
+        for table in ("results", "files"):
+            for r in db.q(f"SELECT rowid AS n, detail FROM {table} WHERE status='bad' AND detail LIKE '%Re-timing didn''t check out (%'"):
+                db.x(f"UPDATE {table} SET status='out_of_sync', detail=? WHERE rowid=?",
+                     (r["detail"].split(" Re-timing didn't check out (")[0] + " Re-time it with the Fix button.", r["n"]))
+                n += table == "results"
+        settings.set("_refusals_reviewed", True)
+    return n
+
+
 def others(app, file_id):
     """{language: [the other subtitle files in it]}"""
     out = {}

@@ -25,6 +25,7 @@ class FakeBazarr:
         self.delay, self.calls, self.jobs, self.offers, self.history, self.subtitles = delay, [], [], [], [], []
         self.write = lambda what: None       # what a finished job does to the library
         self.forgets, self.down = False, False
+        self.providers = []         # [{name, status, retry}], as the page Providers in Bazarr lists them
         self.lock = threading.Lock()
 
     def install(self):
@@ -87,6 +88,8 @@ class FakeBazarr:
                     return Answer("Job ID not provided", 400)
                 job["status"] = "deleted"
             return Answer(status=204)
+        if what == ("GET", "providers"):
+            return Answer({"data": self.providers})
         if what == ("GET", "providers/movies"):
             return Answer({"data": self.offers})
         if what == ("POST", "providers/movies"):

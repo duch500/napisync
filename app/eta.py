@@ -20,7 +20,7 @@ FRESH = 15          # seconds a forecast is good for while the queue stays as it
 STEP = 900          # seconds: hours start on a quarter in every time zone
 NEVER = 8 * 86400    # seconds without a single open hour: there won't be one next week either
 SAME = {"check_once": "check", "check_now": "check", "bazarr_now": "bazarr", "generate_now": "generate", "tidy_now": "tidy", "survey_item": "survey",
-        "survey_now": "survey", "cc_item_now": "cc_item", "late_now": "late", "clips_later": "clips"}
+        "survey_now": "survey", "cc_item_now": "cc_item", "late_now": "late", "clips_later": "clips", "human": "human_now"}
 LONG = ("check", "fix_now", "bazarr", "human_now", "pick", "translate", "offers", "generate", "cut_cc", "cc_item", "full_scan", "late")     # these take minutes
 ITEM = ("sync_item", "hook_item", "list_item", "survey_item", "survey_now", "cc_item", "cc_item_now")      # (kind, app, item id)
 OTHER = ("full_scan", "list_library", "cleanup", "confirm_removal", "clear_backups", "restore", "drop_original", "late", "late_now")   # no file id in them

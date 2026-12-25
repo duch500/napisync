@@ -18,11 +18,11 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
 
-from . import arr, asr, auth, bazarr, clips, content, db, features, history, i18n, kept, languages, logs, net, notify, pathfind, peer, plex, redact, report, results, settings, sync, vocab, writer
+from . import arr, asr, auth, awaiting, bazarr, clips, content, db, features, history, i18n, kept, languages, logs, net, notify, pathfind, peer, plex, redact, report, results, settings, sync, vocab, writer
 from .engine import JOB_NAMES, engine, job_text
 from .i18n import say
 
-__version__ = "1.0.0"
+__version__ = "1.0.1"
 UPSTREAM = "Subarr 0.18.1"
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
@@ -39,6 +39,9 @@ async def lifespan(_app):
     db.conn()
     settings.ensure_bootstrap()
     redact.clean_database()
+    if results.another_chance():
+        for it in db.q("SELECT app, item_id FROM items"):
+            engine.refresh_item(it["app"], it["item_id"])
     if os.environ.get("SUBARR_NO_WORKER") != "1":
         engine.start()
     yield
@@ -572,6 +575,7 @@ def item_page(request: Request, app_name: str, item_id: int):
     cuts = {c["file_id"]: {**c, **(db.jload(c["extra"], {}) or {})} for c in db.q(
         "SELECT * FROM changes WHERE app=? AND item_id=? AND status='active' AND kind='strip_cc' ORDER BY id", (app_name, item_id))}
     dubs = peer.files(app_name, item_id) if peer.configured() else {}
+    awaits = {(e["file_id"], e["lang"]): e for e in awaiting.listed("human", app_name)}
     seasons = {}
     for f in files:
         f["dub"] = dubs.get(int(f["file_id"])) or {}
@@ -603,6 +607,7 @@ def item_page(request: Request, app_name: str, item_id: int):
         others = results.others(app_name, f["file_id"])
         for r in f["results"]:
             r["lang"] = r.get("lang") or languages.wanted()[0]
+            r["awaits"] = awaits.get((f["file_id"], r["lang"]))
         for r in f["results"]:
             r["others"] = others.get(r["lang"], [])
             r["failed"] = results.why_failed(app_name, f["file_id"], r["lang"])
@@ -621,7 +626,8 @@ def item_page(request: Request, app_name: str, item_id: int):
                 "fix": [f["file_id"] for f in fs if any(r["status"] in RESYNC and sync.sure(r["v"]) for r in f["results"])],
                 "look": sum(r["status"] in RESYNC and not sync.sure(r["v"]) for f in fs for r in f["results"]),
                 "english": [f["label"] for f in fs if any(content.untranslated(r["v"].get("content")) for r in f["results"])],
-                "machine": [f["file_id"] for f in fs if any(r["v"].get("machine") for r in f["results"])],
+                "machine": [f["file_id"] for f in fs if any(r["v"].get("machine") and not r["awaits"] for r in f["results"])],
+                "awaits": [f["file_id"] for f in fs if any(r["awaits"] for r in f["results"])],
                 "gen": [f["file_id"] for f in fs if any(r["status"] in NEEDS_NEW for r in f["results"])],
                 "good": [f["file_id"] for f in fs if f["status"] in GOODS and f.get("extras") != 0],
                 "extras": sum(f.get("extras") or 0 for f in fs if f["status"] in GOODS)}
@@ -845,7 +851,16 @@ def tasks_state():
                "stopping": engine.stopping}
     t = settings.local_now()
     return {"now": now, "lanes": lanes, "queued": engine.queue_size(), "paused": engine.paused,
-            "checks_open": settings.checks_allowed(t), "gen_open": settings.generation_allowed(t)}
+            "checks_open": settings.checks_allowed(t), "gen_open": settings.generation_allowed(t), "human": human_list()}
+
+
+def human_list():
+    """The human translations that are still to be looked for, for the card on Tasks. None: there aren't any."""
+    n = len(awaiting.listed("human"))
+    if not n:
+        return None
+    cap, today = int(settings.get("bazarr_daily_limit") or 20), engine.bazarr_downloads_today()
+    return {"n": n, "cap": cap, "today": today, "full": today >= cap, "days": i18n.plural(-(-n // cap), "day"), "dry": bool(settings.get("dry_run"))}
 
 
 @app.get("/api/backups")
@@ -878,10 +893,12 @@ async def api_tasks_action(request: Request, action: str):
         kind = str(data.get("kind") or "") or None
         if not ids and not lane and not kind and not data.get("all"):
             return JSONResponse({"error": i18n.t("Nothing was chosen.")}, 400)
-        n = engine.cancel(ids=ids, lane=lane, kind=kind)
+        n = engine.cancel(ids=ids, lane=lane, kind=kind) + (engine.forget_human() if data.get("all") else 0)
         if n and (len(ids) != 1):
             db.log("info", say("Jobs removed from the queue"), say("Jobs: {x}. Scheduled scans and checks come back by themselves, but what you clicked has to be clicked again.", x=n))
         return {"ok": True, "cancelled": n}
+    if action == "human-off":
+        return {"ok": True, "deleted": engine.forget_human()}
     if action == "next":
         return {"ok": engine.run_next(int(data.get("id") or 0))}
     if action == "model":
@@ -1033,8 +1050,7 @@ async def api_items(request: Request, action: str):
             return fix_sure(app_name, [r["file_id"] for r in rows])
         for r in rows:
             if action == "bazarr":   # Bazarr's subtitles, each checked by listening; nothing good -> stays red
-                results.change(app_name, r["file_id"], when=NEEDS_NEW, status="bazarr_queued", detail=ASKING)
-                engine.enqueue("bazarr_now", app_name, r["file_id"], False)
+                look_for(app_name, r["file_id"], None, NEEDS_NEW)
             else:                      # Whisper, with the chosen model
                 results.change(app_name, r["file_id"], when=NEEDS_NEW, status="gen_queued",
                                detail="Queued for generation" + (f" with the {model} model." if model else "."))
@@ -1209,9 +1225,11 @@ async def api_files(request: Request, action: str):
                                  i18n.t("First connect Bazarr in Settings.")}, 400)
         jobs = [(fid, code) for fid in ids for code, r in results.rows(app_name, fid).items()
                 if lang in (None, code) and (db.jload(r["verdict"], {}) or {}).get("machine") and r["status"] not in results.QUEUED]
-        for fid, code in jobs:
-            engine.enqueue("human_now", app_name, fid, code)
+        awaiting.add([(app_name, fid, code) for fid, code in jobs], "human")       # as many as the day allows, the rest on the days after
+        engine.see_to_awaiting()
         return {"ok": True, "queued": len(jobs)}
+    if action == "human-off":
+        return {"ok": True, "deleted": engine.forget_human(app_name, ids, lang)}
     batch = new_batch(ids)
     for fid in ids:
         if action == "check":
@@ -1243,9 +1261,7 @@ async def api_files(request: Request, action: str):
             if not bazarr.Bazarr().configured:
                 return JSONResponse({"error": i18n.t("First connect Bazarr in Settings.")}, 400)
             several = lang is None and len(languages.wanted()) > 1     # then only where there's something to replace
-            results.change(app_name, fid, lang, NEEDS_NEW + RESYNC + ("review",) if several else None,
-                           status="bazarr_queued", detail=ASKING)
-            engine.enqueue("bazarr_now", app_name, fid, False)
+            look_for(app_name, fid, lang, NEEDS_NEW + RESYNC + ("review",) if several else None)
         elif action == "cleanup":
             if dry:
                 return JSONResponse({"error": i18n.t("Dry run is on, so the files stay as they are. You can switch it off in Settings.")}, 400)
@@ -1259,6 +1275,14 @@ async def api_files(request: Request, action: str):
                   (app_name, *ids)):
         engine.refresh_item(app_name, r["item_id"])
     return {"ok": True, "queued": len(ids)}
+
+
+def look_for(app_name, fid, lang, when):
+    """You asked for other subtitles from Bazarr. Noted down: when the day's downloads are used up, it's still your click tomorrow."""
+    with db.together():         # the scheduler mustn't see the one without the other
+        results.change(app_name, fid, lang, when, status="bazarr_queued", detail=ASKING)
+        awaiting.add([(app_name, fid, code) for code, r in results.rows(app_name, fid).items() if r["status"] in ("bazarr_queued", "bazarr_wait")], "search")
+    engine.enqueue("bazarr_now", app_name, fid, False)
 
 
 def fix_sure(app_name, ids):

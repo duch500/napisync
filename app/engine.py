@@ -15,7 +15,7 @@ import subprocess
 import threading
 import time
 
-from . import (arr, asr, bazarr, cc, clips, content, db, eta, features, generate, history, i18n, kept, languages, library, media, notify, pathfind, peer, plex, report, results, settings, subs,
+from . import (arr, asr, awaiting, bazarr, cc, clips, content, db, eta, features, generate, history, i18n, kept, languages, library, media, notify, pathfind, peer, plex, report, results, settings, subs,
                sync, vocab, writer)
 from .words import say
 
@@ -74,7 +74,7 @@ JOB_NAMES = {"full_scan": say("Library sync"), "list_library": say("List of titl
              "check": say("Checking"), "check_once": say("Checking"), "check_now": say("Checking"), "fix_now": say("Fixing the timing"),
              "generate": say("Generating"), "generate_now": say("Generating"), "bazarr_now": say("Subtitles from Bazarr"), "bazarr": say("Subtitles from Bazarr"),
              "restore": say("Bringing back"), "clips": say("Clips"), "clips_later": say("Clips"), "adjust": say("Shifting"),
-             "offers": say("List of subtitles from Bazarr"), "pick": say("Chosen subtitles from Bazarr"), "translate": say("Translation"), "human_now": say("Human translation from Bazarr"), "late": say("Late subtitles from Bazarr"), "late_now": say("Late subtitles from Bazarr"),
+             "offers": say("List of subtitles from Bazarr"), "pick": say("Chosen subtitles from Bazarr"), "translate": say("Translation"), "human_now": say("Human translation from Bazarr"), "human": say("Human translation from Bazarr"), "late": say("Late subtitles from Bazarr"), "late_now": say("Late subtitles from Bazarr"),
              "set_aside": say("Putting a file aside"), "compare_judged": say("Comparing languages"), "cc_item": say("Looking for CC"), "cc_item_now": say("Looking for CC"),
              "cut_cc": say("Cutting CC"), "drop_original": say("Deleting the original of a movie"), "clear_backups": say("Deleting backups"), "tidy": say("Tidying subtitles"), "tidy_now": say("Removing other subtitles")}
 
@@ -238,7 +238,22 @@ class Engine:
                 self.pending.discard(job)
         for _, job in dropped:
             self.undo_queued_status(job)
+            self.not_wanted(job)
+        if not ids and any(job[0] in self.HUMAN for _, job in dropped):      # the whole group: then the next ones don't move up, either
+            awaiting.clear("human")
         return len(dropped)
+
+    def forget_human(self, app=None, file_ids=(), lang=None):
+        """Human translations you don't want looked for any more: these, or all of them. Returns how many."""
+        chosen = [e for e in awaiting.listed("human") if app is None or (e["app"] == app and e["file_id"] in file_ids and lang in (None, e["lang"]))]
+        these = {(e["app"], e["file_id"], e["lang"]) for e in chosen}
+        with self.pending_lock:
+            ids = [jid for name in self.LANES for jid, job in self.lanes[name] if job[0] in self.HUMAN and job[1:4] in these]
+        for e in these:
+            awaiting.drop(*e)
+        if ids:
+            self.cancel(ids)
+        return len(these)
 
     def run_next(self, jid):
         """Move a waiting job to the very front: it runs next, whatever the schedule or pause."""
@@ -272,6 +287,14 @@ class Engine:
                     d[i] = (eid, new)
                     return True
         return False
+
+    @staticmethod
+    def not_wanted(job):
+        """You took this job off the queue, or stopped it: then it doesn't come back tomorrow, either."""
+        if job[0] in Engine.HUMAN:
+            awaiting.drop(*job[1:4])
+        elif job[0] in Engine.SEARCH:
+            awaiting.drop(*job[1:3], kind="search")
 
     CANCELLED = "Cancelled by you on the Tasks page."
 
@@ -420,6 +443,7 @@ class Engine:
             through = time.monotonic() - began
         except (Cancelled, asr.Cancelled):
             self.undo_queued_status(job)
+            self.not_wanted(job)
             db.log("info", "Stopped by you", job_text(job) + ". Anything it had already finished is kept.")
         except OutOfHours:
             self.put_first(job, self.lane)
@@ -456,6 +480,7 @@ class Engine:
                         self.enqueue("generate", r["app"], r["file_id"])
                     queued = True
                 self.see_to_searches()
+                self.see_to_awaiting()
                 self.see_to_orders()
                 interval = max(15, int(settings.get("scan_interval_min") or 360)) * 60
                 self.next_full_scan = min(self.next_full_scan, now() + interval)       # it may have been made shorter
@@ -470,15 +495,53 @@ class Engine:
                 log.exception("scheduler tick failed")
             time.sleep(60)
 
+    HUMAN = ("human", "human_now")
+    SEARCH = ("bazarr", "bazarr_now")
+
+    def downloads_left(self):
+        """How many more downloads this day allows, less the jobs that are at it or in the queue already; and the files of those."""
+        with self.pending_lock:
+            jobs = [job for job in (*self.pending, self.current) if job and job[0] in self.HUMAN + self.SEARCH]
+        return max(0, int(settings.get("bazarr_daily_limit") or 20) - self.bazarr_downloads_today() - len(jobs)), {job[1:3] for job in jobs}
+
     def see_to_searches(self):
-        """Files that wait for Bazarr: again after a restart, or on another day. Not the ones you clicked that are at it already."""
-        waiting = db.q("SELECT app, file_id FROM files WHERE status IN ('bazarr_queued','bazarr_wait')")
-        if waiting and self.bazarr_downloads_today() < int(settings.get("bazarr_daily_limit") or 20):
-            with self.pending_lock:
-                clicked = {job[1:3] for job in (*self.pending, self.current or ()) if job[:1] == ("bazarr_now",)}
-            for r in waiting:
-                if (r["app"], r["file_id"]) not in clicked:
-                    self.enqueue("bazarr", r["app"], r["file_id"], bool(settings.get("auto_generate_bad")))
+        """Files that wait for Bazarr: again after a restart, or on another day. Not the ones you clicked that are at it already.
+        Those you clicked earlier are still a click: your title needn't be monitored for it."""
+        waiting = db.q("SELECT app, file_id FROM files WHERE status IN ('bazarr_queued','bazarr_wait') ORDER BY updated_at")
+        there = {(r["app"], r["file_id"]) for r in waiting}
+        for e in awaiting.listed("search"):
+            if (e["app"], e["file_id"]) not in there:
+                awaiting.drop(e["app"], e["file_id"], kind="search")
+        if not waiting:
+            return
+        left, busy = self.downloads_left()
+        for r in waiting:
+            if left <= 0:
+                return
+            orders = awaiting.listed("search", r["app"], r["file_id"])
+            if (r["app"], r["file_id"]) in busy or (orders and all(e["after"] > now() for e in orders)):
+                continue
+            clicked = any(e["clicked"] for e in orders)
+            if self.enqueue("bazarr", r["app"], r["file_id"], bool(settings.get("auto_generate_bad")) and not clicked, *([True] if clicked else [])):
+                left -= 1
+
+    def see_to_awaiting(self):
+        """Human translations you asked for: as many as the day's downloads allow. What you clicked today doesn't wait for the
+        working hours, the rest does. First the files whose present translation is only partly done."""
+        orders = awaiting.listed("human")
+        if not orders or settings.get("dry_run") or self.offline or not bazarr.Bazarr().configured:
+            return
+        left, busy = self.downloads_left()
+        ready, langs = [], languages.wanted()
+        for e in orders:
+            r = results.rows(e["app"], e["file_id"]).get(e["lang"])       # None: a language no longer wanted
+            v = db.jload((r or {}).get("verdict"), {}) or {}
+            if not r or not v.get("machine") or r["status"] in (*self.HANDS_OFF, "missing"):       # gone, replaced, or left alone since
+                awaiting.drop(e["app"], e["file_id"], e["lang"])
+            elif e["after"] <= now() and (e["app"], e["file_id"]) not in busy:
+                ready.append((not content.untranslated(v.get("content")), langs.index(e["lang"]), len(ready), e))
+        for *_, e in sorted(ready, key=lambda x: x[:3])[:left]:
+            self.enqueue("human_now" if awaiting.clicked_today(e) else "human", e["app"], e["file_id"], e["lang"])
 
     def see_to_orders(self):
         """Orders to Bazarr that nobody waits for any longer: once Bazarr is done, there may be a file to account for.
@@ -1731,7 +1794,8 @@ class Engine:
         couldn't; when the two say different things, nobody decides."""
         tried = []
         if not v.get("firm"):
-            for code in sorted(self.strong & self.in_sync.keys() & self.asis.keys() & self.told.keys() - {target}):
+            refused = {code for code, x in self.told.items() if x.get("refused")}         # what was heard is still true
+            for code in sorted(((self.strong & self.in_sync.keys()) | refused) & self.asis.keys() & self.told.keys() - {target}):
                 was = self.told[code]
                 if was["kind"] in ("in_sync",) + sync.FIXABLE and sync.same_times(sub, self.asis[code]):
                     # line for line the same times: what the words say of the one is just as true of the other
@@ -1891,6 +1955,8 @@ class Engine:
         where = "subtitle next to the video" if src["kind"] == "sidecar" else "embedded subtitle"
         if kind == "in_sync":
             self._set(app, file_id, status="in_sync", detail=f"{v['detail']} ({where})", **store)
+        elif kind in sync.FIXABLE and v.get("refused"):        # the same times as in another language, whose fix has just been refused
+            self._set(app, file_id, status="out_of_sync", detail=f"{v['detail']} " + say("The correction of those subtitles didn't check out, so nothing was changed here, either."), **store)
         elif kind in sync.FIXABLE:
             may = settings.get("auto_fix") and sync.auto_ok(v)
             if manual and self.sure_only and not sync.sure(v):      # one of many: only what's beyond doubt
@@ -1949,13 +2015,10 @@ class Engine:
         if vv["kind"] != "in_sync":
             self.in_sync.pop(lang, None)        # so it doesn't tell when the lines of the others should be, either
             self.strong.discard(lang)
-            msg = f"{v['detail']} Re-timing didn't check out ({vv['detail']})"
-            anime = self.is_anime(item)
-            if self.will_replace(anime) and not manual:
-                self._set(app, file_id, status="bad", detail=msg + " A replacement is queued.")
-                self.replace(app, file_id, name, "re-timing failed", manual, anime=anime)
-            else:
-                self._set(app, file_id, status="bad", detail=msg + self.new_hint())
+            msg = f"{v['detail']} Re-timing didn't check out ({vv['detail']}) " + say("Nothing was changed. Listen to these subtitles: a small difference may not bother you.")
+            v["refused"] = True         # not again by itself or together with others; the words may be fine, so nothing is replaced
+            history.unplan(app, file_id, lang)
+            self._set(app, file_id, status="out_of_sync", detail=msg, verdict=json.dumps(v))
             db.log("failed", f"Couldn't re-time {name}", msg, app, f["item_id"], file_id)
             notify.send("failed", f"Couldn't re-time {name}", msg)
             return
@@ -2237,6 +2300,20 @@ class Engine:
         midnight = settings.local_now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
         return (db.q1("SELECT COUNT(*) n FROM bazarr_tried WHERE ts>=?", (midnight,)) or {}).get("n", 0)
 
+    def put_off(self, app, file_id, human, why, after, counts=False):
+        """Bazarr can't be asked now: the order waits. False: it has waited often enough."""
+        code = languages.primary()
+        if not awaiting.put_off(app, file_id, code, "human" if human else "search", why, after, counts):
+            return False
+        if not human:
+            self._set(app, file_id, status="bazarr_wait", detail=why)
+            self.refresh_item(app, self.item_of(app, file_id))
+        return True
+
+    @staticmethod
+    def item_of(app, file_id):
+        return (db.q1("SELECT item_id FROM files WHERE app=? AND file_id=?", (app, file_id)) or {}).get("item_id")
+
     def job_bazarr_now(self, app, file_id, gen_after, model=None):
         self.job_bazarr(app, file_id, gen_after, manual=True, model=model)
 
@@ -2244,31 +2321,49 @@ class Engine:
         """Every language that waits for Bazarr, one after another."""
         for code, r in results.rows(app, file_id).items():
             if r["status"] in ("bazarr_queued", "bazarr_wait"):
+                order = awaiting.find(app, file_id, code, "search")
+                if order and order["after"] > now():
+                    continue
                 with languages.using(code):
-                    self.ask_bazarr(app, file_id, gen_after, manual, model)
+                    if not self.ask_bazarr(app, file_id, gen_after, manual, model):
+                        awaiting.drop(app, file_id, code, "search")
 
     def job_human_now(self, app, file_id, lang):
-        """Replace a machine translation with what a person wrote, if Bazarr has it and it fits. Otherwise all stays."""
+        """Replace a machine translation with what a person wrote, if Bazarr has it and it fits. Otherwise all stays. The order is
+        struck off only when it has been answered: whatever goes wrong here, it's taken up again."""
         with languages.using(lang):
-            self.ask_bazarr(app, file_id, False, manual=True, human=True)
+            if not awaiting.begin(app, file_id, lang, "human"):
+                awaiting.drop(app, file_id, lang)
+                return self.not_done(app, file_id, say("Looking for a human translation was cut off again and again, so Napisync gives up. The present subtitles stay."))
+            if not self.ask_bazarr(app, file_id, False, manual=True, human=True):
+                awaiting.drop(app, file_id, lang)
+
+    job_human = job_human_now
 
     def ask_bazarr(self, app, file_id, gen_after, manual=False, model=None, human=False):
         """Try Bazarr's other subtitles for this file, checking each one, until one is in sync (or fixable).
 
         A bad subtitle Bazarr downloaded is blacklisted in Bazarr: Bazarr deletes it, never picks it again, and
         searches for another one on its own, which is checked next. Otherwise Subarr asks for Bazarr's list of
-        candidates and downloads the best-scoring one it hasn't tried. The first bad subtitle is kept for Restore."""
+        candidates and downloads the best-scoring one it hasn't tried. The first bad subtitle is kept for Restore.
+        True: no answer yet, the order waits for another day (put_off)."""
         f = results.file(app, file_id)
         if not f or (not human and f["status"] not in ("bazarr_queued", "bazarr_wait")):
             return
         settings.guard_dry_run(say("replacing subtitles through Bazarr"))
+        cap = int(settings.get("bazarr_daily_limit") or 20)
+        used_up = f"Bazarr's daily limit ({cap} download{'s' if cap != 1 else ''}) is used up. Napisync tries again tomorrow."
+        if self.bazarr_downloads_today() >= cap:         # before the film is touched: the disks may be asleep
+            return self.put_off(app, file_id, human, used_up, 0)
         item = db.q1("SELECT * FROM items WHERE app=? AND item_id=?", (app, f["item_id"])) or {}
         name = f"{item.get('title', '?')} {f['label'] if app == 'sonarr' else ''}".strip()
         if not item.get("enabled") and not manual:
             self._set(app, file_id, status="bad", detail="Not monitored any more: Bazarr wasn't asked.")
             return self.refresh_item(app, f["item_id"])
+        b, silent = bazarr.Bazarr(), say("Bazarr doesn't answer. Napisync tries again in an hour.")
+        if not gen_after and b.configured and not b.answers():
+            return self.put_off(app, file_id, human, silent, now() + awaiting.HOUR)
         self.require_library(item)
-        b = bazarr.Bazarr()
         media_id = self.bazarr_id(app, f)
         local = settings.map_path(f["path"])
         target = languages.primary()
@@ -2280,8 +2375,7 @@ class Engine:
             return self.refresh_item(app, f["item_id"])
         code2 = languages.file_code(target)
         max_tries = int(settings.get("bazarr_candidates") or 3)
-        cap = int(settings.get("bazarr_daily_limit") or 20)
-        tried = {r["key"] for r in db.q("SELECT key FROM bazarr_tried WHERE app=? AND file_id=?", (app, file_id))}
+        tried = {r["key"] for r in db.q("SELECT key FROM bazarr_tried WHERE app=? AND file_id=? AND what!=?", (app, file_id, self.NOT_BROUGHT))}
         notes, original, current, attempts = [], None, None, 0
         swap = None         # copies of this language's files, made before Bazarr is asked for anything
 
@@ -2291,6 +2385,30 @@ class Engine:
         def log_try(key, what):
             db.x("INSERT INTO bazarr_tried (ts, app, file_id, key, what) VALUES (?,?,?,?,?)",
                  (now(), app, file_id, key, what))
+
+        waits = refused = False
+
+        def later(why, after=0, counts=False):
+            """Everything as it was, and the order waits (waits), unless Bazarr is still at it. False, with nothing done: it has waited
+            often enough."""
+            nonlocal waits
+            if not self.put_off(app, file_id, human, why, after, counts):
+                return False
+            if swap and not self.let_go(b, swap, mine):
+                self._set(app, file_id, status="review", detail=self.AT_IT)
+            else:
+                waits = True
+                results.resign(app, file_id, sig, local_sig(local))
+            self.refresh_item(app, f["item_id"])
+            return True
+
+        def someone_rests():
+            """Nothing was found, but some providers can't be asked at the moment. Bazarr leaves them out without a word. One that has
+            brought something this week will be back; one that hasn't may never be, so that is tried only so many times."""
+            away = b.resting()
+            alive = {r["key"].split(":")[0] for r in db.q("SELECT key FROM bazarr_tried WHERE what='download' AND ts>?", (now() - 7 * 86400,))}
+            return bool(away) and later(say("Bazarr can't ask some subtitle providers at the moment ({names}). Napisync tries again tomorrow.", names=", ".join(away)),
+                                        awaiting.tomorrow(), not alive & set(away))
 
         def give_up(reason):
             # leave things as they were (the original bad subtitle back in place), then generate if allowed
@@ -2336,13 +2454,8 @@ class Engine:
                     db.log("info", f"Bazarr: set up {item.get('title', '?')}", did[0].upper() + did[1:] + ", so Bazarr "
                            "can search it now and keeps looking after it.", app, f["item_id"])
             while attempts < max_tries:
-                if self.bazarr_downloads_today() >= cap and human:
-                    return give_up(say("the daily limit of downloads is used up"))
-                if self.bazarr_downloads_today() >= cap:
-                    swap.cancel(mine())
-                    self._set(app, file_id, status="bazarr_wait",
-                              detail=f"Bazarr's daily limit ({cap} download{'s' if cap != 1 else ''}) is used up. Napisync tries again tomorrow.")
-                    return self.refresh_item(app, f["item_id"])
+                if self.bazarr_downloads_today() >= cap and later(used_up):
+                    return waits
                 new = []
                 if current:
                     hist = b.downloaded_by_bazarr(app, media_id, current)
@@ -2365,6 +2478,8 @@ class Engine:
                     cands = [c for c in found
                              if (c.get("language") or "").split(":")[0] == code2 and c.get("forced") != "True"
                              and f"{c.get('provider')}:{c.get('url') or c.get('release_info')}" not in tried]
+                    if not cands and someone_rests():
+                        return waits
                     if not cands:
                         return give_up("no more candidates" if notes else "Bazarr found no other subtitles")
                     c = cands[0]
@@ -2373,6 +2488,9 @@ class Engine:
                     log_try(key, "download")
                     new, why = self.order(b, swap, bazarr.DOWNLOAD, mine, lambda: b.download(app, f["item_id"], media_id, c))
                     attempts += 1
+                    if not new and c.get("provider") in b.resting():        # its own limit, most likely: this one may be tried again
+                        db.x("UPDATE bazarr_tried SET what=? WHERE app=? AND file_id=? AND key=?", (self.NOT_BROUGHT, app, file_id, key))
+                        refused = True
                     if not new:
                         notes.append(f"{c.get('provider')} download didn't arrive" + (f": {why}" if why else ""))
                         continue
@@ -2410,7 +2528,11 @@ class Engine:
                     return self.refresh_item(app, f["item_id"])
                 notes.append(f"{picked} wasn't in sync ({v['kind'].replace('_', ' ')})")
                 current = path
+            if refused and someone_rests():
+                return waits
             return give_up(f"tried {attempts}")
+        except bazarr.Unreachable as e:
+            return waits if not gen_after and later(silent, now() + awaiting.HOUR) else give_up(str(e))
         except bazarr.BazarrError as e:
             return give_up(str(e))
         except (writer.Changed, writer.TextLost) as e:
@@ -2421,6 +2543,7 @@ class Engine:
             raise
 
     # ------------------------------------------------------------- orders to Bazarr: it answers at once, the file comes later
+    NOT_BROUGHT = "not brought"         # in bazarr_tried: a download that failed because the provider wanted a rest
     AT_IT = (say("Bazarr is still working on the subtitles for this file. The current ones are in the backup. When new ones come, Napisync checks them, and you can undo the change in History."))
     WAIT = 20 * 60              # seconds for a download, with whatever Bazarr has to finish first
     WAIT_TRANSLATION = 60 * 60

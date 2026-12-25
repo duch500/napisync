@@ -13,6 +13,11 @@
 {% else %}<h2>{{ _('Nothing is running now') }}</h2>{% if t.queued and not t.paused and not t.checks_open %}<p class="mut">{{ _('The jobs in the queue wait for the working hours in the schedule.') }}</p>{% endif %}{% endif %}
 </div>
 
+{% if t.human %}
+<div class="card" id="human"><div class="row"><h2>{{ _('Human translations to look for: {n}', n=t.human.n) }}</h2><button class="btn push" type="button" data-post="/api/tasks/human-off" data-body='{}' data-ok="{{ _('Remove') }}" data-danger data-confirm="{{ _('Stop looking for human translations ({n})? The present subtitles stay.', n=t.human.n) }}">{{ _('Delete all') }}</button></div>
+<p>{{ _('Downloaded today: {today} of {cap}.', today=t.human.today, cap=t.human.cap) }} {% if t.human.dry %}{{ _('Dry run is on, so they wait.') }}{% elif t.human.full %}{{ _('The rest goes on by itself tomorrow, in the working hours.') }}{% else %}{{ _('They go on by themselves in the working hours.') }}{% endif %}</p>
+<p class="mut">{{ _('With one download for each it takes {days}. The list survives a restart. Those that are only partly translated go first.', days=t.human.days) }}</p></div>
+{% endif %}
 {% for l in t.lanes if l.total %}
 <div class="card">
   <div class="row"><h2>{{ l.title }}: {{ l.total }}</h2><button class="btn push" type="button" data-post="/api/tasks/cancel" data-body='{"lane":"{{ l.lane }}"}' data-ok="{{ _('Remove') }}" data-danger data-confirm="{{ _('Remove the whole group “{title}” ({total}) from the queue?', title=l.title, total=l.total) }}">{{ _('Delete all') }}</button></div>

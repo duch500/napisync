@@ -8,6 +8,7 @@ Subarr uses Bazarr to replace a bad subtitle with a better human-made one before
                                                              and searches for another one itself)
   - translation: PATCH /api/subtitles                       (one subtitle file, or a track inside the video)
   - its queue:   GET  /api/system/jobs
+  - providers:   GET  /api/providers                        (which of them rest, because a limit is used up)
 
 A download, the search after a blacklisting and a translation only join Bazarr's queue: the answer comes at once, the file
 later. So whoever orders one of them has to wait() for it.
@@ -41,6 +42,10 @@ class BazarrError(Exception):
 
 class Late(BazarrError):
     """Bazarr is still at it. Its file may come at any time."""
+
+
+class Unreachable(BazarrError):
+    """No connection, or no answer: it says nothing about the subtitles."""
 
 
 def explain(message):
@@ -81,7 +86,7 @@ class Bazarr:
             r = net.request(method, f"{self.url}/api/{path}", headers={"X-API-KEY": self.api_key},
                             timeout=timeout, **kw)
         except httpx.HTTPError as e:      # status 0: it never heard us; None: it may have, but didn't answer
-            raise BazarrError(f"Bazarr unreachable: {e.__class__.__name__}",
+            raise Unreachable(f"Bazarr unreachable: {e.__class__.__name__}",
                               0 if isinstance(e, (httpx.ConnectError, httpx.ConnectTimeout)) else None) from None
         if r.status_code == 401:
             raise BazarrError("Bazarr rejected the API key")
@@ -202,6 +207,26 @@ class Bazarr:
         except (BazarrError, settings.DryRun) as e:
             log.info("couldn't take the order back: %s", e)
         return not self.working(order)
+
+    def answers(self):
+        """Is it there at all? Asked before a film is read for its sake."""
+        try:
+            self.status()
+        except Unreachable:
+            return False
+        except BazarrError:
+            pass
+        return True
+
+    # -------------------------------------------------------------- its providers
+    def resting(self):
+        """Names of the providers Bazarr leaves alone for some hours: a limit is used up, or they failed. A search leaves them out
+        without saying so."""
+        try:
+            data = (self._req("GET", "providers") or {}).get("data") or []
+        except (BazarrError, AttributeError):
+            return []
+        return [str(p.get("name")) for p in data if isinstance(p, dict) and p.get("status") not in (None, "", "Good", "History")]
 
     # -------------------------------------------------------------- episodes & movies, same shape
     @staticmethod

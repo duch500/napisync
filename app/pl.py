@@ -17,6 +17,19 @@ def _langs(m):
 
 # Pages, buttons, answers to a click
 TEXTS = {
+    "The list is on the Tasks page.": "Lista jest na stronie Zadania.",
+    "Human translations waiting their turn: {n}": "Ludzkie tłumaczenia na liście: {n}",
+    "A human translation will be looked for. These subtitles stay until one fits.": "Napisync poszuka ludzkiego tłumaczenia. Te napisy zostają, dopóki nie znajdzie się pasujące.",
+    "Remove from the list": "Usuń z listy",
+    "Don't look for a human translation": "Nie szukaj ludzkiego tłumaczenia",
+    "Human translations to look for: {n}": "Ludzkie tłumaczenia do znalezienia: {n}",
+    "Stop looking for human translations ({n})? The present subtitles stay.": "Zrezygnować z szukania ludzkich tłumaczeń ({n})? Obecne napisy zostają.",
+    "Downloaded today: {today} of {cap}.": "Dziś pobrano: {today} z {cap}.",
+    "Dry run is on, so they wait.": "Dry run jest włączony, więc czekają.",
+    "The rest goes on by itself tomorrow, in the working hours.": "Reszta ruszy sama jutro, w godzinach pracy.",
+    "They go on by themselves in the working hours.": "Ruszają same, w godzinach pracy.",
+    "With one download for each it takes {days}. The list survives a restart. Those that are only partly translated go first.":
+        "Przy jednym pobraniu na każde potrwa to {days}. Lista przetrwa restart. Najpierw idą napisy przetłumaczone tylko w części.",
     "Library unavailable: the folder": "Biblioteka niedostępna: folder",
     "doesn't exist, is empty or doesn't answer. Jobs are waiting": "nie istnieje, jest pusty albo nie odpowiada. Zadania czekają",
     ", and the results stay as they are.": ", a wyniki zostają bez zmian.",
@@ -139,8 +152,8 @@ TEXTS = {
     "To look at one by one: {n}": "Do obejrzenia osobno: {n}",
     "The measurement leaves some doubt here. Look at the result, listen, then press “Fix” at that file.":
         "Tu pomiar zostawia wątpliwości. Obejrzyj wynik, posłuchaj i dopiero wtedy użyj „Napraw” przy tym pliku.",
-    "Look in Bazarr for subtitles written by people, to replace machine translations ({n})? Each one is measured and corrected if needed. Where nothing fits, the translation stays. The daily limit of downloads applies.":
-        "Poszukać w Bazarrze napisów napisanych przez ludzi zamiast tłumaczeń maszynowych ({n})? Każde są mierzone i w razie potrzeby poprawiane. Gdy nic nie pasuje, tłumaczenie zostaje. Obowiązuje dzienny limit pobrań.",
+    "Look in Bazarr for subtitles written by people, to replace machine translations ({n})? Each one is measured and corrected if needed. Where nothing fits, the translation stays. What goes beyond the daily limit of downloads waits for the next days.":
+        "Poszukać w Bazarrze napisów napisanych przez ludzi zamiast tłumaczeń maszynowych ({n})? Każde są mierzone i w razie potrzeby poprawiane. Gdy nic nie pasuje, tłumaczenie zostaje. To, co nie zmieści się w dziennym limicie pobrań, poczeka na kolejne dni.",
     "Look for human translations ({n})": "Szukaj ludzkich tłumaczeń ({n})",
     "Look for a human translation": "Szukaj ludzkiego tłumaczenia",
     "If none fits, these subtitles stay": "Jeśli nic nie pasuje, te napisy zostają",
@@ -1104,6 +1117,11 @@ TEXTS = {
 
 # Sentences kept in the database in English (say() in the code)
 MESSAGES = {
+    "Nothing was changed. Listen to these subtitles: a small difference may not bother you.": "Nic nie zmieniono. Posłuchaj tych napisów: mała różnica może Ci nie przeszkadzać.",
+    "The correction of those subtitles didn't check out, so nothing was changed here, either.": "Poprawka tamtych napisów się nie sprawdziła, więc tu też nic nie zmieniono.",
+    "Bazarr can't ask some subtitle providers at the moment ({names}). Napisync tries again tomorrow.": "Bazarr nie może teraz pytać części dostawców napisów ({names}). Napisync spróbuje jutro.",
+    "Bazarr doesn't answer. Napisync tries again in an hour.": "Bazarr nie odpowiada. Napisync spróbuje za godzinę.",
+    "Looking for a human translation was cut off again and again, so Napisync gives up. The present subtitles stay.": "Szukanie ludzkiego tłumaczenia było wiele razy przerywane, więc Napisync rezygnuje. Obecne napisy zostają.",
     "Google's server is overloaded (503). Try again later.": "Serwer Google jest przeciążony (503). Spróbuj później.",
     "The service Bazarr uses is overloaded (503). Try again later.": "Serwis, z którego korzysta Bazarr, jest przeciążony (503). Spróbuj później.",
     "The request limit is used up (429). Try again later.": "Limit zapytań wyczerpany (429). Spróbuj później.",
