@@ -150,6 +150,8 @@ def rough(seed, move=0.0):
 for n, (seed, at, w, by, noise) in enumerate(((79, 841, 89, 30, True), (2027, 113, 81, -8, False), (2138, 436, 106, 45, True)), 20):
     r = film(n, lambda t: by * (at < t < at + w), rough(seed), noise)[0]        # noqa: B023
     check(r["eng"]["status"] == "review" and r["pol"]["status"] != "out_of_sync", f"English with {w} s off by {by}: it stays with you, later comparisons don't make it green -> {r['eng']['status']}, {r['pol']['status']}")
+r = film(26, lambda t: 30 * (1046 < t < 1231), rough(5))[0]
+check("in_sync" != r["eng"]["status"] and r["pol"]["status"] == "in_sync", f"three minutes that only one spot of the comparison falls on: seen, too -> {r['eng']['status']}, {r['pol']['status']}")
 r = film(23, lambda t: 4 * (741 < t < 911), rough(48))[0]
 check(r["pol"]["status"] == "in_sync" and r["eng"]["status"] == "review", f"good Polish isn't offered a cut because of a part of the English -> {r['pol']['status']} {T.shown(r['pol']['detail'])}; {r['eng']['status']}")
 a, b = film(24, lambda t: 4 * (560 < t < 680), [(a + 1.5, b + 1.5, t) for a, b, t in PL], True, ["fix_now"])

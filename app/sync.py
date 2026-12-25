@@ -950,6 +950,15 @@ def compare(ref, ref_gap, sub, sub_lang, duration, cfg, heard=()):
     c = LineChecker(ref, ref_gap, sub, sub_lang, duration, cfg)
     v = c.run()
     if v["kind"] not in ("in_sync",) + FIXABLE:
+        # a few spots that stand out may be a part that is off, seen from the rest of the film
+        good = [w for w in c.windows if w["status"] == "ok"]
+        most = statistics.median(w["offset"] for w in good) if good else 0.0
+        rest = [w for w in good if abs(w["offset"] - most) <= STRAY]
+        if c.cfg.min_clips <= len(rest) < len(good):
+            whole = c.classify(rest, c.tol)
+            if whole["kind"] in ("in_sync", "offset"):
+                w = c.elsewhere(whole, heard)
+                return w if w.get("part") else v
         return v
     w = c.elsewhere(v, heard)
     if w["kind"] in FIXABLE and (c.odd or c.unseen()):       # a single stretch that says otherwise is no proof, but it's a doubt
