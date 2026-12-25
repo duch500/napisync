@@ -1355,6 +1355,7 @@ class Engine:
         self.told = {}         # language -> the verdict about it, of those whose words were heard
         self.asis = {}         # language -> its subtitle just as it is in the file
         self.strong = set()    # those languages whose words were heard, or that you judged yourself
+        self.place = None      # (app, file id, path, seconds) of the film being measured: where to listen once more
         self.voice = None      # an audio track without a language whose words turned out to be the original language
 
     def remember(self, code, sub, v):
@@ -1514,6 +1515,7 @@ class Engine:
         v, track = self.quick_check(sub, ch, duration, anime, self.original_language(item))
         if v is None:
             v, track = self.run_check(local, sub, src, ch, duration, anime=anime)
+            self.place = app, file_id, local, duration
             v = self.compare_languages(v, sub, target, duration)
         self.require_library(item)   # went away while measuring: the result means nothing
         v["content"] = content.notes(sub.speech_cues(), target)
@@ -1733,7 +1735,16 @@ class Engine:
             w = sync.compare(ref, gap, sub, target, duration, cfg(), v["windows"])
             decided = w["kind"] in ("in_sync",) + sync.FIXABLE
             if w.get("part") and code in self.strong and v["kind"] != "mismatch":
-                return {**v, "kind": "review", "firm": False, "ref": code, "detail": say("Compared with the subtitles: {name}. {detail}", name=other, detail=w["detail"])}
+                part, detail = w["part"], w["detail"]
+                off = self.heard_there(code, part["at"])        # which of the two is it?
+                if off is not None and abs(off) > sync.STRAY and abs(part["gap"] + off) <= sync.STRAY and self.blame(code, part["at"], off):
+                    w = part["whole"]          # the other one: these are right there, too
+                    decided = True
+                else:
+                    if off is not None and abs(off) <= sync.STRAY:
+                        detail = detail.replace("That part of one of the two subtitles may", "That part of these subtitles may")
+                    return {**v, "kind": "review", "firm": False, "ref": code, "around": part["at"],
+                            "detail": say("Compared with the subtitles: {name}. {detail}", name=other, detail=detail)}
             if v["kind"] in ("review", "unclear"):
                 if decided:
                     w["ref"], w["strong"] = code, code in self.strong
@@ -1759,6 +1770,41 @@ class Engine:
         if tried:
             v["detail"] += say(" Comparing with subtitles ({tried}) gave no answer either.", tried=', '.join(tried))
         return v
+
+    def heard_there(self, code, at):
+        """How far another language's subtitle, known to be in sync on the whole, is from what is said around this moment.
+        None: the sound doesn't tell."""
+        if not self.place:
+            return None
+        app, file_id, local, duration = self.place
+        src = db.jload((results.rows(app, file_id).get(code) or {}).get("source"), {}) or {}
+        if "audio_n" not in src:
+            return None
+        sub, gap = self.in_sync[code]
+        c = sync.Checker(self.clip_fn(local, src["audio_n"]), sub, code, src.get("audio_lang"), duration, cfg(), **(src.get("check_kw") or {}))
+        try:
+            for t in (at - 15, at - 40, at + 10):
+                w = c.measure(max(0.0, min(t, duration - 30))) if c.text_ok else {"status": ""}
+                if w["status"] == "ok" and len(w.get("pairs") or ()) >= 3 and w["spread"] <= .25:
+                    return w["offset"] - gap
+        except media.CantRead as e:
+            log.warning("can't listen to %s around %d s: %s", local, at, e)
+        return None
+
+    def blame(self, code, at, off):
+        """The language the others were compared with has a part that is off itself. False: you rated it, so it stays as it is."""
+        app, file_id, _, _ = self.place
+        r = results.rows(app, file_id)[code]
+        if results.judged(r):
+            return False
+        detail = say("Around {time} these subtitles are {sec} off, unlike in the rest of the film. That part may come from another cut.",
+                     time=f"{int(at // 60)}:{int(at % 60):02d}", sec=f"{off:+.2f}s")
+        with languages.using(code):
+            self._set(app, file_id, status="review", detail=detail, verdict=json.dumps({**(db.jload(r["verdict"], {}) or {}), "kind": "review", "firm": False, "around": at, "detail": detail}))
+        self.told.pop(code, None)
+        self.in_sync.pop(code, None)
+        self.strong.discard(code)
+        return True
 
     def run_check(self, local, sub, src, ch, duration, anime=False):
         """Check against the same-language audio first; if that can't decide, try the main audio track.
@@ -1957,9 +2003,10 @@ class Engine:
         if old and old["stamp"] != stamp:
             old = None
         self.at(app, f, "clips")
-        found, track, duration = {}, None, 0
+        found, track, duration, around = {}, None, 0, []
         for code, r in results.rows(app, file_id).items():
             self.checkpoint()
+            around += [x for x in [(db.jload(r["verdict"], {}) or {}).get("around")] if x is not None]
             with languages.using(code):
                 ch, err = self.choose(local, self.dub_info(app, f), original)
             if err:
@@ -1978,11 +2025,17 @@ class Engine:
             db.log("info", say("Clips not made"), say("There are no subtitles that could be shown."), app, f["item_id"], file_id)
             return
         os.makedirs(clips.folder(app, file_id), exist_ok=True)
-        if old and old.get("audio_n") == track["n"]:
+        def shown(times):          # the place the page speaks of has to be among them
+            return all(any(t + 1 < x < t + clips.LENGTH - 1 for t in times) for x in around)
+        if old and old.get("audio_n") == track["n"] and shown(old["times"]):
             times, made, speech = old["times"], old["made"], old.get("speech") or []
         else:
             good = next((x for s, _, x in found.values() if s in OK_STATES), None) or next(iter(found.values()))[2]
             times, made, speech = clips.moments(good.speech_cues(), duration), now(), []
+            for x in around:
+                if not shown(times):
+                    t = max(0.0, min(x - clips.LENGTH / 2, duration - clips.LENGTH))
+                    times = sorted([*(y for y in times if y != min(times, key=lambda y: abs(y - t))), t])
             for n, t in enumerate(times):
                 self.checkpoint()
                 self.on_spot(n + 1, len(times))

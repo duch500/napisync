@@ -353,7 +353,7 @@ class Checker:
                 if not res and self.reach > cfg.text_search:      # a wrong frame rate moves the lines of a long film by minutes
                     far = match_text(spoken, [c for c in self.cues if t0 - self.reach <= c.start <= t0 + length + self.reach])
                     res = window_offset_text(far, cfg.tolerance)
-                    pairs = far if res or len(far) > len(pairs) else pairs
+                    pairs = far if res else pairs       # single lines alike are found anywhere in a long film
                 if res:
                     off, n, spread, keep = res
                     # the gap is measured where the matched lines are, not at the clip start
@@ -786,6 +786,7 @@ def line_gap(ref, mine, t0, length, search):
 
 
 SCAN = (60.0, 90.0)         # seconds in one stretch when the whole film is compared: short ones see more, long ones where few people talk
+UNSEEN = 12                 # this many lines in a row that nothing speaks for: some two minutes of a film
 MOST_PAIRS = 4_000_000      # some 100 by 200 lines in a real film; every pair takes memory
 CONTRADICTION = 0.6  # the audio and the other subtitle may differ by this much (seconds): both are measured roughly
 TOGETHER = 0.3      # line starts this close (seconds) count as the same moment
@@ -836,28 +837,39 @@ class LineChecker(Checker):
         gap, n1, n = res
         return {**w, "status": "ok", "offset": round(gap + self.gap, 3), "n": n1, "note": f"{n1} of {n} line starts together"}
 
+    def spoken(self, v):
+        """When this subtitle's lines are said, if v is right about them."""
+        t = self.mine
+        if v["kind"] == "drift":
+            return (t - v["offset"]) / (1 + v["slope"])
+        if v["kind"] == "cut":
+            return t - np.array([next(x["offset"] for x in v["segments"] if x["until"] is None or s <= x["until"]) for s in t])
+        return t - (v["offset"] or 0.0)
+
     def scan(self, stretch):
-        """[(time, gap)] along the whole film, beginning and end included: comparing line starts costs no listening."""
+        """[(time, how far off v's claim)] along the whole film, beginning and end included: comparing line starts costs no
+        listening. self.there: the lines where v puts them, so even minutes of drift don't lead the search astray."""
         out = []
         for t in np.arange(0.0, max(1.0, self.duration - stretch / 2), stretch / 3):
-            res = line_gap(self.ref, self.mine, float(t), stretch, 120.0)
+            res = line_gap(self.ref - self.gap, self.there, float(t), stretch, 120.0)
             if res:
-                out.append((float(t) + stretch / 2, res[0] + self.gap))
+                out.append((float(t) + stretch / 2, res[0]))
         return out
 
     def elsewhere(self, v, heard=()):
         """v, unless some part of the film doesn't follow it: two neighbouring stretches that agree with each other say so, or
         the audio does (heard: its spots) and the lines there don't prove it wrong. The five or eight spots can miss such a part."""
-        scans = [(stretch, self.scan(stretch)) for stretch in SCAN]
+        self.there = np.sort(self.spoken(v))
+        self.scans = scans = [(stretch, self.scan(stretch)) for stretch in SCAN]
         cuts = [s["until"] - s["offset"] for s in v["segments"] or () if s["until"] is not None]
         early, late = self.limits
 
-        def off(t, gap):
+        def off(t, rest):
             if any(abs(t - x) < SCAN[-1] for x in cuts):
                 return False
-            rest = gap - moved_at(v, t)
-            left = gap if v["kind"] == "in_sync" else rest
+            left = rest + (v["offset"] or 0.0) if v["kind"] == "in_sync" else rest
             return abs(rest) > STRAY and (left > late + PLAIN or left < -early - PLAIN)
+        self.odd = any(off(t, x) for _, gaps in scans for t, x in gaps)
         for stretch, (t, x), (t2, y) in ((s, a, b) for s, gaps in scans for a, b in zip(gaps, gaps[1:])):
             if off(t, x) and off(t2, y) and abs(x - y) <= TOGETHER and t2 - t <= stretch:
                 at = (t + t2) / 2
@@ -865,14 +877,31 @@ class LineChecker(Checker):
         else:
             for w in heard:
                 t = w["at"] + w["len"] / 2
-                if w["status"] == "ok" and abs(w["offset"] - moved_at(v, t)) > APART and not \
-                        any(abs(g - moved_at(v, u)) <= STRAY for s, gaps in scans for u, g in gaps if abs(u - t) <= s / 2):
-                    at, x = t, w["offset"]
+                # half a minute away: the rhythm of speech was matched with another scene, that happens
+                if w["status"] == "ok" and APART < abs(x := w["offset"] - moved_at(v, t)) < 30 and not \
+                        any(abs(g) <= STRAY for s, gaps in scans for u, g in gaps if abs(u - t) <= s / 2):
+                    at = t
                     break
             else:
                 return v
-        return {**verdict("review", f"Around {int(at // 60)}:{int(at % 60):02d} the gap is {x:+.2f}s, unlike in the rest of the film "
-                          f"({moved_at(v, at):+.2f}s). That part of one of the two subtitles may come from another cut.", self), "part": True}
+        rest = moved_at(v, at) or 0.0
+        return {**verdict("review", f"Around {int(at // 60)}:{int(at % 60):02d} the gap is {x + rest:+.2f}s, unlike in the rest of the film "
+                          f"({rest:+.2f}s). That part of one of the two subtitles may come from another cut.", self),
+                "part": {"at": at, "gap": x, "whole": v}}
+
+    def unseen(self):
+        """Is there a longer part of these subtitles for which no comparison speaks? Then a correction may be right, but it isn't
+        certain: a scene could be hidden there that was in its place all along."""
+        seen = np.zeros(self.there.size, dtype=bool)
+        for stretch, gaps in self.scans:
+            for t, rest in gaps:
+                if abs(rest) <= STRAY:
+                    seen |= np.abs(self.there - t) <= stretch / 2
+        run = most = 0
+        for x in seen:
+            run = 0 if x else run + 1
+            most = max(most, run)
+        return most >= UNSEEN
 
     def find_cuts(self, *a, **kw):
         self.probing = True
@@ -917,7 +946,12 @@ def compare(ref, ref_gap, sub, sub_lang, duration, cfg, heard=()):
     """Check `sub` against `ref`, another subtitle of the same file that is in sync. heard: what the audio said (its spots)."""
     c = LineChecker(ref, ref_gap, sub, sub_lang, duration, cfg)
     v = c.run()
-    return c.elsewhere(v, heard) if v["kind"] in ("in_sync",) + FIXABLE else v
+    if v["kind"] not in ("in_sync",) + FIXABLE:
+        return v
+    w = c.elsewhere(v, heard)
+    if w["kind"] in FIXABLE and (c.odd or c.unseen()):       # a single stretch that says otherwise is no proof, but it's a doubt
+        w["unseen"] = True
+    return w
 
 
 def moved_at(v, t):
@@ -986,7 +1020,7 @@ def auto_ok(v):
 def sure(v):
     """May this be corrected together with others, by one click? Only what words were heard for, here or in the subtitle of
     another language it was compared with. Everything else is worth a look of its own."""
-    return bool(v) and bool(v.get("firm") or (v.get("ref") and v.get("strong"))) and auto_ok({**v, "ref": None})
+    return bool(v) and not v.get("unseen") and bool(v.get("firm") or (v.get("ref") and v.get("strong"))) and auto_ok({**v, "ref": None})
 
 
 def verdict(kind, detail, chk, offset=None, slope=None, segments=None, fps=None):

@@ -1393,7 +1393,9 @@ async def api_rate(request: Request, action: str):
         results.put(app_name, fid, lang, status="in_sync", detail=results.JUDGED, updated_at=time.time())
         history.unplan(app_name, fid, lang)
         engine.refresh_item(app_name, db.q1("SELECT item_id FROM files WHERE app=? AND file_id=?", (app_name, fid))["item_id"])
-        if any(x["status"] in engine.UNSETTLED for x in results.rows(app_name, fid).values()):
+        if "around" in (db.jload(r["verdict"], {}) or {}):         # then the other language must be wrong there: measured again, against this one
+            engine.enqueue("check_now", app_name, fid)
+        elif any(x["status"] in engine.UNSETTLED for x in results.rows(app_name, fid).values()):
             engine.enqueue("compare_judged", app_name, fid)
         return {"ok": True}
     if action == "forget":
@@ -1489,6 +1491,8 @@ async def api_settings(request: Request):
                 v = [e for e in v if e in notify.EVENTS]
             else:
                 v = str(v).strip()[:4000]
+                if k in ("quiet_hours", "check_hours"):
+                    v = v.replace(" ", "").replace("–", "-")
                 v.encode()            # half a character can't be shown on the page
                 if k == "notify_urls" and (v := settings.unmask_urls(v)) is None:
                     raise ValueError
@@ -1509,6 +1513,8 @@ async def api_settings(request: Request):
             errors.append(k)
             continue
         new[k] = v
+    if errors == ["check_days"]:
+        return JSONResponse({"error": i18n.t("Choose at least one day.")}, 400)
     if errors:
         return JSONResponse({"ok": False, "errors": errors}, 400)
     if why := key_missing(new):
@@ -1538,6 +1544,7 @@ def wrong_password(request, data):
         return None
     if data.get("current"):
         auth.record_failure(ip)
+        return JSONResponse({"error": i18n.t("The present password is wrong.")}, 403)
     return JSONResponse({"error": i18n.t("This decides who gets in, so enter the present password under “Change the account” first.")}, 403)
 
 

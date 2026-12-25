@@ -11,6 +11,7 @@ import asyncio
 from uvicorn.protocols.http.auto import AutoHTTPProtocol
 
 HEAD = 15          # seconds to say what one wants; a browser needs a fraction of one
+EACH = 200         # ...from one address, so that one device can't take them all
 MOST = 400         # connections at the same time; a process may have 1024 files open on many systems
 
 
@@ -18,7 +19,8 @@ class Patient(AutoHTTPProtocol):
     timer = None
 
     def connection_made(self, transport):
-        if len(self.connections) >= MOST:
+        host = (transport.get_extra_info("peername") or ("",))[0]
+        if len(self.connections) >= MOST or sum(c.client is not None and c.client[0] == host for c in self.connections if hasattr(c, "client")) >= EACH:
             transport.abort()
             self.turned_away = True
             return

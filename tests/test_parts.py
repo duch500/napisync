@@ -104,6 +104,45 @@ for n, (move, want) in enumerate(((lambda t: 0.0, "in_sync"), (lambda t: 5.0 * (
     check(r["pol"]["status"] == want and r["eng"]["status"] == "in_sync", f"Polish with {'nothing' if want == 'in_sync' else 'a part'} off -> {r['pol']['status']}: {T.shown(r['pol']['detail'])[:170]}")
     check(want == "in_sync" or "Około" in T.shown(r["pol"]["detail"]), "...and the page says where")
 
+check("tych napisów" in T.shown(results.rows("radarr", 2)["pol"]["detail"]), "...and whose part it is: the sound was asked once more")
+for n, part in ((4, lambda t: 560 < t < 680), (5, lambda t: t > 1385)):
+    movie(n, T.mkv(f"{MEDIA}/{n}/F.mkv", [("eng", 1, "")], seconds=12))
+    T.write(f"{MEDIA}/{n}/F.en.srt", [(a + 4 * part(a), b + 4 * part(a), t) for a, b, t in EN])
+    T.write(f"{MEDIA}/{n}/F.pl.srt", PL)
+    engine.enqueue("check_now", "radarr", n)
+    T.drain()
+    r = results.rows("radarr", n)
+    check(r["pol"]["status"] == "in_sync" and r["eng"]["status"] == "review" and "te napisy są przesunięte o +" in T.shown(r["eng"]["detail"]), f"the English ones have a part that is off: they are named, not the Polish -> {r['pol']['status']}, {r['eng']['status']}: {T.shown(r['eng']['detail'])}")
+from app import clips  # noqa: E402
+around = json.loads(results.rows("radarr", 4)["eng"]["verdict"])["around"]
+engine.enqueue("clips", "radarr", 4)
+T.drain()
+m = clips.meta("radarr", 4)
+check(m and any(t < around < t + clips.LENGTH for t in m["times"]), f"one of the clips shows that place -> {around:.0f} in {m and m['times']}")
+results.put("radarr", 5, "pol", status="in_sync", detail=results.JUDGED)
+results.put("radarr", 5, "eng", status="review")
+engine.enqueue("check_now", "radarr", 5)
+T.drain()
+check(results.rows("radarr", 5)["pol"]["detail"] == results.JUDGED and results.rows("radarr", 5)["eng"]["status"] == "review", "what you rated yourself stays")
+
+# ------------------------------------------------------------------ another film's subtitles, and a rough measurement far away
+for minutes in (100, 160):
+    said, other = long_talk(minutes, 3), long_talk(minutes, 33)
+    common = ["what are you talking about", "i do not know what you mean", "come on we have to go now"]
+    mix = lambda cues, s: [(a, b, common[i % 3] if random.Random(s * i).random() < .05 else t) for i, (a, b, t) in enumerate(cues)]     # noqa: E731
+    kw = heard(mix(said, 5), minutes)
+    v = sync.check(kw.pop("clip_fn"), sub_of(mix(other, 7)), "eng", "eng", minutes * 60, CFG, **kw)
+    check(v["kind"] == "mismatch", f"{minutes} minutes, subtitles of another film: said to be so -> {v['kind']} {v['detail'][:80]}")
+far = [{"status": "ok", "mode": "timing", "t": 760, "at": 700, "len": 120, "offset": -95.0}]
+check(sync.compare(en, 0.0, few, "pol", 1500, CFG, far)["kind"] == "in_sync", "the rhythm matched with a scene far away is no reason to doubt")
+pal = polish(lambda t: 0.0)
+for x in pal.cues:
+    x.start, x.end = x.start * 25 / 24, x.end * 25 / 24
+v = sync.compare(en, 0.0, pal, "pol", 1500, CFG)
+check(v["kind"] == "drift" and not v.get("unseen") and sync.sure({**v, "ref": "eng", "strong": True}), f"PAL speed against the English: certain -> {v['kind']} {v['detail'][:80]}")
+v = sync.compare(en, 0.0, sub_of([c for c in PL if not 500 < c[0] < 800] + [(a, b, t) for a, b, t in [(500 + i * 11.3, 502 + i * 11.3, "x y z") for i in range(26)]], lambda t: 1.5), "pol", 1500, CFG)
+check(v["kind"] != "offset" or not sync.sure({**v, "ref": "eng", "strong": True}), f"five minutes that nothing speaks for: not among the certain ones -> {v['kind']}, {v.get('unseen')}")
+
 
 # ------------------------------------------------------------------ by the words: a spot that says it plainly isn't outvoted
 def spot(t, off, n=6, spread=.1):

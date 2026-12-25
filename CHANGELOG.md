@@ -6,10 +6,11 @@ Before this version the project audited itself, with the help of AI, in two roun
 
 Measuring:
 
-- With subtitles in a second language that are in sync, all the lines are compared, from the first to the last. When only a part is off, for example one scene or the first few minutes, the file goes to “Needs review”, and the page says where. Until now a few good spots could outvote such a part, even one that the audio had heard
+- With subtitles in a second language that are in sync, all the lines are compared, from the first to the last. When only a part is off, for example one scene or the first few minutes, the file goes to “Needs review”, and the page says where, and which language it is, when the sound tells. Until now a few good spots could outvote such a part, even one that the audio had heard
 - Subtitles made for 25 fps are recognised in films longer than about an hour and a half. Until now they were taken for another film's
 - A single spot with several lines that plainly say “off” is no longer treated as noise
 - Before a fix is approved, the beginning and the end of the film are listened to as well
+- “Fix the certain ones” leaves out files where some part couldn't be compared at all
 - One jump is no longer taken for a slow drift, and a plain shift in a very short episode is recognised as one
 
 Files:

@@ -81,6 +81,17 @@ try:
         said += piece
     check(time.monotonic() - t < 7.9, f"a form that never ends is let go -> {said[:30]}")
     s = socket.create_connection(("127.0.0.1", port), 5)
+    s.settimeout(3)
+    s.sendall(b"POST /login HTTP/1.1\r\nHost: x\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 100\r\n\r\n")
+    t = time.monotonic()
+    try:
+        while time.monotonic() - t < 12:           # a letter every second: never silent, never done
+            s.sendall(b"a")
+            time.sleep(1)
+    except OSError:
+        pass
+    check(time.monotonic() - t < 10, f"...nor one that comes a letter at a time -> {time.monotonic() - t:.0f} s")
+    s = socket.create_connection(("127.0.0.1", port), 5)
     s.settimeout(10)
     for i in range(3):          # one connection, several requests, as browsers do
         s.sendall(b"GET /api/health HTTP/1.1\r\nHost: x\r\n\r\n")
@@ -137,6 +148,13 @@ for new in ({"auth_method": "external"}, {"auth_required": "enabled"}, {"local_n
 check(inside.post("/api/settings/regenerate-key", json={}).status_code == 403 and settings.get("api_key") == key, "...nor make an API key")
 check(inside.post("/api/settings", json={"min_clips": 3, "auth_method": "forms", "auth_required": "disabled_for_local"}).status_code == 200, "everything else is saved as before")
 check(inside.post("/api/settings", json={"local_names": "nas.example", "current": "password123"}).status_code == 200 and settings.get("local_names") == "nas.example", "with the password it can")
+r = inside.post("/api/settings", json={"local_names": "x.example", "current": "wrong-one"})
+check(r.status_code == 403 and "nieprawidłowe" in r.text, "a wrong password is called wrong")
+check("potrzebne jest hasło" in inside.get("/history").text, "History doesn't offer to undo it without the password")
+check(inside.post("/api/settings", json={"check_hours": "10 - 18"}).status_code == 200 and settings.get("check_hours") == "10-18", "hours with spaces")
+settings.set("check_hours", "")
+r = inside.post("/api/settings", json={"check_days": []})
+check(r.status_code == 400 and "dzień" in r.text, "no day chosen: said in words")
 check(inside.post("/api/settings/regenerate-key", json={"current": "password123"}).status_code == 200, "...also make a key")
 for _ in range(5):
     inside.post("/api/settings", json={"auth_method": "external", "current": "guess"})

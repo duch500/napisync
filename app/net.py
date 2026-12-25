@@ -9,7 +9,7 @@ import httpx
 from starlette.exceptions import HTTPException
 
 LIMIT = 100 * 1024 * 1024       # the list of a very big library is some 20 MB
-BODY = 60                       # seconds of silence in the middle of a request sent to Napisync
+BODY = 60                       # seconds for a whole request sent to Napisync, however slowly it comes
 LONGEST = 600                   # seconds for a whole answer, however slowly it comes
 
 for _name in ("httpx", "httpx2", "httpcore", "apprise"):       # every address on a line of its own says nothing new, and some hold a token
@@ -50,12 +50,14 @@ class Limit:
             return await self.refuse(send)
         n, over, answered, whole = 0, False, False, False
 
+        end = time.monotonic() + BODY
+
         async def counted():
             nonlocal n, over, whole
             try:
-                message = await (receive() if whole else asyncio.wait_for(receive(), BODY))
+                message = await (receive() if whole else asyncio.wait_for(receive(), max(0, end - time.monotonic())))
             except asyncio.TimeoutError:
-                over = True
+                over = 408
                 raise HTTPException(408) from None
             whole = not message.get("more_body")
             n += len(message.get("body") or b"")
@@ -73,9 +75,9 @@ class Limit:
         except Exception:       # the layers in between wrap it into something else
             if not over or answered:
                 raise
-            await self.refuse(send)
+            await self.refuse(send, 408 if over == 408 else 413)
 
     @staticmethod
-    async def refuse(send):
-        await send({"type": "http.response.start", "status": 413, "headers": [(b"content-type", b"text/plain"), (b"connection", b"close")]})
-        await send({"type": "http.response.body", "body": b"too large"})
+    async def refuse(send, status=413):
+        await send({"type": "http.response.start", "status": status, "headers": [(b"content-type", b"text/plain"), (b"connection", b"close")]})
+        await send({"type": "http.response.body", "body": b"too slow" if status == 408 else b"too large"})

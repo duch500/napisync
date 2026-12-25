@@ -31,7 +31,7 @@
       {{ view(r.preview, 'change-' ~ r.id) }}
     {% endif %}</div>
     <div class="acts">{% if r.status == 'active' %}
-      {% if r.kind == 'settings' %}{% if r.before %}<button class="btn" type="button" data-post="/api/settings/changes/{{ r.id }}/restore" data-confirm="{{ _('Bring back the previous settings?') }}{% if r.before.dry_run is sameas false %} {{ _('Careful: this switches dry run off and allows writing to the library.') }}{% endif %}">{{ _('Undo') }}</button>{% endif %}
+      {% if r.kind == 'settings' %}{% if user == 'local' and (r.before or {}).keys()|select('in', ('auth_method', 'auth_required', 'local_names'))|list %}<small>{{ _('Change this in Settings: it needs the password.') }}</small>{% elif r.before %}<button class="btn" type="button" data-post="/api/settings/changes/{{ r.id }}/restore" data-confirm="{{ _('Bring back the previous settings?') }}{% if r.before.dry_run is sameas false %} {{ _('Careful: this switches dry run off and allows writing to the library.') }}{% endif %}">{{ _('Undo') }}</button>{% endif %}
       {% else %}
       {% if r.preview and r.kind != 'undo' and r.title %}{{ watch('/change/' ~ r.id, r.app, r.file_id, _('Before and after'), not r.seen and r.kind in ('retime', 'manual', 'bazarr'), r.id) }}{% endif %}
       {% if r.kind == 'strip_cc' %}<button class="btn pri" type="button" data-post="/api/changes/{{ r.id }}/drop-original" data-danger data-confirm="{{ _('Delete the original of this movie? This can\'t be undone.') }}" {% if dry_run %}disabled title="{{ _('Switch dry run off first') }}"{% endif %}>{{ _('Looks good, delete the original') }}</button>{% endif %}
