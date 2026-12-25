@@ -10,7 +10,7 @@
 <div class="card" id="task-now">
 {% if t.now %}<div class="row"><h2>{{ t.now.label }}{% if t.now.stopping %} {{ _('(stopping…)') }}{% endif %}</h2><button class="btn warn push" type="button" data-post="/api/tasks/stop" data-confirm="{{ _('Stop: {label}? Nothing unfinished is saved, and what is already done stays.', label=t.now.label) }}" {{ 'disabled' if t.now.stopping }}>{{ _('Stop') }}</button></div>
 {{ prog(progress, any=True, hide=not progress) }}<small>{{ _('Running for {x} min {x2} s', x=t.now.for // 60, x2=t.now.for % 60) }}</small>
-{% else %}<h2>{{ _('Nothing is running now') }}</h2>{% if t.queued and not t.paused %}<p class="mut">{{ _('The jobs in the queue wait for the working hours in the schedule.') }}</p>{% endif %}{% endif %}
+{% else %}<h2>{{ _('Nothing is running now') }}</h2>{% if t.queued and not t.paused and not t.checks_open %}<p class="mut">{{ _('The jobs in the queue wait for the working hours in the schedule.') }}</p>{% endif %}{% endif %}
 </div>
 
 {% for l in t.lanes if l.total %}
@@ -31,6 +31,6 @@
   {% if l.total > l.jobs|length %}<small>{{ _('And {jobs} more.', jobs=(l.total - l.jobs|length)) }}</small>{% endif %}
 </div>
 {% endfor %}
-{% if not t.queued %}<div class="card"><h2>{{ _('The queue is empty') }}</h2></div>{% endif %}
+{% if not t.queued and not parked %}<div class="card"><h2>{{ _('The queue is empty') }}</h2></div>{% endif %}
 <small>{{ _('The queue doesn\'t survive a restart of the program, but scheduled scans and checks come back by themselves.') }}</small>
 {% endblock %}

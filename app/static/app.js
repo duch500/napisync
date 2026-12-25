@@ -69,7 +69,7 @@
   async function askBack(id) {
     const r = await fetch("/api/changes/" + id + "/back", { credentials: "same-origin" }), b = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(b.error || tx("It didn't work (error {n})", { n: r.status }));
-    const time = (t) => Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0") + num(".") + String(Math.floor(t * 100 % 100)).padStart(2, "0");
+    const time = (t) => { const c = Math.round(t * 100); return Math.floor(c / 6000) + ":" + String(Math.floor(c / 100) % 60).padStart(2, "0") + num(".") + String(c % 100).padStart(2, "0"); };
     const side = (head, v, i) => {
       const box = el("div", "ver" + (i ? " then" : "")), all = b.lines.map((x) => x[i]).filter(Boolean);
       box.append(el("small", "", head), el("b", "", v.title));

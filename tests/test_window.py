@@ -121,8 +121,11 @@ with TestClient(app, base_url="http://localhost") as c:
     r = c.post("/api/items/check", headers=H, json={"app": "radarr", "ids": [3]})
     ran = allowed()
     check(r.status_code == 200 and state(3)["status"] == "in_sync", f"Check all on it works at 22:30 -> {ran}, {state(3)['status']}")
-    c.post("/api/items/check", headers=H, json={"app": "radarr", "ids": list(range(1, 40))})
+    for i in range(1000, 1040):
+        db.x("INSERT INTO items (app, item_id, title, enabled) VALUES ('radarr', ?, 'x', 1)", (i,))
+    c.post("/api/items/check", headers=H, json={"app": "radarr", "ids": list(range(1000, 1040))})
     check(allowed() == [], "a big selection waits for the hours")
+    db.x("DELETE FROM items WHERE item_id>=1000")
     engine.cancel()
 
     # -------------------------------------------------------------- the hours end in the middle of a check

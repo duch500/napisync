@@ -167,9 +167,11 @@ class Engine:
         return ("urgent" if job[0] in self.URGENT else "sync" if job[0] in self.SYNC else
                 "heavy" if job[0] in self.HEAVY else "light")
 
+    ORDERS = ("pick", "translate", "human_now")
+
     def enqueue(self, *job):
         with self.pending_lock:
-            if job in self.pending:
+            if job in self.pending or (job[0] in self.ORDERS and job == self.current):      # clicked twice: it would be done twice
                 return False
             self.pending.add(job)
             self.lanes[self.lane_of(job)].append((next(self._ids), job))
@@ -279,11 +281,24 @@ class Engine:
             back = [(code, r) for code, r in results.rows(job[1], job[2]).items() if r["status"] in results.QUEUED]
             for code, r in back:
                 with languages.using(code):
-                    self._set(job[1], job[2], status="bad" if r["verdict"] else "missing", detail=why)
+                    self._set(job[1], job[2], **self.before_order(r, why))
             if back:
                 fi = db.q1("SELECT item_id FROM files WHERE app=? AND file_id=?", (job[1], job[2]))
                 if fi:
                     self.refresh_item(job[1], fi["item_id"])
+
+    @staticmethod
+    def before_order(r, why):
+        """What was known about the subtitles before they were to be replaced: the measurement is still there."""
+        v, src = db.jload(r["verdict"], {}) or {}, db.jload(r["source"], {}) or {}
+        kind = v.get("kind")
+        if not kind:
+            return {"status": "bad" if r["verdict"] else "missing", "detail": why}
+        if src.get("change") and db.q1("SELECT 1 FROM changes WHERE id=? AND status='active'", (src["change"],)):
+            status = "fixed"
+        else:
+            status = {"in_sync": "in_sync", "mismatch": "bad", **dict.fromkeys(sync.FIXABLE, "out_of_sync")}.get(kind, "review")
+        return {"status": status, "detail": f"{v.get('detail') or ''} {why}".strip()}
 
     def stop_current(self):
         """Stop the running task at its next step (a running Whisper is stopped right away)."""
@@ -401,6 +416,7 @@ class Engine:
                 self.see_to_searches()
                 self.see_to_orders()
                 interval = max(15, int(settings.get("scan_interval_min") or 360)) * 60
+                self.next_full_scan = min(self.next_full_scan, now() + interval)       # it may have been made shorter
                 if now() >= self.next_full_scan:
                     self.next_full_scan = now() + interval
                     self.enqueue("full_scan")
@@ -677,7 +693,7 @@ class Engine:
                 if sig is None:
                     results.change(app, fid, when={r["status"] for r in mine.values()} - {"error"}, status="error",
                                    detail=self._missing_file_msg(f.get("path")), updated_at=now())
-                elif any(r["sig"] != sig or r["status"] == "unchecked" for r in mine.values()):
+                elif any(r["sig"] != sig or r["status"] == "unchecked" or "Not monitored, so nothing was changed" in (r["detail"] or "") for r in mine.values()):
                     self.enqueue("check", app, fid)
         known = [r["file_id"] for r in db.q("SELECT file_id FROM files WHERE app=? AND item_id=?", (app, item_id))]
         gone = [i for i in known if i not in seen]
@@ -1123,7 +1139,7 @@ class Engine:
         if not f:
             return
         for code, r in results.rows(app, file_id).items():
-            if r["detail"] == self.CANCELLED:       # an old message next to a check that is running would only confuse
+            if (r["detail"] or "").endswith(self.CANCELLED):       # an old message next to a check that is running would only confuse
                 results.put(app, file_id, code, detail="")
         item = db.q1("SELECT * FROM items WHERE app=? AND item_id=?", (app, f["item_id"])) or {}
         if not self.begun(app, f, manual or forced or self.lane == "urgent"):
@@ -1967,7 +1983,7 @@ class Engine:
                 return s + move, e + move
 
             def sec(x):
-                return f"{x:+.1f} s".replace(".", ",").replace("-", "−")
+                return f"{x:+.1f} s".replace("-", "−")
             detail = say("Shifted by hand: ") + (sec(a) + "." if abs(a - b) < .05 else say("{sec} at the start and {sec2} at the end.", sec=sec(a), sec2=sec(b)))
             new = sub.copy().retime(fn)
             self.batch = batch
@@ -2209,6 +2225,7 @@ class Engine:
                     msg = f"Replaced via Bazarr. {result}" + (f" (Before that: {'; '.join(notes)}.)" if notes else "")
                     msg += self.strip_if_bad(app, f, local, src)
                     results.resign(app, file_id, sig, local_sig(local))      # the other languages are as they were
+                    results.order_failed(app, file_id, target)        # what didn't work before doesn't matter any more
                     self._set(app, file_id, status="replaced", detail=msg, sig=local_sig(local), last_check=now(),
                               verdict=json.dumps(v),
                               source=json.dumps({**cand_src, "written": path, "change": cid, "check_kw": track["kw"],

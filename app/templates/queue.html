@@ -13,6 +13,6 @@
 {% if r.status in ('review', 'bad', 'out_of_sync') %}{{ watch('/rate/' ~ r.app ~ '/' ~ r.file_id ~ '/' ~ r.lang, r.app, r.file_id, _('Review'), r.status == 'review') }}
 {% elif r.change %}{{ watch('/change/' ~ r.change.id, r.app, r.file_id, _('Before and after'), not r.change.seen, r.change.id) }}
 {% else %}<button class="btn" type="button" data-post="/api/files/check" data-body='{{ body }}'>{{ _('Check') }}</button>{% endif %}</div></article>
-{% else %}<p>{{ {'out_of_sync':_('Nothing here. All checked subtitles are in sync or wait for review.'),'missing':_('Nothing here. Every checked file has subtitles.'),'review':_('Nothing here. There is nothing to review.'),'generating':_('Nothing here. Files for which Bazarr is looking for other subtitles show up here.'),'fixed':_('Nothing here. Napisync hasn\'t fixed anything yet.')}[tab] }}</p>{% endfor %}
+{% else %}<p>{{ {'out_of_sync':_('Nothing here. All checked subtitles are in sync or wait for review.'),'missing':_('Nothing here. Every checked file has subtitles.'),'review':_('Nothing here. There is nothing to review.'),'generating':_('Nothing here. Files for which Bazarr is looking for other subtitles show up here.'),'fixed':_('Nothing here. Files that Napisync fixed show up here until the next check.')}[tab] }}</p>{% endfor %}
 </div>
 {% endblock %}

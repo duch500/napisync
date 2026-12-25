@@ -108,7 +108,7 @@ LADDER = ["tiny", "base", "small", "medium", "large-v3-turbo", "large-v3"]
 
 def _abc(text):
     """Polish alphabetical order."""
-    return [("aąbcćdeęfghijklłmnńoóprsśtuwyzźż".find(ch), ch) for ch in text.lower()]
+    return [("aąbcćdeęfghijklłmnńoópqrsśtuvwxyzźż".find(ch), ch) for ch in text.lower()]
 
 
 def suggest_model(used):
@@ -621,7 +621,7 @@ def item_page(request: Request, app_name: str, item_id: int):
                 "look": sum(r["status"] in RESYNC and not sync.sure(r["v"]) for f in fs for r in f["results"]),
                 "english": [f["label"] for f in fs if any(content.untranslated(r["v"].get("content")) for r in f["results"])],
                 "machine": [f["file_id"] for f in fs if any(r["v"].get("machine") for r in f["results"])],
-                "gen": [f["file_id"] for f in fs if f["status"] in NEEDS_NEW],
+                "gen": [f["file_id"] for f in fs if any(r["status"] in NEEDS_NEW for r in f["results"])],
                 "good": [f["file_id"] for f in fs if f["status"] in GOODS and f.get("extras") != 0],
                 "extras": sum(f.get("extras") or 0 for f in fs if f["status"] in GOODS)}
     bulk = {k: groups(v) for k, v in seasons.items()}
@@ -974,6 +974,10 @@ async def api_items(request: Request, action: str):
     app_name, ids = app_of(data), ids_of(data)
     if not app_name or not ids:
         return JSONResponse({"error": i18n.t("Nothing was chosen.")}, 400)
+    known = {r["item_id"] for r in db.q("SELECT item_id FROM items WHERE app=?", (app_name,))}
+    ids = [i for i in ids if i in known]
+    if not ids:
+        return JSONResponse({"error": i18n.t("Sonarr or Radarr doesn't have this title any more. Reload the page.")}, 400)
     if action in ("enable", "disable"):
         for i in ids:
             db.x("UPDATE items SET enabled=? WHERE app=? AND item_id=?", (1 if action == "enable" else 0, app_name, i))
@@ -1021,9 +1025,8 @@ async def api_items(request: Request, action: str):
         if action == "bazarr" and not bazarr.Bazarr().configured:
             return JSONResponse({"error": i18n.t("First connect Bazarr in Settings.")}, 400)
         sts = RESYNC if action == "fix" else NEEDS_NEW
-        rows = db.q(f"SELECT f.file_id, f.status, f.label, i.title FROM files f JOIN items i ON i.app=f.app AND "
-                    f"i.item_id=f.item_id WHERE f.app=? AND f.item_id IN ({','.join('?' * len(ids))}) AND "
-                    f"f.status IN ({','.join('?' * len(sts))})", (app_name, *ids, *sts))
+        rows = [r for r in db.q(f"SELECT file_id FROM files WHERE app=? AND item_id IN ({','.join('?' * len(ids))}) ORDER BY item_id, season, episode", (app_name, *ids))
+                if any(x["status"] in sts for x in results.rows(app_name, r["file_id"]).values())]      # any language, not only the worst one
         if action == "fix":
             return fix_sure(app_name, [r["file_id"] for r in rows])
         for r in rows:
@@ -1246,8 +1249,8 @@ async def api_files(request: Request, action: str):
                 return JSONResponse({"error": i18n.t("Dry run is on, so the files stay as they are. You can switch it off in Settings.")}, 400)
             engine.enqueue("tidy_now", app_name, fid)
         elif action == "ignore":
-            results.change(app_name, fid, lang, status="ignored",
-                           detail="Left alone by you. Press Check to look at it again.")
+            for code in results.change(app_name, fid, lang, status="ignored", detail="Left alone by you. Press Check to look at it again."):
+                history.unplan(app_name, fid, code)       # a fix worked out in dry run must not come later
         else:
             return JSONResponse({"error": i18n.t("Unknown action.")}, 400)
     for r in db.q(f"SELECT DISTINCT item_id FROM files WHERE app=? AND file_id IN ({','.join('?' * len(ids))})",
@@ -1476,6 +1479,8 @@ async def api_settings(request: Request):
                 v = max(0.1, min(2.0, float(v)))
             elif typ is list and k == "check_days":
                 v = sorted({int(d) for d in v if str(d).isdigit() and 0 <= int(d) <= 6})
+                if not v:             # it would mean every day
+                    raise ValueError
             elif typ is list and k == "more_languages":
                 v = list(dict.fromkeys(c for c in v if c in languages.LANGS))
             elif typ is list:
@@ -1498,7 +1503,7 @@ async def api_settings(request: Request):
            (k == "subtitle_language" and v not in languages.LANGS) or \
            (k in ("second_language", "home_language") and v and v not in languages.LANGS) or (k == "ui_language" and v not in i18n.UI) or \
            (k == "time_zone" and v and v not in settings.zones()) or \
-           (k in ("quiet_hours", "check_hours") and v and not re.match(r"^\d{1,2}-\d{1,2}$", v)):
+           (k in ("quiet_hours", "check_hours") and v and not re.match(r"^([01]?\d|2[0-4])-([01]?\d|2[0-4])$", v)):
             errors.append(k)
             continue
         new[k] = v
@@ -1616,6 +1621,8 @@ def tested(app_name, data):
         httpx.URL(url)
     except httpx.InvalidURL:
         raise ValueError(say("This isn't an address: {url}", url=url[:100])) from None
+    if url and not re.match(r"^https?://", url):
+        raise ValueError(say("The address has to start with http:// or https://"))
     key = str(data.get("api_key") or "")
     if key and not key.startswith("•"):
         if not key.isascii():

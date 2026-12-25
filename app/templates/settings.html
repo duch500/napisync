@@ -45,7 +45,7 @@
   {{ tog('assume_untagged_sidecar', _('A file with no language in its name is in the first language on the list')) }}
   {{ tog('trust_disc_subs', _('Trust subtitles from discs (PGS, VobSub)'), _('They count as good unless a quick test shows a clear difference. Off: they go to review.')) }}
   {{ tog('check_forced', _('Check forced subtitles too'), _('These are only signs and foreign lines, usually too few to measure.')) }}
-  {{ tog('clean_codes', _('Remove junk codes from files'), _('For example \\\\h or {\\\\i1}, which players show as text. Can be undone.')) }}</div>
+  {{ tog('clean_codes', _('Remove junk codes from files'), _('For example \\h or {\\i1}, which players show as text. Can be undone.')) }}</div>
 <div class="card" data-sec="lang"><h2>Anime</h2>
   {{ tog('anime_detect', _('Treat anime differently'), _('Compares the timing with the original audio, without songs and on-screen text. You can change this on the page of a series.')) }}
   {% if features.GENERATE %}{{ tog('anime_auto_generate', _('Generate anime subtitles without asking'), _('Whisper\'s translation from Japanese is poor.')) }}{% endif %}
@@ -73,7 +73,7 @@
     <button type="button" class="btn" id="new-hook" data-again="{{ 1 if s.webhook_token else 0 }}">{{ _('Create a new token') if s.webhook_token else _('Create a token') }}</button>{% endcall %}</div>
 
 <div class="card" data-sec="time"><h2>{{ _('When to work in the background') }}</h2><p class="mut">{{ _('Scans, new files and the queue. A job that can\'t finish in time stops and waits. The buttons of a single title always work.') }}</p>
-  <div class="f"><div><b>{{ _('Days') }}</b></div><div class="days">{% for d in (_('Mon'),_('Tue'),_('Wed'),_('Thu'),_('Fri'),_('Sat'),_('Sun')) %}<label><input type="checkbox" name="check_days" value="{{ loop.index0 }}" aria-label="{{ d }}" {{ 'checked' if loop.index0 in (s.check_days or []) }}><span>{{ d }}</span></label>{% endfor %}</div></div>
+  <div class="f"><div><b>{{ _('Days') }}</b></div><div class="days">{% for d in (_('Mon'),_('Tue'),_('Wed'),_('Thu'),_('Fri'),_('Sat'),_('Sun')) %}<label><input type="checkbox" name="check_days" value="{{ loop.index0 }}" aria-label="{{ d }}" {{ 'checked' if not s.check_days or loop.index0 in s.check_days }}><span>{{ d }}</span></label>{% endfor %}</div></div>
   {{ inp('check_hours', _('Hours'), help=_('For example 10-19 or 22-6. Empty: all day.'), ph=_('all day')) }}
   {% if features.GENERATE %}{{ inp('quiet_hours', _('Hours for generating subtitles'), help=_('For example 1-7. Empty: all day.'), ph=_('all day')) }}{% endif %}
   {{ sel('time_zone', _('Time zone'), zones(), _('The server\'s time now: {time}.', time=clock)) }}
@@ -107,7 +107,7 @@
   {% call act(_('Access to the library')) %}<b>{% if media_writable is none %}{{ _('Not checked yet') }}{% elif media_writable %}<span class="g">{{ _('Writing possible') }}</span>{% else %}<span class="r">{{ _('Read-only: checking works, fixing doesn\'t') }}</span>{% endif %}</b>{% endcall %}
   {% if features.REMOVE_TRACKS %}{{ inp('video_backup_days', _('Keep video backups for (days)'), 'number', _('Each one is a whole video file.')) }}{% endif %}
   {% call act(_('Delete the video backups'), _('These videos can\'t be brought back afterwards.')) %}<button class="btn" type="button" data-post="/api/backups/clear" data-body='{"what":"videos"}' data-danger data-confirm="{{ _('Delete all video backups? These videos can\'t be brought back afterwards.') }}">{{ _('Remove') }}</button>{% endcall %}
-  {% call act(_('Delete all backups'), _('None of the changes made so far can be undone afterwards.')) %}<button class="btn warn" type="button" data-post="/api/backups/clear" data-body='{"what":"all"}' data-danger data-confirm="{{ _('Delete ALL backups of the originals? None of the subtitle changes made so far can be undone afterwards, and the previous versions are gone for good. This can\'t be undone.') }}">{{ _('Delete all') }}</button>{% endcall %}</div>
+  {% call act(_('Delete all backups'), _('None of the changes made so far can be undone afterwards.')) %}<button class="btn warn" type="button" data-post="/api/backups/clear" data-body='{"what":"all"}' data-danger data-confirm="{{ _('Delete ALL backups of the originals? None of the changes made so far can be undone afterwards, and the previous versions are gone for good: of subtitles, and of movies with the CC cut out. This can\'t be undone.') }}">{{ _('Delete all') }}</button>{% endcall %}</div>
 
 <div class="card" data-sec="not"><h2>{{ _('Where to send') }}</h2>
   {{ area('notify_urls', _('Apprise addresses'), _('One per line: Discord, Pushover, ntfy, Telegram, e-mail. They contain tokens, so once saved only their endings are shown. Add another address on a new line.'), 'discord://…') }}

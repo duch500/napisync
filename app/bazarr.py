@@ -46,9 +46,9 @@ class Late(BazarrError):
 def explain(message):
     """What Bazarr said, for people: without addresses, which may have an API key in them (Gemini's do)."""
     text = str(message or "")
-    who = "serwer Google" if re.search(r"(?i)googleapis|gemini", text) else say("the service Bazarr uses,")
     if re.search(r"\b503\b", text):
-        return say("{upper}{who} is overloaded (503). Try again later.", upper=who[0].upper(), who=who[1:])
+        return (say("Google's server is overloaded (503). Try again later.") if re.search(r"(?i)googleapis|gemini", text) else
+                say("The service Bazarr uses is overloaded (503). Try again later."))
     if re.search(r"\b429\b", text):
         return say("The request limit is used up (429). Try again later.")
     text = re.sub(r"(?i)\s*(?:\b(?:for )?url:?\s*)?\bhttps?:/\S*", "", text)
@@ -76,7 +76,7 @@ class Bazarr:
         if not self.configured:
             raise BazarrError("Bazarr is not configured")
         if method != "GET":
-            settings.guard_dry_run("zmiana w Bazarrze")
+            settings.guard_dry_run(say("a change in Bazarr"))
         try:
             r = net.request(method, f"{self.url}/api/{path}", headers={"X-API-KEY": self.api_key},
                             timeout=timeout, **kw)

@@ -153,7 +153,7 @@ TEXTS = {
     "{cutting} Files: {cc}, one after another.": "{cutting} Pliki: {cc}, po kolei.",
     "Cut CC ({cc})": "Wytnij CC ({cc})",
     "Look in Bazarr for subtitles for the files that have none or can't be fixed ({gen}, {where})? Each one is checked. Bad ones that Bazarr downloaded go on its blacklist.":
-        "Szukać w Bazarrze napisów dla plików, w których ich brakuje albo nie da się ich naprawić ({gen}, {where})? Każde zostaną sprawdzone. Złe napisy pobrane przez Bazarra trafią na jego czarną listę.",
+        "Szukać w Bazarrze napisów dla plików, w których ich brakuje albo nie da się ich naprawić ({gen}, {where})? Wszystkie zostaną sprawdzone. Złe napisy pobrane przez Bazarra trafią na jego czarną listę.",
     "Look in Bazarr ({gen})": "Poszukaj w Bazarrze ({gen})",
     "Generate again (": "Generuj ponownie (",
     "Generate all (": "Generuj wszystkie (",
@@ -311,7 +311,7 @@ TEXTS = {
     "Cut the CC out of all files in the selected titles? The videos go one by one, and each is checked before the swap. The originals stay until you delete them, so the disk needs as much extra space as these videos take.":
         "Wyciąć CC ze wszystkich plików w zaznaczonych tytułach? Filmy idą po kolei, każdy jest sprawdzany przed podmianą. Oryginały zostają, dopóki ich nie usuniesz, więc na dysku potrzeba dodatkowo tyle miejsca, ile zajmują te filmy.",
     "Look in Bazarr for subtitles for the selected titles that have none or can't be fixed? Each one is checked. Bad ones that Bazarr downloaded go on its blacklist.":
-        "Szukać w Bazarrze napisów dla zaznaczonych tytułów, w których ich brakuje albo nie da się ich naprawić? Każde zostaną sprawdzone. Złe napisy pobrane przez Bazarra trafią na jego czarną listę.",
+        "Szukać w Bazarrze napisów dla zaznaczonych tytułów, w których ich brakuje albo nie da się ich naprawić? Wszystkie zostaną sprawdzone. Złe napisy pobrane przez Bazarra trafią na jego czarną listę.",
     "Generate subtitles where they are missing or can't be fixed? Model: {default_model}":
         "Wygenerować napisy tam, gdzie ich brakuje albo nie da się ich naprawić? Model: {default_model}",
     "Generate subtitles where they are missing or can't be fixed? Model: {x}":
@@ -387,7 +387,7 @@ TEXTS = {
     "Nothing here. There is nothing to review.": "Pusto. Nie ma niczego do oceny.",
     "Nothing here. Files for which Bazarr is looking for other subtitles show up here.":
         "Pusto. Trafiają tu pliki, dla których Bazarr szuka innych napisów.",
-    "Nothing here. Napisync hasn't fixed anything yet.": "Pusto. Napisync niczego jeszcze nie naprawił.",
+    "Nothing here. Files that Napisync fixed show up here until the next check.": "Pusto. Pliki naprawione przez Napisync są tu do następnego sprawdzenia.",
     "Review: {title}": "Ocena: {title}",
     "Do the subtitles match the speech?": "Czy napisy pasują do mowy?",
     ", {short} subtitles.": ", napisy {short}.",
@@ -508,8 +508,8 @@ TEXTS = {
     "Check forced subtitles too": "Sprawdzaj też napisy wymuszone",
     "These are only signs and foreign lines, usually too few to measure.": "To tylko tabliczki i obce kwestie, zwykle za mało do pomiaru.",
     "Remove junk codes from files": "Usuwaj śmieciowe kody z plików",
-    "For example \\\\h or {\\\\i1}, which players show as text. Can be undone.":
-        "Na przykład \\\\h albo {\\\\i1}, które odtwarzacze pokazują jako tekst. Da się cofnąć.",
+    "For example \\h or {\\i1}, which players show as text. Can be undone.":
+        "Na przykład \\h albo {\\i1}, które odtwarzacze pokazują jako tekst. Da się cofnąć.",
     "Treat anime differently": "Traktuj anime inaczej",
     "Compares the timing with the original audio, without songs and on-screen text. You can change this on the page of a series.":
         "Porównuje czasy z oryginalnym dźwiękiem, bez piosenek i napisów na ekranie. Na stronie serialu można to zmienić.",
@@ -626,8 +626,8 @@ TEXTS = {
         "Usunąć wszystkie kopie filmów? Tych filmów nie da się już przywrócić.",
     "Delete all backups": "Usuń wszystkie kopie",
     "None of the changes made so far can be undone afterwards.": "Żadnej dotychczasowej zmiany nie da się już cofnąć.",
-    "Delete ALL backups of the originals? None of the subtitle changes made so far can be undone afterwards, and the previous versions are gone for good. This can't be undone.":
-        "Usunąć WSZYSTKIE kopie oryginałów? Żadnej dotychczasowej zmiany napisów nie da się już cofnąć, a poprzednich wersji nie będzie skąd odzyskać. Tego nie można cofnąć.",
+    "Delete ALL backups of the originals? None of the changes made so far can be undone afterwards, and the previous versions are gone for good: of subtitles, and of movies with the CC cut out. This can't be undone.":
+        "Usunąć WSZYSTKIE kopie oryginałów? Żadnej dotychczasowej zmiany nie da się już cofnąć, a poprzednich wersji nie będzie skąd odzyskać: ani napisów, ani filmów z wyciętym CC. Tego nie można cofnąć.",
     "Delete all": "Usuń wszystkie",
     "Where to send": "Dokąd wysyłać",
     "Apprise addresses": "Adresy Apprise",
@@ -1104,8 +1104,8 @@ TEXTS = {
 
 # Sentences kept in the database in English (say() in the code)
 MESSAGES = {
-    "the service Bazarr uses,": "serwis, z którego korzysta Bazarr,",
-    "{upper}{who} is overloaded (503). Try again later.": "{upper}{who} jest przeciążony (503). Spróbuj później.",
+    "Google's server is overloaded (503). Try again later.": "Serwer Google jest przeciążony (503). Spróbuj później.",
+    "The service Bazarr uses is overloaded (503). Try again later.": "Serwis, z którego korzysta Bazarr, jest przeciążony (503). Spróbuj później.",
     "The request limit is used up (429). Try again later.": "Limit zapytań wyczerpany (429). Spróbuj później.",
     "Bazarr didn't save any subtitles. Its last message: {said}": "Bazarr nie zapisał napisów. Jego ostatni komunikat: {said}",
     "the job in Bazarr failed": "zadanie w Bazarrze się nie udało",
@@ -1270,6 +1270,11 @@ MESSAGES = {
     "This decides who gets in, so enter the present password under “Change the account” first.": "To decyduje, kto ma dostęp, więc najpierw wpisz obecne hasło w części „Zmiana konta”.",
     "The key for this address comes from the .env file, so change the address there, too.": "Klucz do tego adresu pochodzi z pliku .env, więc zmień tam też adres.",
     "A key can't have such characters. Copy it again.": "Klucz nie może mieć takich znaków. Skopiuj go jeszcze raz.",
+    "The address has to start with http:// or https://": "Adres musi zaczynać się od http:// lub https://",
+    "Sonarr or Radarr doesn't have this title any more. Reload the page.": "Tego tytułu nie ma już w Sonarrze ani Radarrze. Odśwież stronę.",
+    "a change in Bazarr": "zmiana w Bazarrze",
+    "Now ({langs}):": "Teraz ({langs}):",
+    "- out of sync: {count}": "- rozjechane: {count}",
     "This isn't an address: {url}": "To nie jest adres: {url}",
     "Another version of the subtitles was kept": "Zachowano inną wersję napisów",
     "Rejected subtitles are kept for {n} days": "Odrzucone napisy zostają w kopii przez {n} dni",

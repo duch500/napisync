@@ -146,11 +146,11 @@ def _swap(text, fixed, names, where, to, deep):
 
 RULES = [(re.compile(a), b) for a, b in pl.RULES]
 _TWO = re.compile(r"(?<!\.)\.\.(?!\.)")
-_SECONDS = re.compile(r"(?<![\w.])([+-]?)(\d+)(?:\.(\d+))?s\b")
+_SECONDS = re.compile(r"(?<![\w.])([+−-]?)(\d+)(?:\.(\d+))? ?s\b")
 
 
 def _seconds(m):
-    return {"-": "−", "+": "+"}.get(m[1], "") + m[2] + ("," + m[3] if m[3] else "") + " s"
+    return {"-": "−", "−": "−", "+": "+"}.get(m[1], "") + m[2] + ("," + m[3] if m[3] else "") + " s"
 
 
 def _polish(text, deep=0):
@@ -264,7 +264,7 @@ SETTINGS = {
     "more_languages": "Further languages", "assume_untagged_sidecar": "File with no language in its name", "trust_disc_subs": "Trust subtitles from discs",
     "check_forced": "Forced subtitles", "clean_codes": "Remove junk codes", "anime_detect": "Treat anime differently",
     "anime_dub_tolerance": "Difference for an anime dub", "check_days": "Working days", "check_hours": "Working hours", "time_zone": "Time zone",
-    "scan_interval_min": "Library scan every (min)", "check_clips": "Spots per file", "min_clips": "Fewest good spots",
+    "local_names": "Names of the server", "scan_interval_min": "Library scan every (min)", "check_clips": "Spots per file", "min_clips": "Fewest good spots",
     "clip_seconds": "Length of a sample", "skip_edges_sec": "Skipped start and end", "accept_late": "Allowed lateness",
     "accept_early": "Allowed earliness", "sync_tolerance": "Agreement of the spots", "whisper_device": "Whisper's device",
     "check_model": "Model for checking", "cpu_threads": "CPU threads", "whisper_idle_minutes": "Freeing the memory",
