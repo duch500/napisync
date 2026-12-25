@@ -21,6 +21,8 @@ SDH_WORDS = re.compile(r"\b(sdh|cc|hi|hoh|hearing|deaf|closed caption)")
 FLAG_WORDS = {"forced": "forced", "foreign": "forced", "sdh": "sdh", "hi": "sdh", "cc": "sdh", "default": "default"}
 TMP_DIR = os.environ.get("SUBARR_TMP") or None
 SR = 16000
+NOTHING = np.zeros(0, dtype=np.float32)
+CLIP_WAIT = 90         # seconds for ffmpeg to read a short piece of sound; the disks may have to spin up first
 LONGEST = 24 * 3600     # seconds: nothing in a library lasts longer, whatever its header says
 
 
@@ -34,7 +36,21 @@ def _only_files(cmd):
     return [*cmd[:at], "-protocol_whitelist", "file", *cmd[at:]]
 
 
-def run(cmd, timeout=600):
+class CantRead(RuntimeError):
+    """ffmpeg couldn't do it now. That says nothing about the subtitles."""
+
+
+_going = {}         # {thread: the ffmpeg that reads sound for it}
+
+
+def stop(thread):
+    """The Stop button: nobody waits for that thread's ffmpeg any longer."""
+    p = _going.get(thread)
+    if p:
+        p.kill()
+
+
+def run(cmd, timeout=600, stoppable=False):
     """ffmpeg or ffprobe: without the app's environment (it has the keys), and with an end to what it may say."""
     p = subprocess.Popen(_only_files(cmd), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=_ENV)
     late, said = threading.Event(), bytearray()
@@ -47,6 +63,8 @@ def run(cmd, timeout=600):
         while data := p.stderr.read1(65536):
             said.extend(data)
             del said[:-65536]
+    if stoppable:
+        _going[threading.get_ident()] = p
     timer, reader = threading.Timer(timeout, end), threading.Thread(target=complaints, daemon=True)
     timer.start()
     reader.start()
@@ -59,6 +77,7 @@ def run(cmd, timeout=600):
         p.wait()
     finally:
         timer.cancel()
+        _going.pop(threading.get_ident(), None)
         if p.poll() is None:
             p.kill()
             p.wait()
@@ -167,8 +186,8 @@ def _read_wav(path):
     return np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
 
 
-def audio(path, audio_n=0, start=None, length=None):
-    """Mono 16 kHz float32 samples of one audio track (all of it, or a clip). Empty array on failure.
+def audio(path, audio_n=0, start=None, length=None, strict=False):
+    """Mono 16 kHz float32 samples of one audio track (all of it, or a clip). Empty array on failure; strict: CantRead.
 
     Decoded with ffmpeg so faster-whisper never needs PyAV (newer PyAV releases broke its decoder)."""
     with tempfile.TemporaryDirectory(dir=TMP_DIR) as tmp:
@@ -180,11 +199,14 @@ def audio(path, audio_n=0, start=None, length=None):
             cmd += ["-t", f"{length:.3f}"]
         cmd += ["-i", path, "-map", f"0:a:{audio_n}", "-vn", "-ac", "1", "-ar", str(SR), "-y", wav]
         try:
-            r = run(cmd, timeout=1800)
+            r = run(cmd, timeout=1800 if length is None else CLIP_WAIT + length / 2, stoppable=True)
+            why = r.stderr.decode(errors="replace")[-300:]
         except subprocess.TimeoutExpired:
-            return np.zeros(0, dtype=np.float32)
-        if r.returncode != 0 or not os.path.isfile(wav):
-            log.warning("audio extract failed (%s): %s", path, r.stderr.decode(errors="replace")[-300:])
+            r, why = None, "it took too long"
+        if not r or r.returncode != 0 or not os.path.isfile(wav):
+            log.warning("audio extract failed (%s): %s", path, why)
+            if strict:
+                raise CantRead(why.strip().splitlines()[-1][-150:] if why.strip() else "ffmpeg")
             return np.zeros(0, dtype=np.float32)
         return _read_wav(wav)
 

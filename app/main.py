@@ -42,6 +42,7 @@ async def lifespan(_app):
     if os.environ.get("SUBARR_NO_WORKER") != "1":
         engine.start()
     yield
+    engine.shutdown()
 
 
 app = FastAPI(title="Napisync", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
@@ -806,8 +807,9 @@ async def api_welcome_folders(request: Request):
 # ------------------------------------------------------------------ JSON API
 
 @app.get("/api/health")
-def health():
-    return {"status": "ok"}
+async def health():
+    """Asks nobody and waits for nothing: neither the database nor a thread that something slow may hold."""
+    return {"status": "ok"} if engine.alive() else JSONResponse({"status": "the work in the background stands still, see the logs"}, 503)
 
 
 LANE_INFO = {
@@ -979,14 +981,14 @@ async def api_items(request: Request, action: str):
     if not ids:
         return JSONResponse({"error": i18n.t("Sonarr or Radarr doesn't have this title any more. Reload the page.")}, 400)
     if action in ("enable", "disable"):
-        for i in ids:
-            db.x("UPDATE items SET enabled=? WHERE app=? AND item_id=?", (1 if action == "enable" else 0, app_name, i))
+        with db.together():
+            for i in ids:
+                db.x("UPDATE items SET enabled=? WHERE app=? AND item_id=?", (1 if action == "enable" else 0, app_name, i))
+                if action == "disable":
+                    engine.refresh_item(app_name, i)
         if action == "enable":
             for i in ids:
                 engine.enqueue("sync_item", app_name, i)
-        else:
-            for i in ids:
-                engine.refresh_item(app_name, i)
         return {"ok": True}
     if action == "check":  # check every file of these items once (unmonitored: report only)
         for i in ids:
@@ -1785,12 +1787,15 @@ async def fanart(app_name: str, item_id: int):
     return await cover(app_name, item_id, "fanart.jpg", "fanart")
 
 
+_silent = {}       # {app: since when it doesn't answer}
+
+
 def _cover(app_name, item_id, remote, kind):
     """Covers come through Subarr so the Sonarr/Radarr API key never reaches the browser. Cached 7 days."""
     if app_name not in ("sonarr", "radarr"):
         return Response(PLACEHOLDER, media_type="image/svg+xml")
     path = os.path.join(POSTER_DIR, f"{app_name}-{item_id}-{kind}.jpg")
-    if not (os.path.isfile(path) and time.time() - os.path.getmtime(path) < 7 * 86400):
+    if not (os.path.isfile(path) and time.time() - os.path.getmtime(path) < 7 * 86400) and time.time() - _silent.get(app_name, 0) > 60:
         c = arr.client(app_name)
         try:
             r = net.request("GET", f"{c.url}/api/v3/mediacover/{item_id}/{remote}", headers={"X-Api-Key": c.api_key}, timeout=10, limit=15_000_000)
@@ -1799,6 +1804,8 @@ def _cover(app_name, item_id, remote, kind):
                 with open(path + ".tmp", "wb") as fh:
                     fh.write(r.content)
                 os.replace(path + ".tmp", path)
+        except httpx.HTTPError:
+            _silent[app_name] = time.time()       # it doesn't answer: a page full of covers mustn't wait for each
         except Exception:  # noqa: BLE001
             pass
     if os.path.isfile(path):

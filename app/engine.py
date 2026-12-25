@@ -301,12 +301,15 @@ class Engine:
             status = {"in_sync": "in_sync", "mismatch": "bad", **dict.fromkeys(sync.FIXABLE, "out_of_sync")}.get(kind, "review")
         return {"status": status, "detail": f"{v.get('detail') or ''} {why}".strip()}
 
+    thread = None         # the one that runs the job
+
     def stop_current(self):
         """Stop the running task at its next step (a running Whisper is stopped right away)."""
         if self.current is None:
             return False
         self.stopping = True
         asr.backend.cancel()
+        media.stop(self.thread)
         return True
 
     # ------------------------------------------------------------- how far the running job is
@@ -367,13 +370,35 @@ class Engine:
                 return job
             time.sleep(1)
 
+    trouble = None        # since when no job could be run, because of the database or a full disk
+    REST = 5
+
+    def alive(self):
+        """For the health check: do both threads work? It looks at nothing but memory."""
+        names = {t.name for t in threading.enumerate()}
+        return not self.started or ({"subarr-worker", "subarr-scheduler"} <= names and not (self.trouble and time.time() - self.trouble > 120))
+
+    def shutdown(self):
+        """The container is being stopped: what was going on isn't that file's fault (see begun)."""
+        try:
+            if settings.get("_checking"):
+                settings.set("_checking", {})
+        except sqlite3.Error as e:
+            log.warning("couldn't tidy up before stopping: %s", e)
+
     def _worker(self):
         while True:
-            job = self._next_job()
-            self.run_job(job)
+            try:
+                self.run_job(self._next_job())
+                self.trouble = None
+            except Exception as e:  # noqa: BLE001 - the database itself didn't answer: nothing can be noted, but the work goes on
+                self.trouble = self.trouble or time.time()
+                log.error("the queue has to wait: %s: %s", e.__class__.__name__, e)
+                time.sleep(self.REST)
 
     def run_job(self, job):
         self.current, self.current_since, self.stopping = job, time.time(), False
+        self.thread = threading.get_ident()
         self.lane, self.taken = self.taken, "urgent"
         began = time.monotonic()
         through = None
@@ -401,6 +426,7 @@ class Engine:
             log.warning("%s: %s", job, e)
         except Exception as e:  # noqa: BLE001 - never let the worker die
             log.exception("job %s failed", job)
+            self.undo_queued_status(job, say("An error stopped this, see the logs."))      # or it would be tried again every minute
             db.log("error", "Internal error", f"{job[0]}: {e.__class__.__name__}: {e}")
         finally:
             self.current, self.progress, self.stopping, self.lane = None, None, False, "urgent"
@@ -409,11 +435,13 @@ class Engine:
 
     def _scheduler(self):
         time.sleep(5)
-        # generations that were queued before a restart
-        for r in db.q("SELECT app, file_id FROM files WHERE status='gen_queued'"):
-            self.enqueue("generate", r["app"], r["file_id"])
+        queued = False
         while True:
             try:
+                if not queued:        # generations that were queued before a restart
+                    for r in db.q("SELECT app, file_id FROM files WHERE status='gen_queued'"):
+                        self.enqueue("generate", r["app"], r["file_id"])
+                    queued = True
                 self.see_to_searches()
                 self.see_to_orders()
                 interval = max(15, int(settings.get("scan_interval_min") or 360)) * 60
@@ -453,7 +481,8 @@ class Engine:
 
     def look_after_copy(self):
         """The daily copy of the database. One that failed is tried again in an hour."""
-        if now() - float(settings.get("last_backup") or 0) <= DAY or now() < self.next_copy:
+        self.next_copy = min(self.next_copy, now() + 3600)        # the clock may have been ahead
+        if 0 <= now() - float(settings.get("last_backup") or 0) <= DAY or now() < self.next_copy:
             return
         self.next_copy = now() + 3600
         try:
@@ -482,7 +511,21 @@ class Engine:
     def job_list_library(self):
         """Sync Library button: read the titles from Sonarr/Radarr without touching the disks."""
         for app in arr.configured_apps():
-            self.sync_library(app, touch=False)
+            self.asked_well(app, self.sync_library, app, touch=False)
+
+    @staticmethod
+    def asked_well(app, fn, *args, **kw):
+        """Do something with what Sonarr or Radarr says. False: that one is down or talks nonsense; the other one isn't to blame."""
+        try:
+            fn(*args, **kw)
+            return True
+        except arr.ArrError as e:
+            db.log("error", "Sonarr/Radarr error", str(e))
+            log.warning("%s: %s", app, e)
+        except (KeyError, TypeError, ValueError, AttributeError) as e:
+            log.exception("%s gave an answer that makes no sense", app)
+            db.log("error", "Sonarr/Radarr error", say("{app} gave an answer that makes no sense ({e}). Nothing was changed.", app=app.title(), e=f"{e.__class__.__name__}: {e}"))
+        return False
 
     def job_confirm_removal(self, app):
         self.sync_library(app, touch=False, confirmed=True)
@@ -491,7 +534,8 @@ class Engine:
         away = set()
         for app in arr.configured_apps():
             self.checkpoint()
-            self.sync_library(app)
+            if not self.asked_well(app, self.sync_library, app):
+                continue
             self.look_after_nodub(app)
             for it in db.q("SELECT item_id, path FROM items WHERE app=? AND enabled=1 ORDER BY sort_title", (app,)):
                 self.checkpoint()
@@ -500,8 +544,8 @@ class Engine:
                     continue
                 try:
                     self.sync_files(app, it["item_id"])
-                except arr.ArrError as e:
-                    log.warning("sync of %s %s failed: %s", app, it["item_id"], e)
+                except (arr.ArrError, KeyError, TypeError, ValueError, AttributeError) as e:
+                    log.warning("sync of %s %s failed: %s: %s", app, it["item_id"], e.__class__.__name__, e)
                 except library.LibraryOffline as e:
                     away.add(e.root)
         for root in away:
@@ -1185,7 +1229,12 @@ class Engine:
                     continue
                 self.at(app, f, "check", lang=code)
                 with languages.using(code):
-                    self.check_language(app, file_id, manual and lang in (None, code), forced)
+                    try:
+                        self.check_language(app, file_id, manual and lang in (None, code), forced)
+                    except media.CantRead as e:       # no signature: the next scan tries again
+                        self.require_library(item)
+                        self._set(app, file_id, status="error", sig=None, last_check=now(), detail=say("ffmpeg couldn't read the sound ({e}), so nothing is known about these subtitles. Napisync tries again with the next scan.", e=e))
+                        self.refresh_item(app, f["item_id"])
             self.settle(app, file_id)       # one measured before the others can now be compared with them
         finally:
             unsure, self.unsure = self.unsure, None
@@ -1606,9 +1655,19 @@ class Engine:
         return subs.parse(subs.decode(data), src["fmt"])
 
     def clip_fn(self, local, audio_n):
+        failed = 0
+
         def clip(start, length):
+            nonlocal failed
             self.checkpoint()
-            return media.audio(local, audio_n, start, length)
+            try:
+                return media.audio(local, audio_n, start, length, strict=True)
+            except media.CantRead:
+                self.checkpoint()       # stopped by you?
+                failed += 1
+                if failed >= 3:         # one damaged place is no reason to give up
+                    raise
+                return media.NOTHING
         return clip
 
     def quick_check(self, sub, ch, duration, anime, original):

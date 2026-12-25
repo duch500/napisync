@@ -4,6 +4,7 @@ import os
 import posixpath
 import re
 import secrets
+import sqlite3
 import time
 from datetime import datetime, timedelta
 from functools import lru_cache
@@ -203,16 +204,20 @@ def local_names():
     return {n for n in (re.sub(r"[:/].*$", "", n).strip(".") for n in names) if n}
 
 
-_secrets = None
+_secrets, _last_secrets = None, []
 
 
 def secret_values():
     """What must never show up in a log. Kept in memory: every log line asks."""
-    global _secrets
+    global _secrets, _last_secrets
     if _secrets is None:
-        vals = [str(get(k) or "") for k in SECRET_KEYS]
-        vals += [u.strip() for u in (get("notify_urls") or "").splitlines()]   # Apprise puts tokens in its URLs
+        try:
+            vals = [str(get(k) or "") for k in SECRET_KEYS]
+            vals += [u.strip() for u in (get("notify_urls") or "").splitlines()]   # Apprise puts tokens in its URLs
+        except sqlite3.Error:        # the database doesn't answer: that has to be possible to log, and the keys are the ones from before
+            return _last_secrets
         _secrets = sorted((v for v in vals if len(v) >= 6), key=len, reverse=True)
+        _last_secrets = _secrets
     return _secrets
 
 

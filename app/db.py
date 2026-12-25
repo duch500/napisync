@@ -119,6 +119,14 @@ _conn = None
 _together = False
 
 
+def _remove(path):
+    for end in ("", "-journal", "-wal", "-shm"):
+        try:
+            os.remove(path + end)
+        except OSError:
+            pass
+
+
 def _copy_before_migration(c, version):
     """A checked copy of the whole database. Not one of the nightly ones: the last KEEP_COPIES stay."""
     folder = os.path.join(CONFIG_DIR, "backups")
@@ -129,12 +137,14 @@ def _copy_before_migration(c, version):
     while os.path.exists(dest):
         n += 1
         dest = os.path.join(folder, f"{name}-{n}.db")
-    b = sqlite3.connect(dest)
+    b, ok = sqlite3.connect(dest), None
     try:
         c.backup(b)
         ok = b.execute("PRAGMA integrity_check").fetchone()[0]
     finally:
         b.close()
+        if ok is None:         # half a copy: a container that starts over and over would fill the disk with them
+            _remove(dest)
     if ok != "ok":
         raise MigrationError(say("The database copy {dest} is damaged ({ok}).", dest=dest, ok=ok))
     return dest
@@ -157,6 +167,10 @@ def _migrate(c):
             c.execute("COMMIT")
         except Exception as e:
             c.execute("ROLLBACK")
+            earlier = sorted(p for p in os.listdir(os.path.dirname(copy)) if p.startswith(f"przed-migracja-v{version}-")) if copy else []
+            if len(earlier) > 3:        # it failed before, too, and changed nothing: the first copies are enough
+                _remove(copy)
+                copy = os.path.join(os.path.dirname(copy), earlier[0])
             raise MigrationError(say("Database migration {x} failed and was rolled back: {x2}. ", x=n, x2=e)
                                  + (say("The copy from before the migration: {copy}", copy=copy) if copy else "")) from e
 

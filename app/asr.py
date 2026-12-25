@@ -186,6 +186,8 @@ class WhisperBackend:
             except OSError:
                 pass
 
+    PATIENCE = 1200       # seconds for one short clip, loading or downloading the model included
+
     def _call(self, cmd, arg):
         with self._lock:
             self.busy, self._cancel = True, False
@@ -195,6 +197,9 @@ class WhisperBackend:
                         self._start()
                     try:
                         self._conn.send((cmd, arg))
+                        if not self._conn.poll(None if arg.get("full") else self.PATIENCE):
+                            self._proc.kill()
+                            raise OSError("no answer")
                         status, res = self._conn.recv()
                         break
                     except (EOFError, OSError, BrokenPipeError):
