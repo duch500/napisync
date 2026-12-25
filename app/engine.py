@@ -375,7 +375,9 @@ class Engine:
 
     trouble = None        # since when no job could be run, because of the database or a full disk
     REST = 5
-    AGAIN = ("check", "check_now", "check_once", "fix_now", "full_scan", "list_library", "sync_item", "hook_item")     # no harm done twice
+    quiet = False         # an unmonitored title is only being looked at: no notices
+    halfway = None        # an undo that the database interrupted: maybe the file is back already
+    AGAIN = ("restore", "check", "check_now", "check_once", "fix_now", "full_scan", "list_library", "sync_item", "hook_item")     # no harm done twice
 
     def alive(self):
         """For the health check: do both threads work? It looks at nothing but memory."""
@@ -399,6 +401,8 @@ class Engine:
                 self.trouble = None
             except Exception as e:  # noqa: BLE001 - the database itself didn't answer: nothing can be noted, but the work goes on
                 self.trouble = self.trouble or time.time()
+                if job and job[0] == "restore":
+                    self.halfway = job
                 if job and job[0] in self.AGAIN and isinstance(e, sqlite3.Error):
                     self.put_first(job, self.lane_of(job))
                 log.error("the queue has to wait: %s: %s", e.__class__.__name__, e)
@@ -1230,6 +1234,7 @@ class Engine:
         if item.get("enabled") or manual or forced:
             judged = self.judged(app, f, original)
             langs = [c for c in langs if c not in judged]
+        self.quiet = not item.get("enabled") and not manual       # only reported: no notices
         self.unsure = []      # results that need you: said at the end, when the other languages have had their say
         try:
             for code in sorted(langs, key=lambda c: (c != original, c not in langs[:2], c == languages.home())):
@@ -1737,19 +1742,20 @@ class Engine:
             other = languages.name(code)
             w = sync.compare(ref, gap, sub, target, duration, cfg(), v["windows"])
             decided = w["kind"] in ("in_sync",) + sync.FIXABLE
-            if w["kind"] == "cut" and code in self.strong and self.other_cut(code, w):
-                continue
-            if w.get("part") and code in self.strong and v["kind"] != "mismatch":
-                part, detail = w["part"], w["detail"]
-                offs = self.heard_there(code, part["at"])        # which of the two is it?
-                off = next((x for x in offs if abs(x) > sync.STRAY and abs(part["gap"] + x) <= sync.STRAY), None)
-                if off is not None and self.blame(code, part["at"], off):
-                    w = part["whole"]          # the other one: these are right there, too
-                    decided = True
-                else:
-                    if len(offs) > 1 and all(abs(x) <= sync.STRAY for x in offs):
+            if code in self.strong and v["kind"] != "mismatch" and (w.get("part") or w["kind"] == "cut"):
+                theirs, left = self.whose(code, w)
+                blamed = bool(theirs) and self.blame(code, *theirs[0])
+                whole = w["part"]["whole"] if w.get("part") else None
+                if blamed and not left:          # all of it is the other one's doing: these are right there, too
+                    if not whole or whole["kind"] == "cut":       # compared with those, they can't be judged
+                        continue
+                    w, decided = whole, True
+                elif theirs or whole:
+                    part = left[0] if left else w["part"] if whole else {"at": theirs[0][0], "detail": self.not_sure(theirs[0][0])}
+                    at, detail = part["at"], part["detail"]
+                    if part.get("these"):
                         detail = detail.replace("That part of one of the two subtitles may", "That part of these subtitles may")
-                    return {**v, "kind": "review", "firm": False, "ref": code, "around": part["at"],
+                    return {**v, "kind": "review", "firm": False, "ref": code, "around": at,
                             "detail": say("Compared with the subtitles: {name}. {detail}", name=other, detail=detail)}
             if v["kind"] in ("review", "unclear"):
                 if decided:
@@ -1800,22 +1806,31 @@ class Engine:
             log.warning("can't listen to %s around %d s: %s", local, at, e)
         return out
 
-    def other_cut(self, code, w):
-        """These subtitles seem to come from another cut than the ones they were compared with. Is it those that have a part in
-        the wrong place? Then they are named, and tell nothing about these."""
-        duration, ends = (self.place or (0, 0, 0, 0))[3], []
-        start = 0.0
-        for s in w["segments"]:
-            end = duration if s["until"] is None else s["until"] - s["offset"]
-            ends.append((end - start, start, end, s["offset"]))
-            start = end
-        rest = max(ends)[3]          # the longest stretch is the measure
-        for _, a, b, offset in ends:
-            if abs(offset - rest) > sync.STRAY:
-                for off in self.heard_there(code, (a + b) / 2):
-                    if abs(off) > sync.STRAY and abs(offset - rest + off) <= sync.STRAY and self.blame(code, (a + b) / 2, off):
-                        return True
-        return False
+    @staticmethod
+    def not_sure(at):
+        return f"Around {int(at // 60)}:{int(at % 60):02d} one of the two subtitles comes from another cut, and it isn't certain which."
+
+    def whose(self, code, w):
+        """These subtitles and another language's differ in some parts. Listen there: ([(when, how far the others are off)] of those
+        parts that are the others' doing, and the rest: {at, detail, these: the others are right there})."""
+        places, whole = list((w.get("part") or {}).get("places") or ()), (w.get("part") or {}).get("whole") or w
+        if whole["kind"] == "cut":
+            duration, ends, start = (self.place or (0, 0, 0, 0))[3], [], 0.0
+            for s in whole["segments"]:
+                end = duration if s["until"] is None else s["until"] - s["offset"]
+                ends.append((end - start, (start + end) / 2, s["offset"]))
+                start = end
+            rest = max(ends)[2]          # the longest stretch is the measure
+            places += [{"at": at, "gap": x - rest, "detail": self.not_sure(at)} for _, at, x in ends if abs(x - rest) > sync.STRAY]
+        theirs, left = [], []
+        for p in places:
+            offs = self.heard_there(code, p["at"]) if len(theirs) + len(left) < 5 else []
+            off = next((x for x in offs if p["gap"] is not None and abs(x) > sync.STRAY and abs(p["gap"] + x) <= sync.STRAY), None)
+            if off is not None:
+                theirs.append((p["at"], off))
+            else:
+                left.append({**p, "these": len(offs) > 1 and all(abs(x) <= sync.STRAY for x in offs)})
+        return theirs, left
 
     def blame(self, code, at, off):
         """The language the others were compared with has a part that is off itself. False: you rated it, so it stays as it is."""
@@ -1823,13 +1838,16 @@ class Engine:
         r = results.rows(app, file_id)[code]
         if results.judged(r):
             return False
-        detail = say("Around {time} these subtitles are {sec} off, unlike in the rest of the film. That part may come from another cut.",
-                     time=f"{int(at // 60)}:{int(at % 60):02d}", sec=f"{off:+.2f}s")
-        was = self.told.get(code) or {}
+        was, time_ = self.told.get(code) or {}, f"{int(at // 60)}:{int(at % 60):02d}"
+        if was.get("kind") == "cut" and r["status"] not in OK_STATES:       # they were compared as they'd be after the fix
+            detail = say("Around {time} that correction would be {sec} off, so it isn't certain.", time=time_, sec=f"{off:+.2f}s")
+        else:
+            detail = say("Around {time} these subtitles are {sec} off, unlike in the rest of the film. That part may come from another cut.",
+                         time=time_, sec=f"{off:+.2f}s")
         if was.get("kind") in sync.FIXABLE and r["status"] not in OK_STATES:          # still so: that has to be said as well
             detail = f"{was['detail']} {detail}"
         f = db.q1("SELECT f.item_id, f.label, i.title FROM files f JOIN items i ON i.app=f.app AND i.item_id=f.item_id WHERE f.app=? AND f.file_id=?", (app, file_id))
-        if self.unsure is not None and f:
+        if self.unsure is not None and f and not self.quiet:
             self.unsure.append((code, app, f["item_id"], file_id, f"{f['title']} {f['label'] if app == 'sonarr' else ''}".strip(), detail))
         with languages.using(code):
             self._set(app, file_id, status="review", detail=detail, verdict=json.dumps({**(db.jload(r["verdict"], {}) or {}), "kind": "review", "firm": False, "around": at, "detail": detail}))
@@ -3140,9 +3158,13 @@ class Engine:
         f = db.q1("SELECT * FROM files WHERE app=? AND file_id=?", (at[0], at[2]))
         local = settings.map_path(f["path"]) if f else None
         sig = local_sig(local) if f else None
+        halfway, self.halfway = self.halfway, None
         try:
+            if halfway and halfway[1] == change_id and ch.get("status") == "restored":
+                force = None         # done before the database failed; only the result wasn't noted
             with writer.undoing():   # you clicked Restore: allowed in dry run
-                writer.restore(change_id, force, batch)
+                if force is not None:
+                    writer.restore(change_id, force, batch)
         except (writer.CantRestore, writer.Changed, OSError) as e:
             why = writer.STALE if isinstance(e, writer.Changed) else (e.strerror or str(e)) if isinstance(e, OSError) else str(e)
             db.log("error", say("The change wasn't undone"), f"{os.path.basename(ch.get('path') or '')}: {why}", *at)

@@ -12,7 +12,7 @@ import time
 from tests import helpers as T
 from tests.helpers import CFG, MEDIA, check, db, engine, movie, settings, state
 
-from app import arr, asr, bazarr, main, media, results  # noqa: E402
+from app import arr, asr, bazarr, main, media, results, writer  # noqa: E402
 
 os.environ["SUBARR_SEARCH_ROOTS"] = MEDIA
 EN = T.talk(1500)
@@ -245,7 +245,7 @@ for _ in range(50):
 time.sleep(.3)
 check(not engine.queue_size() and health() == 200, "...and once there's room again, the queue moves on by itself")
 # a job that already did its work isn't done twice; one that only measures is
-for job, again in (("restore", 0), ("check_now", 1)):
+for job, again in (("cleanup", 0), ("check_now", 1)):
     ran = []
 
 
@@ -264,11 +264,49 @@ for job, again in (("restore", 0), ("check_now", 1)):
 
     real, db.log = getattr(engine, "job_" + job), silent
     setattr(engine, "job_" + job, once)
-    engine.enqueue(job, *((1,) if job == "restore" else ("radarr", 1)))
+    engine.enqueue(job, *(() if job == "cleanup" else ("radarr", 1)))
     time.sleep(1.5)
     setattr(engine, "job_" + job, real)
     db.log = log
     check(sum(ran) == 1 + again, f"{job} interrupted by the database: run {sum(ran)}x")
+# undoing: the file is back, then the database fails before the result is noted
+movie(9, T.mkv(f"{MEDIA}/9/F.mkv", [("eng", 1, "")], seconds=12))
+p = T.write(f"{MEDIA}/9/F.en.srt", [(5, 7, "one"), (9, 11, "two")])
+settings.set("dry_run", False)
+was = open(p, encoding="utf-8").read()
+writer.save("radarr", 9, 9, "retime", p, was.replace("00:00:05", "00:00:06"), lang="eng")
+cid = db.q1("SELECT MAX(id) AS id FROM changes")["id"]
+for early in (True, False):
+    fails, target, name = [], (writer, "restore") if early else (results, "change"), "undo"
+    real = getattr(*target)
+
+
+    def fails_once(*a, **k):
+        if not fails:         # noqa: B023
+            fails.append(1)   # noqa: B023
+            raise sqlite3.OperationalError("database or disk is full")
+        return real(*a, **k)  # noqa: B023
+
+
+    def silent_once(*a, **k):
+        if len(fails) == 1:   # noqa: B023
+            fails.append(2)   # noqa: B023
+            raise sqlite3.OperationalError("database or disk is full")
+        return log(*a, **k)
+
+
+    setattr(*target, fails_once)
+    db.log = silent_once
+    engine.enqueue("restore", cid)
+    time.sleep(1.5)
+    setattr(*target, real)
+    db.log = log
+    rows = [(r["kind"], r["status"]) for r in db.q("SELECT kind, status FROM changes WHERE file_id=9 ORDER BY id")]
+    said = db.q1("SELECT kind, title FROM activity WHERE file_id=9 ORDER BY id DESC")
+    check(open(p, encoding="utf-8").read() == was and results.rows("radarr", 9)["eng"]["status"] == "ignored" and said["title"] == "Restored original subtitle",
+          f"undoing interrupted {'before' if early else 'after'} the file was back: finished once the database answers -> {rows}, {said}")
+    writer.save("radarr", 9, 9, "retime", p, was.replace("00:00:05", "00:00:06"), lang="eng")
+    cid = db.q1("SELECT MAX(id) AS id FROM changes")["id"]
 engine.alive, alive = lambda: False, engine.alive
 check(health() == 503, "a dead thread is said to be one")
 engine.alive = alive

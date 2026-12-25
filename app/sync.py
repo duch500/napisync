@@ -448,6 +448,23 @@ class Checker:
             self.windows.append(win)
 
     def run(self):
+        return self.strange(self.judge())
+
+    def strange(self, v):
+        """v, unless two spots next to each other had talking that isn't in these subtitles at all: a few good spots elsewhere
+        don't speak for that part."""
+        if v["kind"] not in ("in_sync", "offset"):
+            return v
+        before = None
+        for w in sorted((w for w in self.windows if w["status"] in ("ok", "nomatch")), key=lambda w: w["t"]):
+            if w["status"] == "nomatch" and before:
+                a, b = (f"{int(t // 60)}:{int(t % 60):02d}" for t in (before["t"], w["t"]))
+                return {**verdict("review", f"Between {a} and {b} what is said isn't in these subtitles, although they match elsewhere. "
+                                  "That part may be from another film or cut.", self), "strange": True, "around": w["t"]}
+            before = w if w["status"] == "nomatch" else None
+        return v
+
+    def judge(self):
         if len(self.cues) < 10:
             return verdict("review", "This subtitle has too few dialogue lines to check.", self)
         self.sample(self.cfg.clips)
@@ -790,6 +807,7 @@ def line_gap(ref, mine, t0, length, search):
 
 SCAN = (60.0, 90.0)         # seconds in one stretch when the whole film is compared: short ones see more, long ones where few people talk
 UNSEEN = 12                 # this many lines in a row that nothing speaks for: some two minutes of a film
+STRANGE = 30, .1, .4        # ...and this many, this share of all, with this little in common (0: by chance, 1: like the rest): that part doesn't belong here
 MOST_PAIRS = 4_000_000      # some 100 by 200 lines in a real film; every pair takes memory
 CONTRADICTION = 0.6  # the audio and the other subtitle may differ by this much (seconds): both are measured roughly
 TOGETHER = 0.3      # line starts this close (seconds) count as the same moment
@@ -873,38 +891,86 @@ class LineChecker(Checker):
             left = rest + (v["offset"] or 0.0) if v["kind"] == "in_sync" else rest
             return abs(rest) > STRAY and (left > late + PLAIN or left < -early - PLAIN)
         self.odd = any(off(t, x) for _, gaps in scans for t, x in gaps)
+        places = []       # every part that is off: [when, how far]
         for stretch, (t, x), (t2, y) in ((s, a, b) for s, gaps in scans for a, b in zip(gaps, gaps[1:])):
-            if off(t, x) and off(t2, y) and abs(x - y) <= TOGETHER and t2 - t <= stretch:
-                at = (t + t2) / 2
-                break
-        else:
+            if off(t, x) and off(t2, y) and abs(x - y) <= TOGETHER and t2 - t <= stretch and not (
+                    # far away: maybe only a scene with a similar rhythm, while the lines are where they should be
+                    abs(x) > 30 and self.common(np.abs(self.there - (t + t2) / 2) <= stretch / 2) > .5):
+                places.append(((t + t2) / 2, x))
+        if not places:
             for w in heard:
                 t = w["at"] + w["len"] / 2
                 # half a minute away: the rhythm of speech was matched with another scene, that happens
                 if w["status"] == "ok" and APART < abs(x := w["offset"] - moved_at(v, t)) < 30 and not \
                         any(abs(g) <= STRAY for s, gaps in scans for u, g in gaps if abs(u - t) <= s / 2):
-                    at = t
+                    places.append((t, x))
                     break
+        alone = self.alone() if v["kind"] == "in_sync" else None
+        if not places and not alone:
+            return v
+        found, runs = [], []
+        for at, x in sorted(places):          # the same part was seen by several stretches: its middle is the best place to listen
+            run = next((r for r in runs if at - r[-1][0] <= 2 * SCAN[-1] and abs(x - r[-1][1]) <= STRAY), None)
+            if run:
+                run.append((at, x))
             else:
-                return v
-        rest = moved_at(v, at) or 0.0
-        return {**verdict("review", f"Around {int(at // 60)}:{int(at % 60):02d} the gap is {x + rest:+.2f}s, unlike in the rest of the film "
-                          f"({rest:+.2f}s). That part of one of the two subtitles may come from another cut.", self),
-                "part": {"at": at, "gap": x, "whole": v}}
+                runs.append([(at, x)])
+        for run in runs:
+            at, x = run[len(run) // 2]
+            rest = moved_at(v, at) or 0.0
+            found.append({"at": at, "gap": x, "detail": f"Around {int(at // 60)}:{int(at % 60):02d} the gap is {x + rest:+.2f}s, unlike in the rest of the film "
+                          f"({rest:+.2f}s). That part of one of the two subtitles may come from another cut."})
+        if alone and not places:
+            a, b = (f"{int(t // 60)}:{int(t % 60):02d}" for t in alone)
+            found.append({"at": sum(alone) / 2, "gap": None, "detail": f"Between {a} and {b} the lines don't fall together, unlike in the rest of the film. "
+                          "That part of one of the two subtitles may come from another cut."})
+        return {**verdict("review", found[0]["detail"], self), "part": {**found[0], "places": found, "whole": v}}
 
     def unseen(self):
         """Is there a longer part of these subtitles for which no comparison speaks? Then a correction may be right, but it isn't
         certain: a scene could be hidden there that was in its place all along."""
+        a, b = self.silent()
+        return b - a >= UNSEEN
+
+    def silent(self):
+        """The longest run of lines that no stretch speaks for: (first, one after the last)."""
         seen = np.zeros(self.there.size, dtype=bool)
         for stretch, gaps in self.scans:
             for t, rest in gaps:
                 if abs(rest) <= STRAY:
                     seen |= np.abs(self.there - t) <= stretch / 2
-        run = most = 0
-        for x in seen:
-            run = 0 if x else run + 1
-            most = max(most, run)
-        return most >= UNSEEN
+        most, start = (0, 0), 0
+        for i, x in enumerate(seen):
+            if x:
+                start = i + 1
+            elif i + 1 - start > most[1] - most[0]:
+                most = (start, i + 1)
+        return most
+
+    def common(self, some):
+        """What these lines have in common with the other subtitles where they are: 0 as much as by chance, 1 as much as the rest."""
+        ref = self.ref - self.gap
+        if not some.any() or some.all():
+            return 1.0
+
+        def near(t):
+            i = np.clip(np.searchsorted(ref, t), 1, ref.size - 1)
+            return float((np.minimum(np.abs(t - ref[i - 1]), np.abs(t - ref[i])) <= STRAY).mean())
+        chance = statistics.mean(near(self.there[some] + x) for x in (-23, -17, -11, 11, 17, 23))
+        return (near(self.there[some]) - chance) / max(.05, near(self.there[~some]) - chance)
+
+    def alone(self):
+        """A long run of lines that have no more to do with the other subtitles than chance would have it, as (from, to) in seconds,
+        or None. A loose translation, too, can have a long run no stretch speaks for, but its lines are still close to theirs."""
+        a, b = self.silent()
+        many, share, common = STRANGE
+        if b - a < max(many, share * self.there.size) or b - a == self.there.size:
+            return None
+        run = np.zeros(self.there.size, dtype=bool)
+        run[a:b] = True
+        if self.common(run) >= common:
+            return None
+        return float(self.there[a]), float(self.there[b - 1])
 
     def find_cuts(self, *a, **kw):
         self.probing = True

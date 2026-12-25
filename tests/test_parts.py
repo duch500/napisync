@@ -163,6 +163,42 @@ a, b = film(25, lambda t: 1.5 + 4 * (560 < t < 680), PL, False, ["fix_now"])
 check("1,51" in T.shown(a["eng"]["detail"]) and "Około" in T.shown(a["eng"]["detail"]), f"late as a whole and a part that is off: both are said -> {T.shown(a['eng']['detail'])}")
 check("1,51" not in T.shown(b["eng"]["detail"]) and "Około" in T.shown(b["eng"]["detail"]), f"...once it's re-timed, only the part is left -> {T.shown(b['eng']['detail'])}")
 
+# two parts of the English are off, the Polish are good; and both have one
+off = lambda t: -3 * (531 < t < 742) + 2 * (1264 < t < 1395)        # noqa: E731
+a, b = film(27, off, rough(10), True, ["fix_now"])
+now = subs.parse(open(f"{MEDIA}/27/F.pl.srt", encoding="utf-8").read())
+check(a["pol"]["status"] != "out_of_sync" and b["pol"]["status"] != "fixed" and all(abs(c.start - x[0]) < .02 for c, x in zip(now.cues, rough(10))),
+      f"two parts of the English are off: good Polish aren't “corrected” by them -> {a['pol']['status']}, {b['pol']['status']}, {b['eng']['status']}")
+r = film(28, lambda t: 4 * (554 < t < 708), sorted((a + 3 * (902 < a < 1062), b + 3 * (902 < a < 1062), t) for a, b, t in rough(15)), True)[0]
+check(r["pol"]["status"] in ("review", "out_of_sync"), f"each has a part of its own that is off: neither is green because of the other -> {r['pol']['status']} {T.shown(r['pol']['detail'])[:170]}; {r['eng']['status']}")
+
+# the end comes from another film
+other = [(a, b, f"Inna kwestia {t}") for a, b, t in T.talk(1500, 77)]
+for share in (.8, .6):
+    r = film(29, lambda t: 0.0, [x for x in rough(3) if x[0] < 1500 * share] + [x for x in other if x[0] >= 1500 * share], True)[0]
+    check(r["pol"]["status"] == "review" and r["eng"]["status"] == "in_sync", f"the last {1 - share:.0%} of the Polish belong to another film -> {r['pol']['status']} {T.shown(r['pol']['detail'])[:170]}")
+    for minutes in (45, 100):
+        said, strange = long_talk(minutes, 3), long_talk(minutes, 33)
+        kw = heard(said, minutes)
+        lines = [x for x in said if x[0] < minutes * 60 * share] + [x for x in strange if x[0] >= minutes * 60 * share]
+        v = sync.check(kw.pop("clip_fn"), sub_of(lines), "eng", "eng", minutes * 60, CFG, **kw)
+        check(v["kind"] != "in_sync" or share == .8, f"...by the words, {minutes} minutes -> {v['kind']} {v['detail'][:120]}")
+
+loud = 0        # loose translations: many lines missing or added, starts that wander
+for s in range(40):
+    r = random.Random(s)
+    ref = T.talk(1500, s + 1)
+    lines = [(a + d, b + d, t) for a, b, t in ref if r.random() > .4 for d in [r.gauss(.1, .3)]] + [(x, x + 1.5, "(noise) here") for _, b, _ in ref if r.random() < .3 for x in [b + r.uniform(.1, 6)]]
+    loud += "part" in sync.compare(sub_of(ref), 0.0, sub_of(sorted(lines)), "pol", 1500, CFG)
+check(not loud, f"loose translations of the right film aren't taken for another film's -> {loud} of 40")
+
+# an unmonitored title is only reported on
+seen = db.q1("SELECT COUNT(*) AS n FROM activity WHERE kind='review'")["n"]
+db.x("UPDATE items SET enabled=0 WHERE item_id=25")
+engine.enqueue("check_once", "radarr", 25)
+T.drain()
+check(db.q1("SELECT COUNT(*) AS n FROM activity WHERE kind='review'")["n"] == seen, "an unmonitored film: a part that is off is only shown on its page")
+
 # ------------------------------------------------------------------ another film's subtitles, and a rough measurement far away
 for minutes in (100, 160):
     said, other = long_talk(minutes, 3), long_talk(minutes, 33)

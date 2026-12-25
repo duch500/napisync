@@ -368,6 +368,21 @@ for path in (gone, there):
     except OSError:
         said.append("refused")
 os.remove = os.unlink = remove
+lstat = os.lstat
+
+
+def away(path, *_a, **_k):
+    raise OSError(errno.ESTALE, "Stale file handle", path)
+
+
+os.remove = os.unlink = os.lstat = away
+try:
+    writer._gone(there)
+    check(False, "a disk that doesn't answer isn't taken for a file that is gone")
+except OSError as e:
+    check(e.errno == errno.ESTALE, "a disk that doesn't answer isn't taken for a file that is gone")
+os.remove = os.unlink = remove
+os.lstat = lstat
 check(said == ["fine", "refused"], f"taking away what isn't there is fine on a read-only disk, what is there is refused -> {said}")
 os.remove(there)
 
