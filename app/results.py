@@ -72,10 +72,16 @@ def why_failed(app, file_id, lang):
     return {"at": at, "why": why} if time.time() - at < FAILED_DAYS * 86400 else None
 
 
+before_queued = {}        # {(app, file id, language): (status, detail)} from before you had it replaced, until a restart
+
+
 def change(app, file_id, lang=None, when=None, **kw):
     """Same, for one language or all of them, only where the status is one of `when`. Returns the languages changed."""
-    hit = [code for code, r in rows(app, file_id).items()
+    found = rows(app, file_id)
+    hit = [code for code, r in found.items()
            if (lang is None or code == lang) and (when is None or r["status"] in when)]
+    if kw.get("status") in QUEUED:
+        before_queued.update({(app, file_id, code): (found[code]["status"], found[code]["detail"]) for code in hit if found[code]["status"] not in QUEUED})
     for code in hit:
         put(app, file_id, code, **kw)
     return hit

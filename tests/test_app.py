@@ -942,6 +942,7 @@ with TestClient(app, base_url="http://localhost") as c:
 
     # ---- Tasks page: see, edit and cancel what's queued
     drain()
+    before = {n: fstat(n)["status"] for n in (2, 3)}
     c.post("/api/files/generate", headers=H, json={"app": "sonarr", "ids": [102, 103]})
     engine.enqueue("check", "sonarr", 104)
     st = c.get("/api/tasks", headers=H).json()
@@ -961,12 +962,12 @@ with TestClient(app, base_url="http://localhost") as c:
     check(st["lanes"][0]["jobs"][0]["id"] == chk["id"], "Run next puts a check at the front")
     c.post("/api/tasks/cancel", headers=H, json={"ids": [gens[0]["id"]]})
     f2 = fstat(2)
-    check(engine.queue_size() == 2 and f2["status"] in ("bad", "missing"),
-          f"cancelling a generation puts the file back -> {f2['status']}")
+    check(engine.queue_size() == 2 and f2["status"] == before[2],
+          f"cancelling a generation puts the file back -> {f2['status']}, it was {before[2]}")
     c.post("/api/tasks/cancel", headers=H, json={"kind": "check"})
     check(engine.queue_size() == 1, "cancel all of one kind")
     c.post("/api/tasks/cancel", headers=H, json={"all": True})
-    check(engine.queue_size() == 0 and fstat(3)["status"] in ("bad", "missing"), "Cancel all empties the queue")
+    check(engine.queue_size() == 0 and fstat(3)["status"] == before[3], f"Cancel all empties the queue -> {fstat(3)['status']}, it was {before[3]}")
     # Stop: the running check stops at its next audio clip
     from app.engine import Cancelled
     calls = []

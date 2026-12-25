@@ -37,7 +37,7 @@ Kilku rzeczy nie da się cofnąć: usunięcia kopii, wpisu na czarnej liście Ba
 
 Napisync słucha kilku miejsc w różnych częściach filmu, domyślnie pięciu. Gdy dźwięk i napisy są w tym samym języku, model rozpoznawania mowy Whisper zapisuje, co mówią aktorzy, a Napisync porównuje słowa i ich czasy. Gdy języki są różne, porównuje rytm mowy z chwilami, w których napisy są na ekranie. Z różnic wynika, czy napisy pasują, są przesunięte, rozjeżdżają się, czy są do innej wersji. Jeśli sam dźwięk nie wystarczy, Napisync może porównać napisy ze zgodnymi napisami w innym języku, a to, co nadal jest niepewne, trafia do „Do oceny”.
 
-Te miejsca nie obejmują początku i końca filmu, po około 15%. Jeśli tylko tam napisy się nie zgadzają, Napisync tego nie zauważy.
+Kilka miejsc to tylko próbka. Gdy nie zgadza się mały fragment filmu, na przykład jedna scena albo pierwsze minuty, mogą go przeoczyć. Jeśli są zgodne napisy w drugim języku, Napisync porównuje też wszystkie kwestie od początku do końca, a taki fragment trafia do „Do oceny”.
 
 Whisper działa na Twoim komputerze. Model `small` jest już w obrazie.
 

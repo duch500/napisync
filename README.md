@@ -37,7 +37,7 @@ Some things can't be undone: deleting the copies, an entry on Bazarr's blacklist
 
 Napisync listens to a few spots spread over the video, five by default. When the audio and the subtitles are in the same language, the Whisper speech recognition model writes down what is said, and Napisync compares the words and their times. When the languages differ, it compares the rhythm of speech with the moments when subtitles are on screen. The differences show whether the subtitles fit, are shifted, drift, or belong to another version. If the audio isn't enough, Napisync can compare them with subtitles in another language that are in sync; what is still uncertain goes to “Needs review”.
 
-The spots don't cover the beginning and the end of a video, about 15% each. If only those parts are off, Napisync won't notice.
+A few spots are a sample. When only a small part of a video is off, for example one scene or the first few minutes, they can miss it. With subtitles in a second language that are in sync, Napisync also compares all the lines from beginning to end, and such a part goes to “Needs review”.
 
 Whisper runs on your own computer. The model `small` is already in the image.
 

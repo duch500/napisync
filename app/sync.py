@@ -208,6 +208,8 @@ def window_offset_timing(regions, cues, t0, length, search):
 READ_SPOTS = 8           # fewer spots than this aren't read this way
 JUMP_WINS = 0.9          # a jump has one number more to play with, so it has to fit better than any ratio by this much
 FREE_WINS = 0.85         # the same for a ratio nobody knows
+PLAIN = 0.15             # a spot this far beyond the limits, with lines that agree, isn't rough measuring: that part is off
+STEP_WINS = 0.5          # rough spots fit one step at most this badly, compared with a drift: then it's no drift
 STRAY = 0.5              # a spot this far (seconds) from what the whole says doesn't belong to it
 APART = 1.0              # ...and this far, with lines that agree with each other, it's no noise: that part of the film is off
 
@@ -223,9 +225,9 @@ def _fit(spots, ratio):
     return _misfit(left, mid) / left.size, mid
 
 
-def _guess(spots):
+def _guess(spots, ratios=RATIOS):
     """The explanation that fits best: ("ratio", value) or ("jump", time between two spots)."""
-    bad, ratio = min((_fit(spots, r)[0], r) for r in RATIOS)
+    bad, ratio = min((_fit(spots, r)[0], r) for r in ratios)
     jump = None
     for k in range(2, len(spots) - 1):
         parts = [np.concatenate([o for _, o in side]) for side in (spots[:k], spots[k:])]
@@ -239,13 +241,15 @@ def _guess(spots):
     return "ratio", ratio
 
 
-def read_lines(good):
+def read_lines(good, length=None):
     """What all matched lines together say: ("ratio", value), ("jump", when), or None if leaving out a single spot would
-    change the answer. good: measured spots in the order of time."""
+    change the answer. good: measured spots in the order of time; length: seconds from the first line to the last."""
+    # in a short film some drifts are smaller than the noise: they can't be told from none at all
+    ratios = [r for r in RATIOS if r == 1 or length is None or abs(r - 1) * length >= CONTRADICTION]
     spots = [(np.array([p for p, _ in w["pairs"]]), np.array([o for _, o in w["pairs"]])) for w in good]
-    kind, value = _guess(spots)
+    kind, value = _guess(spots, ratios)
     for i in range(len(spots)):
-        k, v = _guess(spots[:i] + spots[i + 1:])
+        k, v = _guess(spots[:i] + spots[i + 1:], ratios)
         if k != kind or (kind == "ratio" and v != value):
             return None
     return kind, value
@@ -299,6 +303,11 @@ class Checker:
             return float(self.tolerance), float(self.tolerance)
         return float(self.cfg.accept_early), float(self.cfg.accept_late)
 
+    @property
+    def reach(self):
+        """How far from its place a line may be in a film this long: the worst frame rate mix-up moves it by 4.3%."""
+        return self.duration * 0.05 + 30
+
     def accepted(self, off):
         early, late = self.limits
         return -early <= off <= late
@@ -341,6 +350,10 @@ class Checker:
                 local = [c for c in in_range if t0 - cfg.text_search <= c.start <= t0 + length + cfg.text_search]
                 pairs = match_text(spoken, local)
                 res = window_offset_text(pairs, cfg.tolerance)
+                if not res and self.reach > cfg.text_search:      # a wrong frame rate moves the lines of a long film by minutes
+                    far = match_text(spoken, [c for c in self.cues if t0 - self.reach <= c.start <= t0 + length + self.reach])
+                    res = window_offset_text(far, cfg.tolerance)
+                    pairs = far if res or len(far) > len(pairs) else pairs
                 if res:
                     off, n, spread, keep = res
                     # the gap is measured where the matched lines are, not at the clip start
@@ -355,6 +368,8 @@ class Checker:
                 return {**w, "status": "unclear", "mode": "text", "note": f"only {len(pairs)} line(s) matched"}
             return {**w, "status": "nospeech", "note": "Whisper heard no speech"}
         res = window_offset_timing(regions, self.cues, t0, length, cfg.timing_search)
+        if not res and self.reach > cfg.timing_search:
+            res = window_offset_timing(regions, self.cues, t0, length, self.reach)
         if res:
             off, z, agree, ratio = res
             # report the gap at the middle of the window, so spots compare like in text mode
@@ -386,6 +401,20 @@ class Checker:
                 out.append(win)
                 if win["status"] in ("ok", "nomatch"):
                     break
+        self.windows += out
+        return out
+
+    def both_ends(self):
+        """What is heard close to the beginning and to the end, which the ordinary spots leave out."""
+        dens, out = density(self.cues, self.duration, length=self.span), []
+        for lo, hi in ((0.0, .06), (.06, .14), (.86, .94), (.94, 1.0)):
+            lo, hi = lo * self.duration, max(lo * self.duration + 5, hi * self.duration - self.span)
+            t, v = best_spot(dens, (lo + hi) / 2, (hi - lo) / 2, max(0.0, lo), max(0.0, hi))
+            if t is not None and v > 0:
+                w = self.measure(t)
+                w["end"] = True
+                if w["status"] == "ok":
+                    out.append(w)
         self.windows += out
         return out
 
@@ -464,7 +493,26 @@ class Checker:
         return v
 
     # -------------------------------------------------------------- reading the pattern
+    def plainly_off(self, off):
+        early, late = self.limits
+        return off > late + PLAIN or off < -early - PLAIN
+
+    def but_there(self, v, good):
+        """v, unless a spot with several lines that agree says that part of the film would be off all the same."""
+        for w in good:
+            says = w["offset"] if v["kind"] == "in_sync" else w["offset"] - (moved_at(v, w["t"]) or 0.0)
+            if len(w.get("pairs") or ()) >= 3 and w.get("spread", 0) <= .25 and self.plainly_off(says) and \
+                    not (v["kind"] == "cut" and any(s["until"] is not None and abs(w["t"] + s["offset"] - s["until"]) < 120 for s in v["segments"])):
+                return verdict("review", f"Around {int(w['t'] // 60)}:{int(w['t'] % 60):02d} the gap is {w['offset']:+.2f}s, unlike in the rest "
+                               f"of the film ({float(np.median([x['offset'] for x in good])):+.2f}s). That part may come from another cut.", self)
+        return v
+
     def classify_lines(self, good, tol):
+        good = list(good)
+        v = self.read_all(good, tol)
+        return self.but_there(v, good) if v["kind"] in ("in_sync",) + FIXABLE else v
+
+    def read_all(self, good, tol):
         """The same, from every matched line of at least READ_SPOTS spots. Such a result is `firm`: words were heard."""
         ts, os_ = np.array([w["t"] for w in good]), np.array([w["offset"] for w in good])
         few = len(good) // 5         # spots that may be off: noise, a joke said by somebody else
@@ -473,9 +521,7 @@ class Checker:
             return {**v, "firm": True}
         def far(w, x):
             return abs(x) > APART and len(w["pairs"]) >= 3 and w.get("spread", 0) <= STRAY
-        said = read_lines(good)
-        if said and said[0] == "ratio" and abs(said[1] - 1) * (self.cues[-1].start - self.cues[0].start) < CONTRADICTION:
-            said = "ratio", 1.0        # in so short a film the drift is smaller than the noise
+        said = read_lines(good, self.cues[-1].start - self.cues[0].start)
         if said is None or said[0] == "ratio":
             b = said[1] - 1 if said else 0.0
             a = _fit([(np.array([p for p, _ in w["pairs"]]), np.array([o for _, o in w["pairs"]])) for w in good], 1 + b)[1]
@@ -540,6 +586,13 @@ class Checker:
                            offset=float(np.median(os_)))
         a, b = theil_sen(ts, os_)
         fps = known_fps(b)
+        if one_step(ts, os_, a, b):
+            segs = self.find_cuts(good, tol)
+            if segs:
+                return verdict("cut", f"Subtitles were timed for a different cut: {len(segs)} parts "
+                               f"({', '.join('%+.1fs' % s['offset'] for s in segs)}).", self, segments=segs)
+            return verdict("review", f"The gap goes from {os_[0]:+.2f}s to {os_[-1]:+.2f}s, more like in one step than steadily, "
+                           "so it isn't certain what would correct it.", self)
         if fps and len(good) >= AUTO_MIN_SPOTS:
             # With the exact ratio taken out, what's left has to be as even as a subtitle that is in sync: a translation's
             # lines start a little earlier here and there by nature, so the limits are those, not `tol`.
@@ -732,6 +785,7 @@ def line_gap(ref, mine, t0, length, search):
     return float(np.median(d[k:k + n1])) * r, min(n1, n), n       # pairs were counted, a line can be in two; by number: identical times may sit exactly on the edge
 
 
+SCAN = (60.0, 90.0)         # seconds in one stretch when the whole film is compared: short ones see more, long ones where few people talk
 MOST_PAIRS = 4_000_000      # some 100 by 200 lines in a real film; every pair takes memory
 CONTRADICTION = 0.6  # the audio and the other subtitle may differ by this much (seconds): both are measured roughly
 TOGETHER = 0.3      # line starts this close (seconds) count as the same moment
@@ -782,6 +836,44 @@ class LineChecker(Checker):
         gap, n1, n = res
         return {**w, "status": "ok", "offset": round(gap + self.gap, 3), "n": n1, "note": f"{n1} of {n} line starts together"}
 
+    def scan(self, stretch):
+        """[(time, gap)] along the whole film, beginning and end included: comparing line starts costs no listening."""
+        out = []
+        for t in np.arange(0.0, max(1.0, self.duration - stretch / 2), stretch / 3):
+            res = line_gap(self.ref, self.mine, float(t), stretch, 120.0)
+            if res:
+                out.append((float(t) + stretch / 2, res[0] + self.gap))
+        return out
+
+    def elsewhere(self, v, heard=()):
+        """v, unless some part of the film doesn't follow it: two neighbouring stretches that agree with each other say so, or
+        the audio does (heard: its spots) and the lines there don't prove it wrong. The five or eight spots can miss such a part."""
+        scans = [(stretch, self.scan(stretch)) for stretch in SCAN]
+        cuts = [s["until"] - s["offset"] for s in v["segments"] or () if s["until"] is not None]
+        early, late = self.limits
+
+        def off(t, gap):
+            if any(abs(t - x) < SCAN[-1] for x in cuts):
+                return False
+            rest = gap - moved_at(v, t)
+            left = gap if v["kind"] == "in_sync" else rest
+            return abs(rest) > STRAY and (left > late + PLAIN or left < -early - PLAIN)
+        for stretch, (t, x), (t2, y) in ((s, a, b) for s, gaps in scans for a, b in zip(gaps, gaps[1:])):
+            if off(t, x) and off(t2, y) and abs(x - y) <= TOGETHER and t2 - t <= stretch:
+                at = (t + t2) / 2
+                break
+        else:
+            for w in heard:
+                t = w["at"] + w["len"] / 2
+                if w["status"] == "ok" and abs(w["offset"] - moved_at(v, t)) > APART and not \
+                        any(abs(g - moved_at(v, u)) <= STRAY for s, gaps in scans for u, g in gaps if abs(u - t) <= s / 2):
+                    at, x = t, w["offset"]
+                    break
+            else:
+                return v
+        return {**verdict("review", f"Around {int(at // 60)}:{int(at % 60):02d} the gap is {x:+.2f}s, unlike in the rest of the film "
+                          f"({moved_at(v, at):+.2f}s). That part of one of the two subtitles may come from another cut.", self), "part": True}
+
     def find_cuts(self, *a, **kw):
         self.probing = True
         try:
@@ -807,6 +899,8 @@ def same_times(a, b):
         return False
     near = np.abs(y[np.clip(np.searchsorted(y, x), 1, y.size - 1)] - x) <= .02
     near |= np.abs(y[np.clip(np.searchsorted(y, x) - 1, 0, y.size - 1)] - x) <= .02
+    if np.convolve(~near, np.ones(12), "valid").max() > 6:       # the others all in one place: a part was moved, or comes from elsewhere
+        return False
     return near.mean() >= .9 and abs(x.size - y.size) <= .1 * max(x.size, y.size)
 
 
@@ -819,9 +913,11 @@ def independent(windows):
     return n
 
 
-def compare(ref, ref_gap, sub, sub_lang, duration, cfg):
-    """Check `sub` against `ref`, another subtitle of the same file that is in sync."""
-    return LineChecker(ref, ref_gap, sub, sub_lang, duration, cfg).run()
+def compare(ref, ref_gap, sub, sub_lang, duration, cfg, heard=()):
+    """Check `sub` against `ref`, another subtitle of the same file that is in sync. heard: what the audio said (its spots)."""
+    c = LineChecker(ref, ref_gap, sub, sub_lang, duration, cfg)
+    v = c.run()
+    return c.elsewhere(v, heard) if v["kind"] in ("in_sync",) + FIXABLE else v
 
 
 def moved_at(v, t):
@@ -842,6 +938,15 @@ def disagree(a, b):
     ts = [w["t"] for v in (a, b) for w in v["windows"] if w["status"] == "ok"]
     gaps = sorted(abs(moved_at(a, t) - moved_at(b, t)) for t in ts)
     return gaps[int(len(gaps) * 0.75)] > CONTRADICTION
+
+
+def one_step(ts, offs, a, b):
+    """Do these spots look like one step rather than a steady drift? Each side of the step has to be seen twice."""
+    if len(offs) < AUTO_MIN_SPOTS or abs(b) <= FPS_TOL:
+        return False
+    drift = np.abs(offs - a - b * ts).sum()
+    step = min(sum(np.abs(p - np.median(p)).sum() for p in (offs[:k], offs[k:])) for k in range(2, len(offs) - 1))
+    return drift > .1 * len(offs) and step <= STEP_WINS * drift
 
 
 def theil_sen(x, y):
@@ -960,6 +1065,11 @@ def verify(clip_fn, sub, sub_lang, audio_lang, duration, cfg, before=None, make=
         return verdict("review", "Couldn't confirm the fix (not enough dialogue at the check spots).", c)
     if not all(c.accepted(w["offset"]) for w in good):
         return verdict("unclear", "The re-timed subtitle still doesn't line up.", c)
+    if c.text_ok and not isinstance(c, LineChecker):       # a change of cut near the beginning or the end escapes the other spots
+        ends = c.both_ends()
+        v = c.but_there(verdict("in_sync", "", c, offset=float(np.median([w["offset"] for w in good]))), ends)
+        if v["kind"] != "in_sync":
+            return v
     if before is not None:
         old = make(before)
         old.text_ok = c.text_ok

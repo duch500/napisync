@@ -68,6 +68,7 @@ for how in ("removed from the queue", "stopped"):
     code, r = post("/api/files/bazarr", app="radarr", ids=[2], lang="eng")
     check(of(2)["eng"] == "bazarr_queued", "asked Bazarr for other subtitles")
     if how == "stopped":
+        results.before_queued.clear()          # as after a restart: the measurement tells
         engine.undo_queued_status(("bazarr_now", "radarr", 2, False))
         engine.cancel(kind="bazarr_now", lane="urgent")
     else:

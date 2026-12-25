@@ -281,7 +281,8 @@ class Engine:
             back = [(code, r) for code, r in results.rows(job[1], job[2]).items() if r["status"] in results.QUEUED]
             for code, r in back:
                 with languages.using(code):
-                    self._set(job[1], job[2], **self.before_order(r, why))
+                    was = results.before_queued.pop((job[1], job[2], code), None)
+                    self._set(job[1], job[2], **({"status": was[0], "detail": f"{was[1] or ''} {why}".strip()} if was else self.before_order(r, why)))
             if back:
                 fi = db.q1("SELECT item_id FROM files WHERE app=? AND file_id=?", (job[1], job[2]))
                 if fi:
@@ -1662,8 +1663,10 @@ class Engine:
             if code == target:
                 continue
             other = languages.name(code)
-            w = sync.compare(ref, gap, sub, target, duration, cfg())
+            w = sync.compare(ref, gap, sub, target, duration, cfg(), v["windows"])
             decided = w["kind"] in ("in_sync",) + sync.FIXABLE
+            if w.get("part") and code in self.strong and v["kind"] != "mismatch":
+                return {**v, "kind": "review", "firm": False, "ref": code, "detail": say("Compared with the subtitles: {name}. {detail}", name=other, detail=w["detail"])}
             if v["kind"] in ("review", "unclear"):
                 if decided:
                     w["ref"], w["strong"] = code, code in self.strong

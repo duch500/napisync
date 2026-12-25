@@ -73,12 +73,12 @@ for seed in range(60):
     w = spots(10, random.Random(seed), by=.5, film=600)
     v = Paper(w, 600).classify_lines(w, .35)
     got[v["fps"] or v["kind"]] = got.get(v["fps"] or v["kind"], 0) + 1
-check(not set(got) - {"offset", "unclear", "in_sync"}, f"10 minutes: a drift smaller than the noise isn't claimed -> {got}")
+check(not set(got) - {"offset", "unclear", "review", "in_sync"}, f"10 minutes: a drift smaller than the noise isn't claimed -> {got}")
 more = {}
 for seed in range(60):          # still not clear at ten spots: fifteen
     v = Paper([], 1240).classify_lines(sorted(spots(15, random.Random(seed), ratio=FPS["24"], by=.1), key=lambda w: w["t"]), .35)
     more[v["fps"] or v["kind"]] = more.get(v["fps"] or v["kind"], 0) + 1
-check(more.get("24 → 23.976 fps", 0) >= 54 and not set(more) - {"24 → 23.976 fps", "unclear"}, f"five more spots settle most of the unclear ones -> {more}")
+check(more.get("24 → 23.976 fps", 0) >= 54 and not set(more) - {"24 → 23.976 fps", "unclear", "review"}, f"five more spots settle most of the unclear ones -> {more}")
 v = Paper([]).classify_lines(sorted(spots(10, random.Random(3), ratio=1.0005 + .01), key=lambda w: w["t"]), .35)
 check(v["kind"] == "drift" and not v["fps"] and not sync.sure(v), f"a ratio nobody knows is found, but never corrected wholesale -> {v['detail']}")
 

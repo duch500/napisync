@@ -1,0 +1,153 @@
+"""When only a part of a film is off, and other cases in which the few places listened to could mislead.
+
+Run:  python -m tests.test_parts
+"""
+import json
+import random
+
+import numpy as np
+
+from tests import fixtures
+from tests import helpers as T
+from tests.helpers import MEDIA, check, engine, movie, settings
+
+from app import results, subs, sync  # noqa: E402
+
+CFG = sync.Config()
+
+
+def sub_of(cues, move=lambda t: 0.0):
+    return subs.Subtitle("srt", [subs.Cue(a + move(a), b + move(a), t) for a, b, t in cues])
+
+
+def long_talk(minutes, seed):
+    """A dialogue as long as you like, of words that hardly repeat."""
+    rnd, t, out = random.Random(seed), 5.0, []
+    while t < minutes * 60 - 10:
+        text = " ".join(f"{rnd.choice('bcdfgklmnprst')}{rnd.choice('aeiou')}{rnd.choice('lmnrst')}{rnd.choice('aeiou')}{rnd.choice('kmnst')}" for _ in range(rnd.randint(4, 8)))
+        d = .5 + len(text) * .055
+        out.append((t, t + d, text))
+        t += d + rnd.choice((.3, .6, 1, 2, 3, 6))
+    return out
+
+
+def heard(said, minutes):
+    """(clip, voice detection, Whisper) for these lines."""
+    at = {"t0": 0.0}
+
+    def clip(start, length):
+        at["t0"] = start
+        return np.zeros(int(length * T.SR), np.float32)
+
+    def vad(samples):
+        n = samples.size / T.SR
+        return [(max(0, a - at["t0"]), min(n, b - at["t0"])) for a, b, _ in said if b > at["t0"] and a < at["t0"] + n]
+    return dict(clip_fn=clip, vad=vad, transcribe=fixtures.fake_whisper(said, at))
+
+
+# ------------------------------------------------------------------ PAL speed in long films: lines are minutes away
+for name, ratio in (("25 → 23.976 fps", 25 / 23.976), ("23.976 → 25 fps", 23.976 / 25), ("25 → 24 fps", 25 / 24)):
+    for minutes in (90, 140):
+        said = long_talk(minutes, 1)
+        kw = heard(said, minutes)
+        v = sync.check(kw.pop("clip_fn"), sub_of(said, lambda t: t * (ratio - 1)), "eng", "eng", minutes * 60, CFG, **kw)
+        check(v["kind"] == "drift" and v["fps"] == name, f"{minutes} minutes, {name}: recognised by the words -> {v['kind']} {v['fps']}")
+said = long_talk(100, 2)
+kw = heard(said, 100)
+v = sync.check(kw.pop("clip_fn"), sub_of(said, lambda t: t * (25 / 24 - 1)), "pol", "eng", 6000, CFG, **kw)
+check(v["kind"] == "drift" and v["fps"] == "25 → 24 fps", f"...and by the rhythm of speech -> {v['kind']} {v['detail'][:100]}")
+
+# ------------------------------------------------------------------ against another language: the whole film is compared
+EN = T.talk(1500, 4)
+en = sub_of(EN)
+PL = [(a, b, f"Polska kwestia numer {i}") for i, (a, b, _) in enumerate(EN)]
+
+
+def polish(move, seed=1):
+    rnd = random.Random(seed)
+    return sub_of(PL, lambda t: move(t) + rnd.gauss(0, .08))
+
+
+calm = [sync.compare(en, 0.0, polish(lambda t, by=by: by, s), "pol", 1500, CFG)["kind"] for s in range(20) for by in (0.0, 2.0)]
+check(calm == ["in_sync", "offset"] * 20, "good or evenly late ones: no false alarm in 40 films")
+missed = []
+for s in range(30):
+    rnd = random.Random(s)
+    wide, by = rnd.choice((.08, .1, .15)), rnd.choice((1.5, 4.0, -3.0))
+    start = rnd.uniform(0, 1 - wide) * 1500
+    v = sync.compare(en, 0.0, polish(lambda t: by * (start < t < start + wide * 1500), s), "pol", 1500, CFG)
+    if v["kind"] == "in_sync":
+        missed.append((round(start), wide, by))
+check(len(missed) <= 1, f"a part of 2 to 4 minutes that is off, anywhere, also at the very beginning or end -> missed {missed}")
+v = sync.compare(en, 0.0, polish(lambda t: 0.0 if t < 200 else .9), "pol", 1500, CFG)
+check(v["kind"] in ("cut", "review"), f"the first three minutes good, the rest late: not one shift for all -> {v['kind']} {v['detail'][:90]}")
+late = polish(lambda t: 4.0 * (700 < t < 820))
+ear = [{"status": "ok", "mode": "timing", "t": 760, "at": 700, "len": 120, "offset": 4.1}]
+few = sub_of([c for c in PL if not 640 < c[0] < 880] + [(a, b, t) for a, b, t in PL[::9] if 640 < a < 880])
+check(sync.compare(en, 0.0, few, "pol", 1500, CFG)["kind"] == "in_sync" and sync.compare(en, 0.0, few, "pol", 1500, CFG, ear)["kind"] == "review",
+      "the audio heard a part that is off, and the lines there don't say otherwise: left to you")
+check(sync.compare(en, 0.0, polish(lambda t: 0.0), "pol", 1500, CFG, ear)["kind"] == "in_sync", "...when they do say otherwise, the rough measurement was wrong")
+check(sync.same_times(en, sub_of(PL)) and not sync.same_times(en, sub_of(PL, lambda t: 5.0 * (700 < t < 830))) and
+      sync.same_times(en, sub_of(PL[:200] + PL[203:])), "“the same times” isn't said when a whole part differs, a few single lines don't matter")
+
+# through the whole program
+settings.set("second_language", "eng")
+settings.set("dry_run", False)
+T.Speech(EN).install(1500)
+for n, (move, want) in enumerate(((lambda t: 0.0, "in_sync"), (lambda t: 5.0 * (700 < t < 830), "review"), (lambda t: 5.0 * (t > 1385), "review")), 1):
+    movie(n, T.mkv(f"{MEDIA}/{n}/F.mkv", [("eng", 1, "")], seconds=12))
+    T.write(f"{MEDIA}/{n}/F.en.srt", EN)
+    T.write(f"{MEDIA}/{n}/F.pl.srt", [(a + move(a), b + move(a), t) for a, b, t in PL])
+    engine.enqueue("check_now", "radarr", n)
+    T.drain()
+    r = results.rows("radarr", n)
+    check(r["pol"]["status"] == want and r["eng"]["status"] == "in_sync", f"Polish with {'nothing' if want == 'in_sync' else 'a part'} off -> {r['pol']['status']}: {T.shown(r['pol']['detail'])[:170]}")
+    check(want == "in_sync" or "Około" in T.shown(r["pol"]["detail"]), "...and the page says where")
+
+
+# ------------------------------------------------------------------ by the words: a spot that says it plainly isn't outvoted
+def spot(t, off, n=6, spread=.1):
+    return {"status": "ok", "mode": "text", "t": t, "at": t - 15, "len": 30, "offset": off, "n": n, "spread": spread,
+            "pairs": [[t + 4 * i, off + spread * (-1) ** i] for i in range(n)]}
+
+
+def read(offsets, film=1300, **last):
+    w = [spot(100 + i * (film - 200) / (len(offsets) - 1), o) for i, o in enumerate(offsets)]
+    w[-2] |= last
+    c = sync.Checker(lambda *_a: None, sub_of(T.talk(film)), "eng", "eng", film, CFG)
+    c.measure = lambda t: {"status": "unclear", "t": t, "at": t, "len": 30}
+    c.windows = w
+    return c.classify_lines(w, c.tol)
+
+
+v = read([0, .05, 0, -.1, 0, .1, 0, 0, .91, .05])
+check(v["kind"] == "review" and "+0.91s" in v["detail"], f"nine good spots and one plainly late: left to you -> {v['kind']} {v['detail']}")
+check(read([0, .05, 0, -.1, 0, .1, 0, 0, .1, .05])["kind"] == "in_sync", "ten good ones are in sync")
+check(read([1, 1.05, 1, .9, 1, 1.1, 1, 1, .05, 1.05])["kind"] != "offset", "a shift that would push a good part out isn't offered")
+wrong = {}
+for s in range(40):
+    rnd = random.Random(s)
+    k = read([1 + rnd.gauss(0, .12) for _ in range(10)], 330)["kind"]
+    wrong[k] = wrong.get(k, 0) + 1
+check(wrong.get("offset", 0) >= 38, f"five and a half minutes, 1 s late: said to be so -> {wrong}")
+
+# ------------------------------------------------------------------ one step isn't a slow drift
+step = [(318, .709), (457, .74), (681, -.21), (895, -.02), (970, .10)]        # a real episode
+true = [(t, t * (24 / 23.976 - 1) + e) for t, e in zip((200, 420, 640, 860, 1080), (.05, -.08, .02, .09, -.04))]
+for spots, want in ((step, {"review", "cut"}), (true, {"drift"})):
+    c = sync.Checker(lambda *_a: None, en, "pol", "eng", 1240, CFG, timing_only=True)
+    c.measure = lambda t: {"status": "unclear", "t": t, "at": t, "len": 120}
+    c.windows = [{"status": "ok", "mode": "timing", "t": t, "at": t - 60, "len": 120, "offset": o} for t, o in spots]
+    v = c.classify(c.windows, c.tol)
+    check(v["kind"] in want, f"by the rhythm: {[o for _, o in spots]} -> {v['kind']} {v['detail'][:90]}")
+
+# ------------------------------------------------------------------ before a fix is approved, the beginning and the end are heard, too
+said = T.talk(1500, 6)
+for good_part in (lambda t: False, lambda t: t < 110, lambda t: t > 1400):
+    was = sub_of(said, lambda t: 0.0 if good_part(t) else 1.5)
+    new = was.copy().retime(lambda a, b: (a - 1.5, b - 1.5))
+    kw = heard(said, 25)
+    v = sync.verify(kw.pop("clip_fn"), new, "eng", "eng", 1500, CFG, before=was, **kw)
+    even = not any(good_part(t) for t in (50, 1450))
+    check((v["kind"] == "in_sync") == even, f"a shift of 1.5 s {'for the whole film is approved' if even else 'that would push the beginning or the end out is refused'} -> {v['kind']} {v['detail'][:80]}")
+T.done()
