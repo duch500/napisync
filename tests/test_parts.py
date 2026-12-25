@@ -192,6 +192,18 @@ for s in range(40):
     loud += "part" in sync.compare(sub_of(ref), 0.0, sub_of(sorted(lines)), "pol", 1500, CFG)
 check(not loud, f"loose translations of the right film aren't taken for another film's -> {loud} of 40")
 
+# a scene in a foreign language: Whisper hears other words, and the English file may leave its lines out (they're in the picture)
+for minutes, seed in ((25, 1), (25, 4), (45, 2)):
+    said, strange = long_talk(minutes, seed), long_talk(minutes, seed + 700)
+    scene = lambda x: 400 < x[0] < 820        # noqa: E731
+    kw = heard([(a, b, s[2] if scene((a,)) else t) for (a, b, t), s in zip(said, strange + strange)], minutes)
+    v = sync.check(kw.pop("clip_fn"), sub_of(said), "eng", "eng", minutes * 60, CFG, **kw)
+    check(v["kind"] == "in_sync", f"{minutes} minutes, a long scene in a foreign language, its times are right -> {v['kind']} {v['detail'][:120]}")
+    r = random.Random(seed)
+    lines = [(a + d, b + d, t) for a, b, t in said if r.random() > .08 for d in [r.gauss(0, .1)]]
+    v = sync.compare(sub_of([c for c in said if not scene(c)]), 0.0, sub_of(lines), "pol", minutes * 60, CFG)
+    check(v["kind"] == "in_sync", f"...the English file leaves it out: no reason to doubt the Polish -> {v['kind']} {v['detail'][:120]}")
+
 # an unmonitored title is only reported on
 seen = db.q1("SELECT COUNT(*) AS n FROM activity WHERE kind='review'")["n"]
 db.x("UPDATE items SET enabled=0 WHERE item_id=25")

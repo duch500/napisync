@@ -376,6 +376,7 @@ class Engine:
     trouble = None        # since when no job could be run, because of the database or a full disk
     REST = 5
     quiet = False         # an unmonitored title is only being looked at: no notices
+    before = None         # what the files looked like before that undo
     halfway = None        # an undo that the database interrupted: maybe the file is back already
     AGAIN = ("restore", "check", "check_now", "check_once", "fix_now", "full_scan", "list_library", "sync_item", "hook_item")     # no harm done twice
 
@@ -401,8 +402,8 @@ class Engine:
                 self.trouble = None
             except Exception as e:  # noqa: BLE001 - the database itself didn't answer: nothing can be noted, but the work goes on
                 self.trouble = self.trouble or time.time()
-                if job and job[0] == "restore":
-                    self.halfway = job
+                if job and job[0] == "restore" and not self.halfway:
+                    self.halfway = (job[1], self.before)
                 if job and job[0] in self.AGAIN and isinstance(e, sqlite3.Error):
                     self.put_first(job, self.lane_of(job))
                 log.error("the queue has to wait: %s: %s", e.__class__.__name__, e)
@@ -3159,9 +3160,15 @@ class Engine:
         local = settings.map_path(f["path"]) if f else None
         sig = local_sig(local) if f else None
         halfway, self.halfway = self.halfway, None
+        self.before = sig
+        if halfway and halfway[0] == change_id:         # it was at it when the database failed: if the file is back, only the result wasn't noted
+            sig = self.before = halfway[1]
+            if db.q1("SELECT 1 FROM changes WHERE kind='undo' AND undo_of=? AND status='active'", (change_id,)):
+                db.x("UPDATE changes SET status='restored' WHERE id=? AND status='active'", (change_id,))
+                force = None
+            elif ch.get("status") == "restored":
+                force = None
         try:
-            if halfway and halfway[1] == change_id and ch.get("status") == "restored":
-                force = None         # done before the database failed; only the result wasn't noted
             with writer.undoing():   # you clicked Restore: allowed in dry run
                 if force is not None:
                     writer.restore(change_id, force, batch)

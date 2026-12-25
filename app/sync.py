@@ -457,12 +457,26 @@ class Checker:
             return v
         before = None
         for w in sorted((w for w in self.windows if w["status"] in ("ok", "nomatch")), key=lambda w: w["t"]):
-            if w["status"] == "nomatch" and before:
+            if w["status"] == "nomatch" and before and not self.in_rhythm(before, w, v["offset"] or 0.0):
                 a, b = (f"{int(t // 60)}:{int(t % 60):02d}" for t in (before["t"], w["t"]))
                 return {**verdict("review", f"Between {a} and {b} what is said isn't in these subtitles, although they match elsewhere. "
                                   "That part may be from another film or cut.", self), "strange": True, "around": w["t"]}
             before = w if w["status"] == "nomatch" else None
         return v
+
+    def in_rhythm(self, a, b, offset):
+        """Do people talk just when the lines between these two spots are shown? Then it's a scene in a foreign language, say, whose
+        words nobody can compare, but whose times are right."""
+        length = self.cfg.timing_seconds
+        for t0 in ((a["at"] + b["at"] + b["len"] - length) / 2, a["at"] - length / 2, b["at"] - length / 2):
+            t0 = max(0.0, min(t0, self.duration - length))
+            samples = self.clip_fn(t0, length)
+            if samples is None or samples.size < asr.SR * 2:
+                continue
+            res = window_offset_timing([(t0 + s, t0 + e) for s, e in self.vad(samples)], self.cues, t0, samples.size / asr.SR, self.cfg.timing_search)
+            if res and abs(res[0] - offset) <= CONTRADICTION:
+                return True
+        return False
 
     def judge(self):
         if len(self.cues) < 10:
@@ -968,7 +982,11 @@ class LineChecker(Checker):
             return None
         run = np.zeros(self.there.size, dtype=bool)
         run[a:b] = True
-        if self.common(run) >= common:
+        # lines where the others have none at all contradict nothing: a scene in a foreign language, translated in the picture
+        ref = self.ref - self.gap
+        i = np.clip(np.searchsorted(ref, self.there), 1, ref.size - 1)
+        run &= np.minimum(np.abs(self.there - ref[i - 1]), np.abs(self.there - ref[i])) <= 10
+        if run.sum() < many or self.common(run) >= common:
             return None
         return float(self.there[a]), float(self.there[b - 1])
 
