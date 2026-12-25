@@ -1,5 +1,53 @@
 # Changelog
 
+## Napisync 1.0.0
+
+Before this version the project audited itself, with the help of AI, in two rounds; nobody from outside has audited it. No change of the database, no new variables in `.env`.
+
+Measuring:
+
+- With subtitles in a second language that are in sync, all the lines are compared, from the first to the last. When only a part is off, for example one scene or the first few minutes, the file goes to “Needs review”, and the page says where. Until now a few good spots could outvote such a part, even one that the audio had heard
+- Subtitles made for 25 fps are recognised in films longer than about an hour and a half. Until now they were taken for another film's
+- A single spot with several lines that plainly say “off” is no longer treated as noise
+- Before a fix is approved, the beginning and the end of the film are listened to as well
+- One jump is no longer taken for a slow drift, and a plain shift in a very short episode is recognised as one
+
+Files:
+
+- After an older copy of the database was put back, new changes could overwrite the originals kept by earlier ones. Now every change has a number and a folder of its own
+- “Undo” finds subtitles and films that Sonarr or Radarr has renamed since. When the film is another release by now, nothing is changed
+- Files that came through Bazarr and were rejected are kept for 30 days in `rejected`, in case one of them was yours, saved at the same moment
+- A UTF-8 file with a damaged character is left alone. Until now its other letters could be spoiled
+- Positions on the screen in SRT files, and the times of single words in VTT files, move together with the lines
+
+Stability:
+
+- The queue goes on by itself after a full disk or a locked database, and the health check says when it can't
+- When Sonarr is down, Radarr's films are still checked, and the other way round
+- When ffmpeg can't read the sound, the page says so, and the next scan tries again. Until now it looked like a result
+- ffmpeg or Whisper that hangs is stopped after a while, and at once with “Stop”
+- Connections that never finish a request are let go, and stopping the container takes seconds
+
+Clicks and messages:
+
+- “Ignore” also takes the file off the “To apply” list
+- Cancelling a search in Bazarr brings back the result from before it
+- Buttons for many files count every language. Until now a missing language could be left out when another one was out of sync
+- Clicking twice no longer downloads or translates twice
+- “Monitor” looks again at files that were only reported on before
+- Clearer texts, and no more Polish words on the English pages
+
+Login:
+
+- Where the local network needs no login, changing who gets in, or making an API key, needs the password
+- An API key from `.env` is never sent to an address changed on the page. Change the address in `.env`, too
+- Wrong passwords of others at the same address no longer lock out somebody logged in with “Basic”
+
+Installing:
+
+- The README gives the minimum and recommended hardware. A computer with one core needs two settings in `.env`
+- Only finished versions become `latest`
+
 ## Napisync 0.9.5
 
 No change of the database, no new variables in `.env`.
