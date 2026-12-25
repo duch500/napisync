@@ -244,13 +244,13 @@ for n in range(1000, 11000):
     engine.enqueue("check", "sonarr", n)
 F.look()
 F._seen = None
-t = time.perf_counter()
+t = time.thread_time()        # its own work, not the wait for a processor busy with the other tests
 F.look()
-one = time.perf_counter() - t
-t = time.perf_counter()
+one = time.thread_time() - t
+t = time.thread_time()
 for _ in range(20):
     F.look()
-again = (time.perf_counter() - t) / 20
+again = (time.thread_time() - t) / 20
 print(f"     10 000 jobs: {one * 1000:.0f} ms, unchanged {again * 1000:.1f} ms")
 check(one < 1.5 and again < .1, "10 000 jobs are counted quickly, and not again while nothing changes")
 check(at("all") == at("file", "sonarr", 10999), "...to the last one")

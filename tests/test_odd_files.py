@@ -29,9 +29,9 @@ def put(p, data):
 
 
 def took(fn):
-    t = time.monotonic()
+    t = time.thread_time()        # its own work, not the wait for a processor busy with the other tests
     fn()
-    return time.monotonic() - t
+    return time.thread_time() - t
 
 
 def refused(fn, *errors):

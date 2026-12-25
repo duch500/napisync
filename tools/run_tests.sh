@@ -1,16 +1,15 @@
 #!/bin/sh
-# Runs every test module at the same time (each one uses its own temporary folders).
+# Runs the test modules at the same time, one per processor core (each one uses its own temporary folders).
 # Usage: PYTHON=path/to/python tools/run_tests.sh
 set -u
 cd "$(dirname "$0")/.." || exit 1
 PYTHON="${PYTHON:-python3}"
 export TZ=Europe/Warsaw
 out=$(mktemp -d)
-for f in tests/test_*.py; do
-  t=$(basename "$f" .py)
-  ( s=$(date +%s); "$PYTHON" -m "tests.$t" >"$out/$t.log" 2>&1; echo $? >"$out/$t.rc"; echo $(($(date +%s) - s)) >"$out/$t.sec" ) &
-done
-wait
+export PYTHON out
+# more at once than there are cores would only measure how crowded the computer is
+for f in tests/test_*.py; do basename "$f" .py; done | xargs -P "$(nproc 2>/dev/null || echo 4)" -I{} sh -c \
+  's=$(date +%s); "$PYTHON" -m "tests.$1" >"$out/$1.log" 2>&1 </dev/null; echo $? >"$out/$1.rc"; echo $(($(date +%s) - s)) >"$out/$1.sec"' _ {}
 bad=0
 for f in tests/test_*.py; do
   t=$(basename "$f" .py)
