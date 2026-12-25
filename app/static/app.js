@@ -305,7 +305,7 @@
     langsChanged();
 
     $("#save-settings").addEventListener("click", async () => {
-      try { await api("/api/settings", collect()); touched = false; toast(tx("Saved. The change is in History.")); setTimeout(() => location.reload(), 700); }
+      try { await api("/api/settings", { ...collect(), current: $("#cred-current").value }); touched = false; toast(tx("Saved. The change is in History.")); setTimeout(() => location.reload(), 700); }
       catch (err) { toast(err.message, true); }
     });
     $$("[data-test]").forEach((b) => b.addEventListener("click", async () => {
@@ -316,7 +316,7 @@
     const rk = $("#regen-key");
     if (rk) rk.addEventListener("click", async () => {
       if (!(await ask(tx("Create a new API key? The old one stops working."), tx("Create")))) return;
-      try { const j = await api("/api/settings/regenerate-key"); $("#api-key").value = j.api_key; $("#copy-key").hidden = false; toast(tx("Copy the key now: you won't see it again")); }
+      try { const j = await api("/api/settings/regenerate-key", { current: $("#cred-current").value }); $("#api-key").value = j.api_key; $("#copy-key").hidden = false; toast(tx("Copy the key now: you won't see it again")); }
       catch (err) { toast(err.message, true); }
     });
     const nh = $("#new-hook");

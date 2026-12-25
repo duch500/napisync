@@ -3,7 +3,7 @@
 # If the container is already started as a normal user (compose `user:`), just run.
 set -e
 
-CMD="python -m uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-6464} --no-server-header"
+CMD="python -m uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-6464} --no-server-header --http app.serve:Patient --backlog 100"
 
 # caches (Whisper/onnx/etc.) go to the tmpfs, never into /config
 export XDG_CACHE_HOME=/tmp/.cache HF_HOME=/tmp/hf

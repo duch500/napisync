@@ -152,7 +152,7 @@ location / {
 
 In `.env` set `FORWARDED_ALLOW_IPS` to the proxy's address, never to `*`, and run `docker compose up -d`. If the proxy runs on the same server or in Docker, Napisync may see an address of a Docker network. To find it, open a page through the proxy and look at the addresses at the start of the lines in `docker compose logs --tail 20 napisync` (`--tail 20` shows the last 20 lines).
 
-Traffic through a proxy always needs a login, also with the setting “Outside the local network”. That setting works only under an IP address, a local name (`nas`, `nas.lan`, `nas.local`) and the names from Settings → Security → “Names of the server”. The exception is the login method “External (reverse proxy)”, which switches off Napisync's own login. Don't put Napisync on the open internet, even behind a proxy. More in [SECURITY.md](../SECURITY.md).
+Traffic through a proxy always needs a login, also with the setting “Outside the local network”. That setting works only under an IP address, a local name (`nas`, `nas.lan`, `nas.local`) and the names from Settings → Security → “Names of the server”. The exception is the login method “External (reverse proxy)”, which switches off Napisync's own login. With “Outside the local network” the proxy has to send `X-Forwarded-For`, as above: without it, visitors from outside look like local ones. On the local network the way of logging in, the server's names and the API key can then be changed only with the password. Don't put Napisync on the open internet, even behind a proxy. More in [SECURITY.md](../SECURITY.md).
 
 ## 8. Bazarr, Jellyfin, Plex and the weekly report
 

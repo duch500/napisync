@@ -142,6 +142,7 @@ ENV_OVERRIDES = {
 KEY_OF = {"sonarr_url": "sonarr_api_key", "radarr_url": "radarr_api_key", "bazarr_url": "bazarr_api_key",
           "dubbarr_url": "dubbarr_api_key", "jellyfin_url": "jellyfin_api_key", "plex_url": "plex_token"}
 KEY_AGAIN = say("Enter the API key as well: the saved one is only for the address it was saved with.")
+KEY_FIXED = say("The key for this address comes from the .env file, so change the address there, too.")
 
 
 def _secret_file(var):

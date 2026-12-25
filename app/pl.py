@@ -1267,6 +1267,10 @@ MESSAGES = {
     "Files: {x}, {size}. These changes can't be undone any more.": "Pliki: {x}, {size}. Tych zmian nie da się już cofnąć.",
     " Backups that stay, because the disk didn't answer or there's no good film in their place: {left}.":
         " Kopie, które zostają, bo dysk nie odpowiadał albo na ich miejscu nie ma dobrego filmu: {left}.",
+    "This decides who gets in, so enter the present password under “Change the account” first.": "To decyduje, kto ma dostęp, więc najpierw wpisz obecne hasło w części „Zmiana konta”.",
+    "The key for this address comes from the .env file, so change the address there, too.": "Klucz do tego adresu pochodzi z pliku .env, więc zmień tam też adres.",
+    "A key can't have such characters. Copy it again.": "Klucz nie może mieć takich znaków. Skopiuj go jeszcze raz.",
+    "This isn't an address: {url}": "To nie jest adres: {url}",
     "Another version of the subtitles was kept": "Zachowano inną wersję napisów",
     "Rejected subtitles are kept for {n} days": "Odrzucone napisy zostają w kopii przez {n} dni",
     "Files that came through Bazarr and didn't fit: {n}. If one of them was yours, it's in {folder}": "Pliki, które przyszły przez Bazarra i nie pasowały: {n}. Jeśli któryś był Twój, leży w {folder}",

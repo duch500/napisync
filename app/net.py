@@ -1,6 +1,7 @@
 """Asking the other programs (Sonarr, Radarr, Bazarr, Jellyfin...): an answer has a largest size and a longest time.
 
 httpx on its own reads whatever comes, for as long as something comes every now and then."""
+import asyncio
 import logging
 import time
 
@@ -8,9 +9,10 @@ import httpx
 from starlette.exceptions import HTTPException
 
 LIMIT = 100 * 1024 * 1024       # the list of a very big library is some 20 MB
+BODY = 60                       # seconds of silence in the middle of a request sent to Napisync
 LONGEST = 600                   # seconds for a whole answer, however slowly it comes
 
-for _name in ("httpx", "httpx2", "httpcore"):       # every address on a line of its own says nothing new
+for _name in ("httpx", "httpx2", "httpcore", "apprise"):       # every address on a line of its own says nothing new, and some hold a token
     logging.getLogger(_name).setLevel(logging.WARNING)
 
 
@@ -46,11 +48,16 @@ class Limit:
         said = next((v for k, v in scope["headers"] if k == b"content-length"), b"0")
         if not said.isdigit() or int(said[:20]) > limit:
             return await self.refuse(send)
-        n, over, answered = 0, False, False
+        n, over, answered, whole = 0, False, False, False
 
         async def counted():
-            nonlocal n, over
-            message = await receive()
+            nonlocal n, over, whole
+            try:
+                message = await (receive() if whole else asyncio.wait_for(receive(), BODY))
+            except asyncio.TimeoutError:
+                over = True
+                raise HTTPException(408) from None
+            whole = not message.get("more_body")
             n += len(message.get("body") or b"")
             if n > limit:       # no length was given, or a wrong one
                 over = True

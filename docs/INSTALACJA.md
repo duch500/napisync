@@ -152,7 +152,7 @@ location / {
 
 W `.env` ustaw `FORWARDED_ALLOW_IPS` na adres proxy, nigdy na `*`, i uruchom `docker compose up -d`. Jeśli proxy działa na tym samym serwerze albo w Dockerze, Napisync może widzieć adres z sieci Dockera. Żeby go poznać, otwórz stronę przez proxy i sprawdź adresy na początku linii w `docker compose logs --tail 20 napisync` (`--tail 20` pokazuje ostatnie 20 linii).
 
-Ruch przez proxy zawsze wymaga logowania, także przy ustawieniu „Poza siecią lokalną”. To ustawienie działa tylko pod adresem IP, lokalną nazwą (`nas`, `nas.lan`, `nas.local`) i nazwami z Ustawienia → Bezpieczeństwo → „Nazwy serwera”. Wyjątkiem jest sposób logowania „Zewnętrzne (reverse proxy)”, który wyłącza logowanie w samym Napisync. Nie wystawiaj Napisync do internetu, nawet za proxy. Więcej jest w [SECURITY.md](../SECURITY.md) (po angielsku).
+Ruch przez proxy zawsze wymaga logowania, także przy ustawieniu „Poza siecią lokalną”. To ustawienie działa tylko pod adresem IP, lokalną nazwą (`nas`, `nas.lan`, `nas.local`) i nazwami z Ustawienia → Bezpieczeństwo → „Nazwy serwera”. Wyjątkiem jest sposób logowania „Zewnętrzne (reverse proxy)”, który wyłącza logowanie w samym Napisync. Przy „Poza siecią lokalną” proxy musi wysyłać `X-Forwarded-For`, jak wyżej: bez tego goście z zewnątrz wyglądają jak lokalni. W sieci lokalnej sposób logowania, nazwy serwera i klucz API zmienia się wtedy tylko z hasłem. Nie wystawiaj Napisync do internetu, nawet za proxy. Więcej jest w [SECURITY.md](../SECURITY.md) (po angielsku).
 
 ## 8. Bazarr, Jellyfin, Plex i raport tygodniowy
 

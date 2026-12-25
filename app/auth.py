@@ -7,6 +7,7 @@ import collections
 import hashlib
 import hmac
 import ipaddress
+import logging
 import re
 import secrets
 import time
@@ -19,6 +20,7 @@ SESSION_COOKIE = "subarr_session"
 CSRF_COOKIE = "subarr_csrf"
 SESSION_AGE = 30 * 86400
 
+log = logging.getLogger("subarr.auth")
 _failures = collections.defaultdict(collections.deque)
 
 
@@ -45,12 +47,17 @@ def has_user():
     return db.q1("SELECT 1 FROM users") is not None
 
 
-def good_account(username, pw):
-    """What the pages ask for, and text that can be saved at all."""
+def good_text(*texts):
+    """Can it be saved at all? Half a character can't."""
     try:
-        return bool(username.encode() and pw.encode()) and len(pw) >= 8
+        return all(t.encode() or True for t in texts)
     except UnicodeEncodeError:
         return False
+
+
+def good_account(username, pw):
+    """What the pages ask for, and text that can be saved at all."""
+    return bool(username) and good_text(username, pw) and len(pw) >= 8
 
 
 def create_user(username, pw, first=False):
@@ -89,6 +96,7 @@ def rate_limited(ip):
 
 
 def record_failure(ip):
+    log.warning("wrong password from %s", ip)
     _failures[ip].append(time.time())
 
 
@@ -169,10 +177,17 @@ def webhook_ok(request):
 def proxied(request):
     """Came through a reverse proxy, so the address it connects from says nothing about where the person is."""
     return any(h in request.headers for h in ("x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-real-ip",
-                                              "forwarded", "via"))
+                                              "forwarded", "via", "x-forwarded-server", "x-forwarded-port", "x-client-ip",
+                                              "true-client-ip", "cf-connecting-ip"))
+
+
+_basic, _basic_key = None, secrets.token_bytes(32)       # the last right name and password, unreadable: see basic_user
 
 
 def basic_user(request):
+    """A browser sends name and password with every request. Once they were right, they aren't worked out again until the account
+    changes, so nobody else's wrong ones at the same address (a proxy) shut the owner out."""
+    global _basic
     h = request.headers.get("authorization", "")
     if not h.lower().startswith("basic "):
         return None
@@ -181,9 +196,14 @@ def basic_user(request):
     except (ValueError, UnicodeDecodeError):
         return None
     ip = request.client.host if request.client else ""
+    u = db.q1("SELECT pw_hash FROM users WHERE username=?", (user,))
+    mark = u and (u["pw_hash"], hmac.digest(_basic_key, f"{user}:{pw}".encode(), "sha256"))
+    if mark and _basic and mark[0] == _basic[0] and hmac.compare_digest(mark[1], _basic[1]):
+        return user
     if rate_limited(ip):
         return None
     if check_credentials(user, pw):
+        _basic = mark
         return user
     record_failure(ip)
     return None
@@ -205,7 +225,7 @@ def browser_user(request):
 def csrf_ok(request, token_from_body=None):
     cookie = request.cookies.get(CSRF_COOKIE)
     sent = request.headers.get("x-csrf-token") or token_from_body
-    return bool(cookie and sent) and hmac.compare_digest(cookie, sent)
+    return bool(cookie and sent) and hmac.compare_digest(cookie.encode(errors="backslashreplace"), str(sent).encode(errors="backslashreplace"))
 
 
 def new_csrf():

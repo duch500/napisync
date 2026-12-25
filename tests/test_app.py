@@ -6,6 +6,7 @@ Whisper is simulated from the known script (no model download); ffmpeg, voice de
 import json
 import os
 import shutil
+import socket
 import sys
 import tempfile
 import threading
@@ -275,7 +276,9 @@ def d_unlock(body: dict):
     return {"ok": True}
 
 
-PORT = 18990
+with socket.socket() as _s:        # a free one: the tests may run twice at the same time
+    _s.bind(("127.0.0.1", 0))
+    PORT = _s.getsockname()[1]
 threading.Thread(target=lambda: uvicorn.run(mock, host="127.0.0.1", port=PORT, log_level="error"), daemon=True).start()
 time.sleep(1.5)
 

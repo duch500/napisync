@@ -1,5 +1,6 @@
 """Subarr web app."""
 import asyncio
+import concurrent.futures
 import json
 import logging
 import os
@@ -10,6 +11,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from html import escape
 
+import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -135,8 +137,23 @@ LANG_COOKIE = "napisync_lang"
 PUBLIC = ("/static/", "/api/health", "/login", "/setup", "/favicon.ico")
 
 
+def guarded(response):
+    """What tells the browser not to run or frame anything foreign: on every answer there is."""
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "same-origin"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+        "script-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'")
+    return response
+
+
 @app.middleware("http")
 async def security(request: Request, call_next):
+    return guarded(await let_in(request, call_next))
+
+
+async def let_in(request, call_next):
     path = request.scope["path"]       # the one the pages are found by; request.url is made with what the browser says in Host
     method = request.method
     i18n.page_language(page_language(request) if path in ("/login", "/setup") else None)
@@ -175,12 +192,6 @@ async def security(request: Request, call_next):
     if path in ("/login", "/setup") and request.query_params.get("lang") in i18n.UI:
         response.set_cookie(LANG_COOKIE, request.query_params["lang"], samesite="lax", httponly=True,
                             secure=request.url.scheme == "https", max_age=auth.SESSION_AGE)
-    response.headers["X-Frame-Options"] = "DENY"
-    response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["Referrer-Policy"] = "same-origin"
-    response.headers["Content-Security-Policy"] = (
-        "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
-        "script-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'")
     return response
 
 
@@ -192,9 +203,15 @@ async def crash_page(request: Request, exc: Exception):
     logging.getLogger("subarr").exception("error on %s", request.scope["path"])
     msg = redact.redact(f"{exc.__class__.__name__}: {exc}")[:500]
     if request.scope["path"].startswith("/api/"):
-        return JSONResponse({"error": msg}, status_code=500)
-    return templates.TemplateResponse(request, "error.html", {"request": request, "where": request.scope["path"], "msg": msg, **look(request)},
-                                      status_code=500)
+        return guarded(JSONResponse({"error": msg}, status_code=500))
+    return guarded(templates.TemplateResponse(request, "error.html", {"request": request, "where": request.scope["path"], "msg": msg, **look(request)},
+                                              status_code=500))
+
+
+@app.exception_handler(OverflowError)
+async def too_big(request: Request, exc: OverflowError):
+    """A number no title, file or setting can have."""
+    return JSONResponse({"error": "bad number"}, status_code=400)
 
 
 # ------------------------------------------------------------------ page helpers
@@ -284,9 +301,15 @@ def render(request, name, **ctx):
 async def body(request):
     try:
         data = await request.json()
-    except ValueError:
+    except (ValueError, RecursionError):
         data = {}
     return data if isinstance(data, dict) else {}
+
+
+def field(form, name):
+    """What was typed in a form; a file sent in its place is nothing."""
+    v = form.get(name)
+    return v if isinstance(v, str) else ""
 
 
 def ids_of(data):
@@ -336,9 +359,9 @@ async def setup_post(request: Request):
     if no := strange_name(request):
         return no
     form = await request.form()
-    if not auth.csrf_ok(request, form.get("csrf")):
+    if not auth.csrf_ok(request, field(form, "csrf")):
         return RedirectResponse("/setup", 303)
-    user, pw, pw2 = (form.get("username") or "").strip(), form.get("password") or "", form.get("password2") or ""
+    user, pw, pw2 = field(form, "username").strip(), field(form, "password"), field(form, "password2")
     method = form.get("auth_method") if form.get("auth_method") in ("forms", "basic") else "forms"
     required = form.get("auth_required") if form.get("auth_required") in ("enabled", "disabled_for_local") else "enabled"
     error = None
@@ -373,13 +396,13 @@ async def login_post(request: Request):
     form = await request.form()
     ip = request.client.host if request.client else ""
     ctx = {"request": request, "csrf": request.state.csrf, **look(request)}
-    if not auth.csrf_ok(request, form.get("csrf")):
+    if not auth.csrf_ok(request, field(form, "csrf")):
         return templates.TemplateResponse(request, "login.html", {**ctx, "error": i18n.t("Your session has expired, try again.")})
     if auth.rate_limited(ip):
         return templates.TemplateResponse(request, "login.html", {**ctx, "error": i18n.t("Too many attempts. Wait 5 minutes.")},
                                           status_code=429)
-    user = (form.get("username") or "").strip()
-    if not auth.check_credentials(user, form.get("password") or ""):
+    user = field(form, "username").strip()
+    if not auth.good_text(user, field(form, "password")) or not auth.check_credentials(user, field(form, "password")):
         auth.record_failure(ip)
         return templates.TemplateResponse(request, "login.html", {**ctx, "error": i18n.t("Wrong username or password.")},
                                           status_code=401)
@@ -392,7 +415,7 @@ async def login_post(request: Request):
 async def logout(request: Request):
     form = await request.form()
     resp = RedirectResponse("/login", 303)
-    if auth.csrf_ok(request, form.get("csrf")):
+    if auth.csrf_ok(request, field(form, "csrf")):
         resp.delete_cookie(auth.SESSION_COOKIE)
         if auth.read_session(request.cookies.get(auth.SESSION_COOKIE)):
             auth.end_sessions()       # a copy of the cookie is of no use any more
@@ -1481,20 +1504,47 @@ async def api_settings(request: Request):
         new[k] = v
     if errors:
         return JSONResponse({"ok": False, "errors": errors}, 400)
-    if not keys_follow(new):
-        return JSONResponse({"error": i18n.tr(settings.KEY_AGAIN)}, 400)
+    if why := key_missing(new):
+        return JSONResponse({"error": i18n.tr(why)}, 400)
+    if no := unproven(request, data, new):
+        return no
     save_settings(new, before)
     return {"ok": True}
 
 
-def keys_follow(new):
-    """A saved key never goes to another server: with a new address comes a new key (False: it's missing), without one the key goes too."""
+WHO_GETS_IN = ("auth_method", "auth_required", "local_names")
+
+
+def unproven(request, data, new):
+    """Where no login is asked for on the local network, any device there could open Napisync to the rest of the world. So who gets
+    in is decided with the password. None: go on."""
+    if request.state.user != "local" or not any(k in new and new[k] != settings.get(k) for k in WHO_GETS_IN):
+        return None
+    return wrong_password(request, data)
+
+
+def wrong_password(request, data):
+    ip = request.client.host if request.client else ""
+    if auth.rate_limited(ip):
+        return JSONResponse({"error": i18n.t("Too many attempts. Wait 5 minutes.")}, 429)
+    if auth.right_password(str(data.get("current") or "")):
+        return None
+    if data.get("current"):
+        auth.record_failure(ip)
+    return JSONResponse({"error": i18n.t("This decides who gets in, so enter the present password under “Change the account” first.")}, 403)
+
+
+def key_missing(new):
+    """A saved key never goes to another server: with a new address comes a new key, without one the key goes too. One from the
+    environment can't go, so its address stays. Returns why these settings can't be saved, None when they can."""
     for url, key in settings.KEY_OF.items():
+        if url in new and settings.env_value(key) is not None and settings.get(url) and not settings.key_fits(url, new[url]):
+            return settings.KEY_FIXED
         if url in new and key not in new and settings.get(key) and settings.env_value(key) is None and not settings.key_fits(url, new[url]):
             if new[url]:
-                return False
+                return settings.KEY_AGAIN
             new[key] = ""
-    return True
+    return None
 
 
 def save_settings(new, before, also=lambda: None):
@@ -1520,7 +1570,7 @@ def save_settings(new, before, also=lambda: None):
 
 
 @app.post("/api/settings/changes/{cid}/restore")
-async def api_settings_restore(cid: int):
+async def api_settings_restore(request: Request, cid: int):
     ch = history.setting_change(cid)
     if not ch or ch["status"] != "active" or not ch["before"]:
         return JSONResponse({"error": i18n.t("This change of settings can't be undone.")}, 400)
@@ -1529,8 +1579,10 @@ async def api_settings_restore(cid: int):
         return JSONResponse({"error": i18n.t("These settings were changed again later: {newer}. Undo the newer change first.", newer=', '.join(newer))}, 400)
     before = {k: settings.get(k) for k in SETTING_TYPES}
     new = {k: v for k, v in ch["before"].items() if k in SETTING_TYPES and k not in history.SECRET and settings.env_value(k) is None}
-    if not keys_follow(new):
+    if key_missing(new):
         return JSONResponse({"error": i18n.t("This change can't be undone here, because the key that went with the old address isn't kept. Enter the address and the key in Settings.")}, 400)
+    if no := unproven(request, await body(request), new):
+        return no
     save_settings(new, before, lambda: db.x("UPDATE setting_changes SET status='restored' WHERE id=?", (cid,)))
     return {"ok": True}
 
@@ -1560,8 +1612,14 @@ async def api_credentials(request: Request):
 def tested(app_name, data):
     """(address, key) for a connection test: typed in, or the saved ones. A saved key only for its own address."""
     url = str(data.get("url") or settings.get(f"{app_name}_url") or "")
+    try:
+        httpx.URL(url)
+    except httpx.InvalidURL:
+        raise ValueError(say("This isn't an address: {url}", url=url[:100])) from None
     key = str(data.get("api_key") or "")
     if key and not key.startswith("•"):
+        if not key.isascii():
+            raise ValueError(say("A key can't have such characters. Copy it again."))
         return url, key
     key = settings.get(f"{app_name}_api_key") or ""
     if key and not settings.key_fits(f"{app_name}_url", url):
@@ -1625,6 +1683,8 @@ async def api_webhook_token(request: Request):
 async def api_regen(request: Request):
     if settings.env_value("api_key"):
         return JSONResponse({"error": i18n.t("The API key is set by the SUBARR_API_KEY variable.")}, 400)
+    if request.state.user == "local" and (no := wrong_password(request, await body(request))):
+        return no
     import secrets as _s
     settings.set("api_key", _s.token_hex(16))
     return {"ok": True, "api_key": settings.get("api_key")}
@@ -1675,7 +1735,9 @@ async def webhook(request: Request, app_name: str):
         return JSONResponse({"error": "too large"}, 413)
     try:
         data = json.loads(raw or b"{}")
-    except ValueError:
+    except (ValueError, RecursionError):
+        return JSONResponse({"error": "bad json"}, 400)
+    if not isinstance(data, dict):
         return JSONResponse({"error": "bad json"}, 400)
     event = data.get("eventType", "")
     if event == "Test":
@@ -1684,7 +1746,9 @@ async def webhook(request: Request, app_name: str):
     obj = data.get("series" if app_name == "sonarr" else "movie") or {}
     try:
         iid = int(obj.get("id"))
-    except (TypeError, ValueError):
+        if not 0 < iid < 2 ** 63:
+            raise ValueError
+    except (AttributeError, TypeError, ValueError, OverflowError):
         return {"ok": True, "ignored": True}
     if event in ("Download", "Upgrade", "SeriesAdd", "MovieAdded", "Rename", "MovieFileDelete", "EpisodeFileDelete"):
         engine.enqueue("hook_item", app_name, iid)
@@ -1697,14 +1761,21 @@ PLACEHOLDER = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 170 250"><r
                'height="10" rx="5" fill="#3a414c"/></svg>')
 
 
+_covers = concurrent.futures.ThreadPoolExecutor(6, "covers")     # their own threads: a page full of them never holds up the other pages
+
+
+async def cover(*what):
+    return await asyncio.get_running_loop().run_in_executor(_covers, _cover, *what)
+
+
 @app.get("/poster/{app_name}/{item_id}")
-def poster(app_name: str, item_id: int):
-    return _cover(app_name, item_id, "poster-500.jpg", "poster")
+async def poster(app_name: str, item_id: int):
+    return await cover(app_name, item_id, "poster-500.jpg", "poster")
 
 
 @app.get("/fanart/{app_name}/{item_id}")
-def fanart(app_name: str, item_id: int):
-    return _cover(app_name, item_id, "fanart.jpg", "fanart")
+async def fanart(app_name: str, item_id: int):
+    return await cover(app_name, item_id, "fanart.jpg", "fanart")
 
 
 def _cover(app_name, item_id, remote, kind):
@@ -1715,7 +1786,7 @@ def _cover(app_name, item_id, remote, kind):
     if not (os.path.isfile(path) and time.time() - os.path.getmtime(path) < 7 * 86400):
         c = arr.client(app_name)
         try:
-            r = net.request("GET", f"{c.url}/api/v3/mediacover/{item_id}/{remote}", headers={"X-Api-Key": c.api_key}, timeout=30, limit=15_000_000)
+            r = net.request("GET", f"{c.url}/api/v3/mediacover/{item_id}/{remote}", headers={"X-Api-Key": c.api_key}, timeout=10, limit=15_000_000)
             if r.status_code == 200 and r.headers.get("content-type", "").startswith("image/") and kept.room():
                 os.makedirs(POSTER_DIR, exist_ok=True)
                 with open(path + ".tmp", "wb") as fh:
