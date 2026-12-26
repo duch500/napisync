@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 from tests import helpers as T
 from tests.helpers import MEDIA, check, db, engine, movie, settings, state
 
-from app import arr, library
+from app import arr, library, results
 
 check(settings.DEFAULTS["check_hours"] == "10-19", "work on its own: 10-19 by default")
 clock = {"h": 12}
@@ -116,7 +116,7 @@ with TestClient(app, base_url="http://localhost") as c:
     engine.sync_library("radarr", touch=False)
     page = c.get("/item/radarr/3").text
     engine.cancel()
-    check('data-post="/api/items/check" data-body=\'{"app":"radarr","ids":[3]}\'' in page and state(3) is None,
+    check('data-post="/api/items/check" data-body=\'{"app":"radarr","ids":[3],"fresh":true}\'' in page and state(3) is None,
           "a title with no file list yet has a working Check all")
     r = c.post("/api/items/check", headers=H, json={"app": "radarr", "ids": [3]})
     ran = allowed()
@@ -245,6 +245,8 @@ with TestClient(app, base_url="http://localhost") as c:
         return f
 
     T.engine_mod.Engine.clip_fn = cut_clip
+    results.forget("radarr", file_ids=[1])
+    good[1] = (state(1)["status"], state(1)["verdict"])       # only the note about how it was measured is gone
     engine.enqueue("check", "radarr", 1)
     allowed()
     check((state(1)["status"], state(1)["verdict"]) == good[1] and engine.parked, f"away in the middle of a check: the result stays -> {state(1)['status']}")

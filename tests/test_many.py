@@ -27,6 +27,8 @@ def film(n, files, seconds=2):
 
 def run(job, *args):
     SPEECH.used.clear()
+    if job == "check_now":
+        results.forget("radarr", file_ids=args[:1])         # as the button does: measured whatever is known
     engine.enqueue(job, "radarr", *args)
     T.drain()
 

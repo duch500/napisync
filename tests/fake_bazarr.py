@@ -26,6 +26,7 @@ class FakeBazarr:
         self.write = lambda what: None       # what a finished job does to the library
         self.forgets, self.down = False, False
         self.providers = []         # [{name, status, retry}], as the page Providers in Bazarr lists them
+        self.settings = Answer(status=404)       # GET system/settings: see settings_of()
         self.lock = threading.Lock()
 
     def install(self):
@@ -90,6 +91,10 @@ class FakeBazarr:
             return Answer(status=204)
         if what == ("GET", "providers"):
             return Answer({"data": self.providers})
+        if what == ("GET", "system/settings"):
+            if isinstance(self.settings, Exception):
+                raise self.settings
+            return self.settings
         if what == ("GET", "providers/movies"):
             return Answer({"data": self.offers})
         if what == ("POST", "providers/movies"):
@@ -109,6 +114,18 @@ class FakeBazarr:
         if what == ("GET", "system/status"):
             return Answer({"data": {"bazarr_version": "1.6.2"}})
         return Answer(status=204)
+
+
+SECRETS = ("made-up-bazarr-key", "made-up-gemini-key", "made-up-lingarr-token", "made-up-password", "made-up-sonarr-key")
+
+
+def settings_of(**translator):
+    """What Bazarr 1.6.2 answers about its settings (get_settings() in bazarr/app/config.py): every secret it has, in plain text."""
+    return {"general": {"port": 6767, "enabled_providers": ["napisy24"]}, "auth": {"apikey": SECRETS[0], "type": "form", "username": "me", "password": SECRETS[3]},
+            "sonarr": {"ip": "sonarr", "apikey": SECRETS[4]}, "napisy24": {"username": "me", "password": SECRETS[3]},
+            "translator": {"default_score": 50, "gemini_keys": [], "gemini_model": "gemini-2.0-flash", "gemini_batch_size": 300, "translator_info": True,
+                           "translator_type": "google_translate", "lingarr_url": "http://lingarr:9876", "lingarr_token": SECRETS[2], **translator},
+            "notifications": {"providers": [{"name": "Discord", "enabled": True, "url": f"discord://{SECRETS[3]}"}]}}
 
 
 def offer(subtitle, score=90, language="pl", provider="napisy24", release="Film.1080p"):

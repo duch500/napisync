@@ -27,6 +27,6 @@
   {% endif %}</div>
 {% if lang != 'eng' %}<div class="card"><h2>{{ _('Translation from English') }}</h2>
   <p>{{ _('Bazarr translates the English subtitles of this video. They have to be in sync, because the translation takes over their timing. It is a machine translation and may have mistakes.') }}</p>
-  <button class="btn" type="button" data-post="/api/bazarr/translate" data-body='{{ body() }}' data-confirm="{{ _('Translate the English subtitles in Bazarr? This is a machine translation, so the text may have mistakes. The current subtitles go to the backup and can be brought back. It may take a few minutes or longer.') }}" {% if dry_run %}disabled title="{{ _('Switch dry run off first') }}"{% endif %}>{{ _('Translate') }}</button></div>{% endif %}
+  <button class="btn" type="button" data-post="/api/bazarr/translate" data-ask="/api/bazarr/translator" data-body='{{ body() }}' data-confirm="{{ _('Translate the English subtitles in Bazarr? This is a machine translation, so the text may have mistakes. The current subtitles go to the backup and can be brought back. It may take a few minutes or longer.') }}" {% if dry_run %}disabled title="{{ _('Switch dry run off first') }}"{% endif %}>{{ _('Translate') }}</button></div>{% endif %}
 {% endif %}
 {% endblock %}

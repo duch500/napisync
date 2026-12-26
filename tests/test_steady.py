@@ -111,6 +111,7 @@ worker.join(20)
 check(not worker.is_alive() and time.monotonic() - t < 5, f"Stop ends an ffmpeg that hangs -> {time.monotonic() - t:.1f} s")
 media.CLIP_WAIT = -14          # and half the length of a clip: a second
 t = time.monotonic()
+results.forget("radarr", file_ids=[2])
 engine.enqueue("check_now", "radarr", 2)
 T.drain()
 check(time.monotonic() - t < 60 and state(2)["status"] == "error", f"a hanging ffmpeg is given up after a while -> {time.monotonic() - t:.0f} s, {state(2)['status']}")

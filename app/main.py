@@ -509,6 +509,7 @@ def library(request, app_name, page_title):
     found = results.by_item(app_name)
     captions = {r["item_id"]: r["n"] for r in db.q("SELECT item_id, COUNT(*) n FROM files WHERE app=? AND cc>0 GROUP BY item_id", (app_name,))}
     notes = results.with_notes(app_name)
+    sure = certain(app_name)
     unseen = {}
     for r in history.unseen(app_name):
         unseen[r["item_id"]] = unseen.get(r["item_id"], 0) + 1
@@ -524,6 +525,7 @@ def library(request, app_name, page_title):
         i["rank"] = min((RANK[x[1]] for x in i["lines"]), default=9)
         i["unseen"] = unseen.get(i["item_id"], 0)
         i["cc"] = captions.get(i["item_id"], 0)
+        i["sure"] = sure.get(i["item_id"])
         i["in"] = {"", i["state"] or "none"} | {k for k, on in (
             ("review", sts & {"review", "image_only", "error"}), ("resync", sts & set(RESYNC)), ("bad", "bad" in sts),
             ("missing", "missing" in sts), ("unseen", i["unseen"]), ("cc", i["cc"]), ("notes", notes.get(i["item_id"])), ("busy", sts & set(BUSY)), ("na", sts == {"na"}),
@@ -622,8 +624,10 @@ def item_page(request: Request, app_name: str, item_id: int):
 
     def groups(fs):
         return {"cc": [f["file_id"] for f in fs if f["cc"] == 1], "regen": [f["file_id"] for f in fs if f.get("ours") and f["status"] in ("generated", "fixed")],
-                "all": [f["file_id"] for f in fs],
+                "all": [f["file_id"] for f in fs], "off": sum(any(r["status"] in RESYNC for r in f["results"]) for f in fs),
                 "fix": [f["file_id"] for f in fs if any(r["status"] in RESYNC and sync.sure(r["v"]) for r in f["results"])],
+                "fix_in": {code: found for code in languages.wanted() if (found := [
+                    f["file_id"] for f in fs if any(r["lang"] == code and r["status"] in RESYNC and sync.sure(r["v"]) for r in f["results"])])},
                 "look": sum(r["status"] in RESYNC and not sync.sure(r["v"]) for f in fs for r in f["results"]),
                 "english": [f["label"] for f in fs if any(content.untranslated(r["v"].get("content")) for r in f["results"])],
                 "machine": [f["file_id"] for f in fs if any(r["v"].get("machine") and not r["awaits"] for r in f["results"])],
@@ -1056,11 +1060,13 @@ async def api_items(request: Request, action: str):
             return JSONResponse({"error": i18n.t("Unknown model.")}, 400)
         if action == "bazarr" and not bazarr.Bazarr().configured:
             return JSONResponse({"error": i18n.t("First connect Bazarr in Settings.")}, 400)
+        if action == "fix" and odd_language(data):
+            return JSONResponse({"error": i18n.t("This language isn't checked. Reload the page.")}, 400)
         sts = RESYNC if action == "fix" else NEEDS_NEW
         rows = [r for r in db.q(f"SELECT file_id FROM files WHERE app=? AND item_id IN ({','.join('?' * len(ids))}) ORDER BY item_id, season, episode", (app_name, *ids))
                 if any(x["status"] in sts for x in results.rows(app_name, r["file_id"]).values())]      # any language, not only the worst one
         if action == "fix":
-            return fix_sure(app_name, [r["file_id"] for r in rows])
+            return fix_sure(app_name, [r["file_id"] for r in rows], data.get("lang"))
         for r in rows:
             if action == "bazarr":   # Bazarr's subtitles, each checked by listening; nothing good -> stays red
                 look_for(app_name, r["file_id"], None, NEEDS_NEW, many=len(rows) > 1)
@@ -1185,6 +1191,24 @@ async def api_set_aside(request: Request):
     return {"ok": True}
 
 
+def translating():
+    """{"confirm": the question before a translation, "missing": what Bazarr lacks for it}, each only when it's known."""
+    kind, ready = bazarr.Bazarr().translator() or ("", True)
+    if not kind:
+        return {}
+    if ready:
+        return {"confirm": i18n.t("Translate the English subtitles in Bazarr with {translator}? This is a machine translation, so the text may have mistakes. The current subtitles go to the backup and can be brought back. It may take a few minutes or longer.", translator=bazarr.Bazarr.TRANSLATORS[kind])}
+    if kind == "gemini":
+        return {"missing": i18n.t("Bazarr has no key for Gemini. It is set to translate with Gemini, which needs an API key. In Bazarr open Settings, Providers, Translation and fill in “Gemini API keys”, or choose another translator there. In versions before 1.6.1 it's in Settings, Subtitles, under “Translating”.")}
+    return {"missing": i18n.t("Bazarr has no address of Lingarr. It is set to translate with Lingarr, a program of its own. In Bazarr open Settings, Providers, Translation and fill in “Lingarr endpoint”, or choose another translator there. In versions before 1.6.1 it's in Settings, Subtitles, under “Translating”.")}
+
+
+@app.get("/api/bazarr/translator")
+def api_translator():
+    """For the window that asks before a translation. Only reads, so in dry run, too."""
+    return translating() if bazarr.Bazarr().configured else {}
+
+
 @app.post("/api/bazarr/{action}")
 async def api_bazarr(request: Request, action: str):
     """For one subtitle: the list of what Bazarr has, one from that list (by its number: what it is stays here), a translation."""
@@ -1207,6 +1231,8 @@ async def api_bazarr(request: Request, action: str):
     if action == "translate":
         if at[2] == "eng":
             return JSONResponse({"error": i18n.t("Only translating from English into another language is possible.")}, 400)
+        if lacks := (await asyncio.to_thread(translating)).get("missing"):
+            return JSONResponse({"error": lacks}, 400)
         engine.enqueue("translate", *at)
         return {"ok": True}
     listed, n = engine.offers.get(at) or {"rows": []}, data.get("n")
@@ -1230,8 +1256,10 @@ async def api_files(request: Request, action: str):
     model = str(data.get("model") or "")
     if action in ("generate", "bazarr", "replace", "regenerate", "cut-cc") and dry:
         return JSONResponse({"error": i18n.t("Dry run is on, so the files stay as they are. You can switch it off in Settings.")}, 400)
+    if action == "fix" and odd_language(data):
+        return JSONResponse({"error": i18n.t("This language isn't checked. Reload the page.")}, 400)
     if action == "fix" and (len(ids) > 1 or data.get("sure") is True):
-        return fix_sure(app_name, ids)
+        return fix_sure(app_name, ids, lang)
     if action == "human":
         if dry or not bazarr.Bazarr().configured:
             return JSONResponse({"error": i18n.t("Dry run is on, so the files stay as they are. You can switch it off in Settings.") if dry else
@@ -1302,14 +1330,34 @@ def look_for(app_name, fid, lang, when, many=False):
     engine.enqueue("bazarr_now", app_name, fid, False, many=many)
 
 
-def fix_sure(app_name, ids):
-    """Many at once: only the corrections that are beyond doubt. The others are counted, for you to look at one by one."""
-    found = [(fid, sync.sure(db.jload(r["verdict"], None))) for fid in ids for r in results.rows(app_name, fid).values() if r["status"] in RESYNC]
+def fix_sure(app_name, ids, lang=None):
+    """Many at once: only the corrections that are beyond doubt. The others are counted, for you to look at one by one.
+    lang: only that language, the others stay as they are."""
+    found = [(fid, sync.sure(db.jload(r["verdict"], None))) for fid in ids for code, r in results.rows(app_name, fid).items()
+             if r["status"] in RESYNC and lang in (None, code)]
     files = list(dict.fromkeys(fid for fid, ok in found if ok))
     batch = new_batch(files)
     for fid in files:
-        engine.enqueue("fix_now", app_name, fid, None, batch, True, many=len(files) > 1)
+        engine.enqueue("fix_now", app_name, fid, lang, batch, True, many=len(files) > 1)
     return {"ok": True, "queued": len(files), "left": sum(not ok for _, ok in found)}
+
+
+def certain(app_name):
+    """{title: {language: how many files fix_sure() would take there, "all": in any language}}, for a selection in the library."""
+    langs, found = languages.wanted(), {}
+    if len(langs) < 2:
+        return found
+    for r in db.q("SELECT f.item_id, f.file_id, r.lang, r.verdict FROM results r JOIN files f ON f.app=r.app AND f.file_id=r.file_id "
+                  f"WHERE r.app=? AND r.status IN ({','.join('?' * len(RESYNC))}) AND r.lang IN ({','.join('?' * len(langs))})", (app_name, *RESYNC, *langs)):
+        if sync.sure(db.jload(r["verdict"], None)):
+            for k in (r["lang"], "all"):
+                found.setdefault(r["item_id"], {}).setdefault(k, set()).add(r["file_id"])
+    return {i: {k: len(files) for k, files in x.items()} for i, x in found.items()}
+
+
+def odd_language(data):
+    """A request about one language, but not one that's checked: it mustn't turn into one about all of them."""
+    return data.get("lang") not in (None, *languages.wanted())
 
 
 def new_batch(items):

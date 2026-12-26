@@ -8,7 +8,7 @@ import os
 from tests import helpers as T
 from tests.helpers import MEDIA, check, db, engine, movie, settings, state
 
-from app import writer
+from app import results, writer
 
 settings.set("subtitle_language", "eng")
 settings.set("dry_run", False)
@@ -238,6 +238,7 @@ f = fix(21)
 name = "F.Poprawione Napisync.en.srt"
 check(f["status"] == "fixed" and sorted(os.listdir(f"{MEDIA}/21")) == ["F.Poprawione Napisync.en.srt", "F.mkv"] and
       T.sums(f"{MEDIA}/21")["F.mkv"] == was, f"the corrected copy has its own name, the video is untouched -> {os.listdir(f'{MEDIA}/21')}")
+results.forget("radarr", file_ids=[21])
 engine.enqueue("check_now", "radarr", 21)
 T.drain()
 f = state(21)
@@ -246,6 +247,7 @@ settings.set("ui_language", "en")
 check(os.path.basename(writer.fixed_path(video, "eng", "srt")) == name, "a copy made before the pages changed their language is still the one that gets corrected")
 film(22, cues=None, subs=[("eng", [c for c in LATE if c[1] < 400])])
 f = fix(22)
+results.forget("radarr", file_ids=[22])
 engine.enqueue("check_now", "radarr", 22)
 T.drain()
 f = state(22)
