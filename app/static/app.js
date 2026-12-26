@@ -181,7 +181,16 @@
   function mark(on) { $$(".sel").forEach((c) => { c.checked = on; }); if ($("#selall")) $("#selall").checked = on; }
   function selUpdate() {
     const n = $$(".sel:checked").length, bar = $("#selbar");
-    if (bar) { bar.classList.toggle("show", n > 0); $("#selcount").textContent = n; }
+    if (bar) { bar.classList.toggle("show", n > 0); $("#selcount").textContent = n; fixMenu(); }
+  }
+  function fixMenu() {      // "Fix" asks which language only when the selected titles have certain ones in more than one
+    const menu = $("[data-fix-menu]"), of = {};
+    if (!menu) return;
+    $$(".sel:checked[data-sure]").forEach((c) => Object.entries(JSON.parse(c.dataset.sure)).forEach(([k, n]) => { of[k] = (of[k] || 0) + n; }));
+    menu.hidden = Object.keys(of).length < 3;       // "all" and two languages
+    $("[data-fix-all]").hidden = !menu.hidden;
+    if (menu.hidden) menu.open = false;
+    $$("[data-sure]", menu).forEach((b) => { b.hidden = !of[b.dataset.sure]; $("small", b).textContent = tx("Files: {n}", { n: of[b.dataset.sure] || 0 }); });
   }
   document.addEventListener("change", (e) => {
     if (e.target.id === "selall") mark(e.target.checked);

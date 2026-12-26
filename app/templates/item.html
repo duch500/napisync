@@ -10,10 +10,20 @@
 </div></details>
 {%- endmacro %}
 {% macro regenmenu(ids, used, label) -%}{{ modelmenu('/api/files/regenerate', ids, label, _('Generate again? The current version stays in the backup.'), used, False) }}{%- endmacro %}
+{% macro sureask(ids, where, lang='') -%}
+{% if lang and dry_run %}{{ _('Prepare fixes for the subtitles that are out of sync, only {lang} ({fix})? Dry run is on, so they only go to the “To apply” list.', lang=(lang|langadj), fix=(ids|length)) }}
+{%- elif lang %}{{ _('Fix the timing of the subtitles that are out of sync, only {lang} ({fix}), {where}? The other languages stay as they are. The originals stay in the backup.', lang=(lang|langadj), fix=(ids|length), where=where) }}
+{%- elif dry_run %}{{ _('Prepare fixes for the subtitles that are out of sync ({fix})? Dry run is on, so they only go to the “To apply” list.', fix=(ids|length)) }}
+{%- else %}{{ _('Fix the timing of the subtitles that are out of sync ({fix}), {where}? The originals stay in the backup.', fix=(ids|length), where=where) }}{% endif %}
+{%- endmacro %}
 {% macro bulkbtns(g, where, whole) -%}
 {% if whole %}<button class="btn" type="button" data-post="/api/items/check" data-body='{"app":"{{ app_name }}","ids":[{{ item.item_id }}]}'>{{ _('Check everything') if tv else _('Check the movie') }}</button>
 {%- else %}<button class="btn" type="button" data-post="/api/files/check" data-body='{"app":"{{ app_name }}","ids":{{ g.all|tojson }}}'>{{ _('Check the whole season') }}</button>{% endif %}
-{%- if g.fix %} <button class="btn pri" type="button" data-post="/api/files/fix" data-body='{"app":"{{ app_name }}","ids":{{ g.fix|tojson }},"sure":true}' data-confirm="{% if dry_run %}{{ _('Prepare fixes for the subtitles that are out of sync ({fix})? Dry run is on, so they only go to the “To apply” list.', fix=(g.fix|length)) }}{% else %}{{ _('Fix the timing of the subtitles that are out of sync ({fix}), {where}? The originals stay in the backup.', fix=(g.fix|length), where=where) }}{% endif %}">{{ _('Fix the certain ones ({fix})', fix=(g.fix|length)) }}</button>{% endif %}
+{%- if g.fix_in|length > 1 %} <details class="more tbmenu"><summary class="btn pri">{{ _('Fix the certain ones ({fix})', fix=(g.fix|length)) }}</summary><div>
+  <button type="button" data-post="/api/files/fix" data-body='{"app":"{{ app_name }}","ids":{{ g.fix|tojson }},"sure":true}' data-ok="{{ _('Fix') }}" data-confirm="{{ sureask(g.fix, where) }}">{{ _('All languages') }}<small>{{ _('Files: {n}', n=(g.fix|length)) }}</small></button>
+  {% for l, ids in g.fix_in.items() %}<button type="button" data-post="/api/files/fix" data-body='{"app":"{{ app_name }}","ids":{{ ids|tojson }},"lang":"{{ l }}","sure":true}' data-ok="{{ _('Fix') }}" data-confirm="{{ sureask(ids, where, l) }}">{{ _('Only {lang}', lang=(l|langadj)) }}<small>{{ _('Files: {n}', n=(ids|length)) }}</small></button>{% endfor %}
+</div></details>
+{%- elif g.fix %} <button class="btn pri" type="button" data-post="/api/files/fix" data-body='{"app":"{{ app_name }}","ids":{{ g.fix|tojson }},"sure":true}' data-confirm="{{ sureask(g.fix, where) }}">{{ _('Fix the certain ones ({fix})', fix=(g.fix|length)) }}</button>{% endif %}
 {%- if g.look %} <span class="mut" title="{{ _('The measurement leaves some doubt here. Look at the result, listen, then press “Fix” at that file.') }}">{{ _('To look at one by one: {n}', n=g.look) }}</span>{% endif %}
 {%- if g.english %} <span class="r" title="{{ _('Many lines of these subtitles look English. Look for others in Bazarr, or translate them again.') }}">{{ _('Partly untranslated: {names}', names=(g.english[:8]|join(', ') if tv else 1)) }}{% if g.english|length > 8 %} …{% endif %}</span>{% endif %}
 {%- if g.machine and bazarr_on %} <button class="btn" type="button" data-post="/api/files/human" data-body='{"app":"{{ app_name }}","ids":{{ g.machine|tojson }}}' data-confirm="{{ _('Look in Bazarr for subtitles written by people, to replace machine translations ({n})? Each one is measured and corrected if needed. Where nothing fits, the translation stays. What goes beyond the daily limit of downloads waits for the next days.', n=(g.machine|length)) }}" {% if dry_run %}disabled title="{{ _('Switch dry run off first') }}"{% endif %}>{{ _('Look for human translations ({n})', n=(g.machine|length)) }}</button>{% endif %}

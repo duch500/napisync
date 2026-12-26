@@ -9,6 +9,11 @@ Queue:
 - “First” next to a title or a season on Tasks, and on the title's page, puts it before the other big orders
 - Checks that were waiting go on after a restart. Fixes, downloads, translations and cutting CC don't start again on their own
 
+Fixing:
+
+- “Fix the certain ones” can do one language only. When more than one has certain ones, the button of a season, of a title and of a selection in the library opens a list: all languages, or one of them, each with its number of files. The other languages stay as they are, also when automatic fixing is on
+- When subtitles have the same times as those in another language and only they are fixed, the sound is asked about the correction. Until now, “Fix” at such a file compared the two languages with each other, which always agreed
+
 Title pages:
 
 - “Out of sync” next to a season counts all episodes with subtitles out of sync in a language you check. Until now it left out those that “Fix the certain ones” doesn't take, so it could disappear while some were still off

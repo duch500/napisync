@@ -1083,7 +1083,7 @@ class Engine:
         """An SRT/VTT file with ASS codes left in it (\\h, \\N, {\\i1}): most players show them as text.
         Rewrite it clean (timing and words unchanged); the original is kept for Restore. True if it changed.
         measured: checksum of the file that was just checked; another one isn't touched."""
-        if settings.get("dry_run") or not settings.get("clean_codes"):
+        if settings.get("dry_run") or not settings.get("clean_codes") or self.left_alone():
             return False
         f = results.file(app, file_id)
         if not f:
@@ -1542,6 +1542,7 @@ class Engine:
         self.told = {}         # language -> the verdict about it, of those whose words were heard
         self.asis = {}         # language -> its subtitle just as it is in the file
         self.strong = set()    # those languages whose words were heard, or that you judged yourself
+        self.confirmed = set()  # those whose correction has just been confirmed
         self.blamed = {}       # like in_sync: languages that turned out to have a part that is off
         self.place = None      # (app, file id, path, seconds) of the film being measured: where to listen once more
         self.voice = None      # an audio track without a language whose words turned out to be the original language
@@ -2076,7 +2077,8 @@ class Engine:
         elif kind in sync.FIXABLE and v.get("refused"):        # the same times as in another language, whose fix has just been refused
             self._set(app, file_id, status="out_of_sync", detail=f"{v['detail']} " + say("The correction of those subtitles didn't check out, so nothing was changed here, either."), **store)
         elif kind in sync.FIXABLE:
-            may = settings.get("auto_fix") and sync.auto_ok(v)
+            automatic = settings.get("auto_fix") and not self.left_alone()
+            may = automatic and sync.auto_ok(v)
             if manual and self.sure_only and not sync.sure(v):      # one of many: only what's beyond doubt
                 self._set(app, file_id, status="out_of_sync", detail=f"{v['detail']} " + say("Left out when many are fixed at once: look at this one yourself, then press “Fix”."), **store)
                 return self.refresh_item(app, f["item_id"])
@@ -2085,7 +2087,7 @@ class Engine:
                 self._set(app, file_id, status="out_of_sync", **store)
                 self.fix(app, f, item, name, local, src, sub, v, duration, manual, sig)
             elif dry or not (may or manual or force_fix):
-                why = (say("Not certain enough to be fixed automatically, but you can press “Fix”.") if settings.get("auto_fix") and
+                why = (say("Not certain enough to be fixed automatically, but you can press “Fix”.") if automatic and
                        not may and not dry else"Not monitored, so nothing was changed: press Fix to re-time it." if report else
                        "Dry run: would re-time it." if dry and (may or manual) else
                        say("Dry run: nothing was changed.") if dry else "Re-time it with the Fix button.")
@@ -2128,9 +2130,12 @@ class Engine:
         file_id = f["file_id"]
         lang = languages.primary()
         new = sync.apply_fix(sub, v)
-        vv = sync.verify(self.clip_fn(local, src["audio_n"]), new, src["lang"], src.get("audio_lang"), duration, cfg(),
-                         before=sub, make=self.by_lines(v, src["lang"], duration), **(src.get("check_kw") or {}))
-        if vv["kind"] != "in_sync":
+        vv = self.twin_heard(app, file_id, local, v, duration) or \
+            sync.verify(self.clip_fn(local, src["audio_n"]), new, src["lang"], src.get("audio_lang"), duration, cfg(),
+                        before=sub, make=self.by_lines(v, src["lang"], duration), **(src.get("check_kw") or {}))
+        if vv["kind"] == "in_sync":
+            self.confirmed.add(lang)
+        else:
             self.in_sync.pop(lang, None)        # so it doesn't tell when the lines of the others should be, either
             self.strong.discard(lang)
             msg = f"{v['detail']} Re-timing didn't check out ({vv['detail']}) " + say("Nothing was changed. Listen to these subtitles: a small difference may not bother you.")
@@ -2152,6 +2157,17 @@ class Engine:
         db.log("fixed", f"Re-timed {name}", msg, app, f["item_id"], file_id)
         notify.send("fixed", f"Re-timed {name}", msg)
         self.media_changed(app, f)
+
+    def twin_heard(self, app, file_id, local, v, duration):
+        """The same times as in another language, but only this one is being corrected: comparing the two would always agree, whatever the
+        correction. So the sound is asked about the other one, corrected the same way. What it said if that was no, else None."""
+        twin = v.get("ref") if v.get("mode") == "same" else None
+        if not twin or twin in self.confirmed:
+            return None
+        src, sub = db.jload(results.rows(app, file_id)[twin]["source"], {}), self.asis[twin]
+        vv = sync.verify(self.clip_fn(local, src["audio_n"]), sync.apply_fix(sub, v), twin, src.get("audio_lang"), duration, cfg(),
+                         before=sub, **(src.get("check_kw") or {}))
+        return vv if vv["kind"] != "in_sync" else None
 
     def by_lines(self, v, lang, duration):
         """How to confirm a fix that comes from comparing languages: the audio couldn't decide, so it can't confirm either."""
@@ -2392,12 +2408,18 @@ class Engine:
         Japanese is rough, so for anime only Bazarr is asked automatically and Generate is up to you."""
         return features.GENERATE and (not anime or bool(settings.get("anime_auto_generate")))
 
+    only = None
+
+    def left_alone(self):
+        """You had one language fixed: the others are measured, to compare it with them, but nothing is done about them on its own."""
+        return self.only not in (None, languages.primary())
+
     def will_replace(self, anime=False):
-        return (bool(settings.get("auto_generate_bad")) and self.auto_generates(anime)) or self.bazarr_on()
+        return not self.left_alone() and ((bool(settings.get("auto_generate_bad")) and self.auto_generates(anime)) or self.bazarr_on())
 
     def replace(self, app, file_id, name, why, manual=False, missing=False, model=None, anime=None):
         """A file needs a new subtitle: ask Bazarr for a better one if it's set up, otherwise generate."""
-        if settings.get("dry_run") and not manual:
+        if (settings.get("dry_run") or self.left_alone()) and not manual:
             return
         if anime is None:
             f = db.q1("SELECT item_id FROM files WHERE app=? AND file_id=?", (app, file_id)) or {}
@@ -3392,11 +3414,11 @@ class Engine:
         worked out and confirmed all the same, but it only goes on the list."""
         if not results.file(app, file_id):
             return
-        self.batch, self.sure_only = batch, sure_only
+        self.batch, self.sure_only, self.only = batch, sure_only, lang if sure_only else None
         try:
             self.job_check(app, file_id, manual=True, lang=lang)
         finally:
-            self.batch, self.sure_only = None, False
+            self.batch, self.sure_only, self.only = None, False, None
 
     def job_restore(self, change_id, force=False, batch=None):
         self.before = None       # not the one of another file

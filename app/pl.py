@@ -149,6 +149,14 @@ TEXTS = {
     "Fix the timing of the subtitles that are out of sync ({fix}), {where}? The originals stay in the backup.":
         "Poprawić czasy rozjechanych napisów ({fix}), {where}? Oryginały zostają w kopii.",
     "Fix the certain ones ({fix})": "Napraw pewne ({fix})",
+    "All languages": "Wszystkie języki",
+    "Only {lang}": "Tylko {lang}",
+    "Files: {n}": "Pliki: {n}",
+    "Prepare fixes for the subtitles that are out of sync, only {lang} ({fix})? Dry run is on, so they only go to the “To apply” list.":
+        "Przygotować poprawki dla niezgodnych napisów, tylko {lang} ({fix})? Dry run jest włączony, więc trafią tylko na listę „Do zastosowania”.",
+    "Fix the timing of the subtitles that are out of sync, only {lang} ({fix}), {where}? The other languages stay as they are. The originals stay in the backup.":
+        "Poprawić czasy rozjechanych napisów, tylko {lang} ({fix}), {where}? Pozostałe języki zostają bez zmian. Oryginały zostają w kopii.",
+    "This language isn't checked. Reload the page.": "Ten język nie jest sprawdzany. Odśwież stronę.",
     "To look at one by one: {n}": "Do obejrzenia osobno: {n}",
     "The measurement leaves some doubt here. Look at the result, listen, then press “Fix” at that file.":
         "Tu pomiar zostawia wątpliwości. Obejrzyj wynik, posłuchaj i dopiero wtedy użyj „Napraw” przy tym pliku.",
@@ -318,6 +326,10 @@ TEXTS = {
         "Przygotować poprawki dla rozjechanych napisów w zaznaczonych tytułach? Dry run jest włączony, więc trafią tylko na listę „Do zastosowania”.",
     "Fix the timing of all subtitles that are out of sync in the selected titles? The originals stay in the backup.":
         "Poprawić czasy wszystkich rozjechanych napisów w zaznaczonych tytułach? Oryginały zostają w kopii.",
+    "Prepare fixes for the subtitles that are out of sync in the selected titles, only {lang}? Dry run is on, so they only go to the “To apply” list.":
+        "Przygotować poprawki dla rozjechanych napisów w zaznaczonych tytułach, tylko {lang}? Dry run jest włączony, więc trafią tylko na listę „Do zastosowania”.",
+    "Fix the timing of the subtitles that are out of sync in the selected titles, only {lang}? The other languages stay as they are. The originals stay in the backup.":
+        "Poprawić czasy rozjechanych napisów w zaznaczonych tytułach, tylko {lang}? Pozostałe języki zostają bez zmian. Oryginały zostają w kopii.",
     "Only checks, changes nothing. Reads a few seconds of each file":
         "Tylko sprawdza, niczego nie zmienia. Czyta po kilka sekund z każdego pliku",
     "Look for CC in the picture": "Szukaj CC w obrazie",
