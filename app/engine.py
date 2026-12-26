@@ -15,7 +15,7 @@ import subprocess
 import threading
 import time
 
-from . import (arr, asr, awaiting, bazarr, cc, clips, content, db, eta, features, generate, history, i18n, kept, languages, library, media, notify, pathfind, peer, plex, report, results, settings, subs,
+from . import (arr, asr, awaiting, bazarr, cc, clips, content, db, eta, features, generate, guarded, history, i18n, kept, languages, library, media, notify, pathfind, peer, plex, report, results, settings, subs,
                sync, unfinished, vocab, writer)
 from .words import say
 
@@ -75,7 +75,7 @@ JOB_NAMES = {"full_scan": say("Library sync"), "list_library": say("List of titl
              "generate": say("Generating"), "generate_now": say("Generating"), "bazarr_now": say("Subtitles from Bazarr"), "bazarr": say("Subtitles from Bazarr"),
              "restore": say("Bringing back"), "clips": say("Clips"), "clips_later": say("Clips"), "adjust": say("Shifting"),
              "offers": say("List of subtitles from Bazarr"), "pick": say("Chosen subtitles from Bazarr"), "translate": say("Translation"), "human_now": say("Human translation from Bazarr"), "human": say("Human translation from Bazarr"), "late": say("Late subtitles from Bazarr"), "late_now": say("Late subtitles from Bazarr"),
-             "set_aside": say("Putting a file aside"), "compare_judged": say("Comparing languages"), "cc_item": say("Looking for CC"), "cc_item_now": say("Looking for CC"),
+             "set_aside": say("Putting a file aside"), "compare_judged": say("Comparing languages"), "guard": say("Guarding subtitles"), "guard_restore": say("Bringing back guarded subtitles"), "cc_item": say("Looking for CC"), "cc_item_now": say("Looking for CC"),
              "cut_cc": say("Cutting CC"), "drop_original": say("Deleting the original of a movie"), "clear_backups": say("Deleting backups"), "tidy": say("Tidying subtitles"), "tidy_now": say("Removing other subtitles")}
 
 
@@ -166,7 +166,7 @@ class Engine:
 
     URGENT = ("tidy_now", "restore", "fix_now", "check_now", "generate_now", "sync_item", "bazarr_now", "survey_now",
               "list_item", "list_library", "confirm_removal", "clips", "adjust", "set_aside", "compare_judged",
-              "cc_item_now", "cut_cc", "drop_original", "clear_backups", "offers", "pick", "translate", "human_now", "late_now")
+              "cc_item_now", "cut_cc", "drop_original", "clear_backups", "offers", "pick", "translate", "human_now", "late_now", "guard", "guard_restore")
     SYNC = ("full_scan", "survey_item", "hook_item", "cc_item")  # these read folders in the library, so they keep to the hours too
     HEAVY = ("generate",)
 
@@ -751,6 +751,7 @@ class Engine:
         writer.prune_rejected()
         db.prune()
         clips.prune()
+        guarded.prune()
 
     def job_list_library(self):
         """Sync Library button: read the titles from Sonarr/Radarr without touching the disks."""
@@ -796,6 +797,7 @@ class Engine:
             self.went_offline(root)
             if (root, ("full_scan",)) not in self.parked:
                 self.parked.append((root, ("full_scan",)))
+        self.watch_all(away)
 
     def look_after_nodub(self, app):
         """Files Dubbarr found with no audio in your language rely on their subtitles: check those first,
@@ -1463,6 +1465,7 @@ class Engine:
 
     def measure_file(self, app, file_id, f, item, langs, manual, forced, lang):
         original, local = self.original_language(item), settings.map_path(f["path"])
+        self.watch(app, f)
         good = self.still_good(app, f, item, local) if item.get("enabled") or manual or forced else set()
         if manual and good and not self.enough(app, file_id, good, lang):
             good = set()
@@ -2665,6 +2668,164 @@ class Engine:
         db.log("info", say("Subtitle file put aside"), os.path.basename(path), app, f["item_id"], file_id)
         self.media_changed(app, f)
         self.enqueue("check_now", app, file_id)
+
+    # ------------------------------------------------------------- guarded subtitles: has another program changed them?
+    @staticmethod
+    def as_seen(path):
+        """A file's size and time, to notice a change without reading it."""
+        try:
+            st = os.stat(path)
+            return f"{st.st_size}:{st.st_mtime_ns}"
+        except FileNotFoundError:
+            return guarded.GONE
+
+    def watch_all(self, away=()):
+        """Every guarded file, monitored or not. Only sizes and times are looked at, unless something has changed."""
+        for app, file_id in guarded.files():
+            self.checkpoint()
+            f = db.q1("SELECT * FROM files WHERE app=? AND file_id=?", (app, file_id))
+            item = db.q1("SELECT * FROM items WHERE app=? AND item_id=?", (app, f["item_id"])) if f else None
+            if not item or library.root_of(item["path"]) in away:
+                continue
+            try:
+                library.require(item)
+                self.watch(app, f)
+            except library.LibraryOffline:
+                continue
+
+    def watch(self, app, f):
+        for g in guarded.rows(app, f["file_id"]):
+            try:
+                self.look_at_guarded(app, f, g)
+            except (OSError, RuntimeError, subs.Unsure) as e:       # the next scan looks again
+                log.warning("couldn't look at the guarded %s: %s", g["path"], e)
+
+    def look_at_guarded(self, app, f, g):
+        """One of them. What Napisync itself did on your order isn't a swap: new times for the same words are guarded from now on, other
+        words end it. Nothing is brought back here."""
+        local, lang = settings.map_path(f["path"]), g["lang"]
+        try:
+            film = os.stat(local).st_size
+        except FileNotFoundError:
+            return
+        if film != g["film"]:
+            guarded.forget(app, [f["file_id"]], lang)
+            db.log("info", say("Not guarded any more: {name}", name=self.name_of(app, f)), say("There is another video now, so the good version of its subtitles means nothing any more."), app, f["item_id"], f["file_id"])
+            return
+        path, seen = g["path"], self.as_seen(g["path"])
+        if seen == guarded.GONE:            # renamed together with the video?
+            for p in self.subtitle_files(local, lang):
+                if writer.sha(subs.read(p)) == g["sha"]:
+                    return guarded.note(g, path=p, seen=self.as_seen(p), swapped=None, other=None)
+        if seen == g["seen"]:
+            return
+        data = None if seen == guarded.GONE else subs.read(path)
+        checksum = writer.sha(data)
+        if checksum == g["sha"]:
+            return guarded.note(g, seen=seen, swapped=None, other=None)
+        own = self.made_by_us(app, f["file_id"], path, checksum)
+        good = guarded.copy_of(g)
+        if own in ("bazarr", "translate", "remove_sidecar", "generate"):
+            guarded.forget(app, [f["file_id"]], lang)
+        elif (same := bool(data and good) and self.same_subtitles(data, good, path, lang)) or (own and not g["swapped"]):
+            guarded.keep(app, f["file_id"], lang, path, data, film, seen, self.known(app, f["file_id"], lang, local) or (db.jload(g["result"], None) if same else None), bool(g["rated"]))
+        elif checksum != g["other"] or not g["swapped"]:
+            guarded.note(g, seen=seen, swapped=g["swapped"] or now(), other=checksum)
+            if own:
+                return
+            name = f"{self.name_of(app, f)} ({languages.name(lang)})"
+            what = say("Another program has changed these subtitles, although you had marked them as good. Napisync has a copy of the good version: “Bring back the good ones” on the page of the title. Often it's Bazarr, which upgrades subtitles and shifts them by itself.") if data else \
+                say("Another program has deleted these subtitles, although you had marked them as good. Napisync has a copy: “Bring back the good ones” on the page of the title.")
+            db.log("review", say("Good subtitles were swapped: {name}", name=name), what, app, f["item_id"], f["file_id"])
+            notify.send("review", say("Good subtitles were swapped: {name}", name=name), what)
+        else:
+            guarded.note(g, seen=seen)
+        db.x("UPDATE files SET updated_at=? WHERE app=? AND file_id=?", (now(), app, f["file_id"]))
+
+    @staticmethod
+    def name_of(app, f):
+        i = db.q1("SELECT title FROM items WHERE app=? AND item_id=?", (app, f["item_id"])) or {}
+        return f"{i.get('title', '?')} {f['label'] if app == 'sonarr' else ''}".strip()
+
+    @staticmethod
+    def made_by_us(app, file_id, path, checksum):
+        """The kind of the last change by Napisync, if that is what lies there now, else None."""
+        for c in db.q("SELECT kind, extra FROM changes WHERE app=? AND file_id=? AND status!='pending' ORDER BY id DESC", (app, file_id)):
+            for p, _, _, after in (db.jload(c["extra"], {}) or {}).get("files") or []:
+                if p == path:
+                    return c["kind"] if after == checksum else None
+        return None
+
+    @staticmethod
+    def same_subtitles(a, b, path, lang):
+        """The same lines at the same times, only stored in another way (letters, line ends)?"""
+        try:
+            x, y = ([(round(c.start, 2), round(c.end, 2), " ".join(c.plain.split())) for c in subs.parse(subs.decode(d, lang), subs.fmt_of(path)).cues] for d in (a, b))
+        except (subs.Unsure, ValueError, KeyError, IndexError):
+            return False
+        return bool(x) and x == y
+
+    @staticmethod
+    def known(app, file_id, lang, local):
+        """The result of these very subtitles, to be put back together with them. None if it's about others."""
+        r = results.rows(app, file_id).get(lang) or {}
+        return {k: r[k] for k in ("status", "detail", "verdict", "source")} if r.get("sig") and r["sig"] == local_sig(local) else None
+
+    def job_guard(self, app, file_id, lang, rated=False):
+        """These subtitles are good: keep a copy and watch over them. What is there now counts, also after a swap."""
+        f = db.q1("SELECT * FROM files WHERE app=? AND file_id=?", (app, file_id))
+        r = results.rows(app, file_id).get(lang) if f else None
+        if not r:
+            return
+        self.require_library(db.q1("SELECT * FROM items WHERE app=? AND item_id=?", (app, f["item_id"])))
+        local, src, was = settings.map_path(f["path"]), db.jload(r["source"], {}) or {}, guarded.get(app, file_id, lang)
+        path = was["path"] if was else src.get("written") or (src.get("path") if src.get("kind") == "sidecar" else None)
+        with languages.using(lang):
+            if not path or not os.path.isfile(path):
+                if not rated:
+                    self.not_done(app, file_id, say("Only subtitles in a file next to the video can be guarded."))
+                return
+            if rated and r["sig"] != local_sig(local):         # not the ones you listened to
+                return
+            seen = self.as_seen(path)
+            guarded.keep(app, file_id, lang, path, subs.read(path), os.stat(local).st_size, seen, self.known(app, file_id, lang, local), rated and not (was and not was["rated"]))
+        db.x("UPDATE files SET updated_at=? WHERE app=? AND file_id=?", (now(), app, file_id))
+
+    def job_guard_restore(self, app, file_id, lang):
+        """You clicked: the good version comes back. What is there now goes to the backup, and it can be undone."""
+        f, g = db.q1("SELECT * FROM files WHERE app=? AND file_id=?", (app, file_id)), guarded.get(app, file_id, lang)
+        if not f or not g:
+            return
+        settings.guard_dry_run(say("bringing back the original"))
+        self.require_library(db.q1("SELECT * FROM items WHERE app=? AND item_id=?", (app, f["item_id"])))
+        self.watch(app, f)
+        g, local = guarded.get(app, file_id, lang), settings.map_path(f["path"])
+        with languages.using(lang):
+            if not g or not g["swapped"]:
+                return self.not_done(app, file_id, say("The good version is there already, or these subtitles aren't guarded any more."))
+            data = guarded.copy_of(g)
+            if data is None:
+                return self.not_done(app, file_id, say("The copy of the good version is gone or damaged, so nothing was changed. The backups in History may still have it."))
+            sig = local_sig(local)
+            try:
+                cid = writer.put_back(app, f["item_id"], file_id, g["path"], data, lang, g["other"], say("Another program had changed these guarded subtitles."))
+            except (writer.Changed, OSError, RuntimeError) as e:
+                return self.not_done(app, file_id, self.STALE if isinstance(e, writer.Changed) else (e.strerror or str(e)) if isinstance(e, OSError) else str(e))
+            self.resign(app, file_id, sig, local)
+            guarded.note(g, seen=self.as_seen(g["path"]), swapped=None, other=None)
+            was, new = db.jload(g["result"], None), local_sig(local)
+            if was:             # the film is the same and so is every byte of the subtitles: no need to listen again
+                v, src = db.jload(was["verdict"], None), db.jload(was["source"], {}) or {}
+                if v and v.get("mark"):
+                    v["mark"] = {**v["mark"], "of": self.inputs(local, lang, self.original_language(db.q1("SELECT * FROM items WHERE app=? AND item_id=?", (app, f["item_id"]))))}
+                self._set(app, file_id, status=was["status"], detail=was["detail"], verdict=json.dumps(v) if v else was["verdict"], source=json.dumps({**src, "written": g["path"], "change": cid}), sig=new)
+            else:
+                self._set(app, file_id, status="unchecked", detail=say("The file was brought back and waits to be checked."), verdict="{}", sig=new)
+                self.enqueue("check_now", app, file_id)
+            results.order_failed(app, file_id, lang)
+        db.log("fixed", say("Good subtitles brought back: {name}", name=self.name_of(app, f)), say("What the other program had put there is in the backup. You can undo this in History."), app, f["item_id"], file_id)
+        self.media_changed(app, f)
+        self.refresh_item(app, f["item_id"])
 
     # ------------------------------------------------------------- replacing: Bazarr first, then Whisper
     @staticmethod

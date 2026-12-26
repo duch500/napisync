@@ -20,10 +20,11 @@ from markupsafe import Markup
 
 from . import help as manual
 from . import arr, asr, auth, awaiting, bazarr, clips, content, db, features, history, i18n, kept, languages, logs, net, notify, pathfind, peer, plex, redact, report, results, settings, sync, vocab, writer
+from . import guarded as watched
 from .engine import JOB_NAMES, engine, job_text
 from .i18n import say
 
-__version__ = "1.1.1a2"
+__version__ = "1.1.1a3"
 UPSTREAM = "Subarr 0.18.1"
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
@@ -443,7 +444,7 @@ def words(texts):
 
 FILTERS = {     # library: which titles to show. The last four came with Subarr's pages and still work in old links
     "": "All", "review": "Needs review", "resync": "Out of sync", "bad": "Can't be fixed", "missing": "No subtitles",
-    "unseen": "Fixed, not looked at", "cc": "CC in the picture", "notes": "Notes about the text", "busy": "Being replaced", "green": "In sync", "na": "Not applicable",
+    "unseen": "Fixed, not looked at", "cc": "CC in the picture", "notes": "Notes about the text", "swapped": "Good ones swapped", "busy": "Being replaced", "green": "In sync", "na": "Not applicable",
     "none": "Not checked", "red": "Out of sync or missing", "yellow": "To check", "gen": "Need new subtitles"}
 SORTS = {"title": "By title", "problems": "Problems first", "new": "Newest first"}
 SHOWS = {"all": "All", "monitored": "Monitored", "unmonitored": "Not monitored"}
@@ -511,7 +512,7 @@ def library(request, app_name, page_title):
     total = len(items)
     found = results.by_item(app_name)
     captions = {r["item_id"]: r["n"] for r in db.q("SELECT item_id, COUNT(*) n FROM files WHERE app=? AND " + db.CC_SHOWN + " GROUP BY item_id", (app_name,))}
-    notes = results.with_notes(app_name)
+    notes, swaps = results.with_notes(app_name), watched.swapped(app_name)
     sure = certain(app_name)
     unseen = {}
     for r in history.unseen(app_name):
@@ -531,7 +532,7 @@ def library(request, app_name, page_title):
         i["sure"] = sure.get(i["item_id"])
         i["in"] = {"", i["state"] or "none"} | {k for k, on in (
             ("review", sts & {"review", "image_only", "error"}), ("resync", sts & set(RESYNC)), ("bad", "bad" in sts),
-            ("missing", "missing" in sts), ("unseen", i["unseen"]), ("cc", i["cc"]), ("notes", notes.get(i["item_id"])), ("busy", sts & set(BUSY)), ("na", sts == {"na"}),
+            ("missing", "missing" in sts), ("unseen", i["unseen"]), ("cc", i["cc"]), ("notes", notes.get(i["item_id"])), ("swapped", swaps.get(i["item_id"])), ("busy", sts & set(BUSY)), ("na", sts == {"na"}),
             ("gen", sts & set(NEEDS_NEW))) if on}
     chips = [(k, i18n.t(name), n) for k, name in FILTERS.items() if (n := sum(k in i["in"] for i in items)) or k in ("", state)]
     chips = [c for c in chips if c[0] not in ("red", "yellow", "gen") or c[0] == state]
@@ -582,6 +583,7 @@ def item_page(request: Request, app_name: str, item_id: int):
     dubs = peer.files(app_name, item_id) if peer.configured() else {}
     awaits = {(e["file_id"], e["lang"]): e for e in awaiting.listed("human", app_name)}
     waits = {(e["file_id"], e["lang"]): e for e in awaiting.listed(app=app_name) if e["why"] or e["after"] > time.time()}
+    guards = {(g["file_id"], g["lang"]): g for g in db.q("SELECT g.* FROM guarded g JOIN files f ON f.app=g.app AND f.file_id=g.file_id WHERE f.app=? AND f.item_id=?", (app_name, item_id))}
     seasons = {}
     for f in files:
         f["dub"] = dubs.get(int(f["file_id"])) or {}
@@ -623,6 +625,8 @@ def item_page(request: Request, app_name: str, item_id: int):
             r["others"] = others.get(r["lang"], [])
             r["failed"] = results.why_failed(app_name, f["file_id"], r["lang"])
             r["origin"] = origins.get((f["file_id"], r["lang"]))
+            r["guard"] = guards.get((f["file_id"], r["lang"]))
+            r["guardable"] = r["status"] in GUARD and (r["src"].get("kind") == "sidecar" or bool(r["src"].get("written")))
             r["good"] = r["status"] in (*GOODS, "na", "ignored") and not r["others"] and not (r["v"].get("content"))
             r["translate"] = r["lang"] != "eng" and any(x["lang"] == "eng" and x["status"] in ("in_sync", "fixed", "replaced") for x in f["results"])
             r["untranslated"] = content.untranslated(r["v"].get("content"))
@@ -630,7 +634,7 @@ def item_page(request: Request, app_name: str, item_id: int):
         fixable = [r["lang"] for r in f["results"] if r["status"] in UNMEASURED or r["status"] in RESYNC and sync.sure(r["v"])]
         f["sure"] = {k: 1 for k in ("all", *fixable)} if fixable and len(languages.wanted()) > 1 else None     # for a selection
         many = len(f["results"]) > 3
-        f["shown"] = [r for n, r in enumerate(f["results"]) if not many or n < 2 or not r["good"] or r["watch"]]
+        f["shown"] = [r for n, r in enumerate(f["results"]) if not many or n < 2 or not r["good"] or r["watch"] or (r["guard"] or {}).get("swapped")]
         f["folded"] = [r for r in f["results"] if r not in f["shown"]]
 
     def groups(fs):
@@ -693,7 +697,7 @@ def logs_page(request: Request):
     return render(request, "logs.html", rows=logs.listed(level), level=level)
 
 
-KINDS = {"retime": "Timing corrected", "manual": "Shifted by hand", "bazarr": "Replacement by Bazarr", "translate": "Translated by Bazarr", "undo": "Undone change", "settings": "Settings",
+KINDS = {"retime": "Timing corrected", "manual": "Shifted by hand", "bazarr": "Replacement by Bazarr", "translate": "Translated by Bazarr", "undo": "Undone change", "guard": "Guarded subtitles brought back", "settings": "Settings",
          "clean": "Formatting codes removed", "remove_sidecar": "Subtitles put aside", "remove_embedded": "Track removed",
          "generate": "Generated subtitles", "realign": "Corrected line by line", "recase": "Capital letters corrected", "strip_cc": "CC cut out of the video"}
 CHANGE_STATUS = {"active": "in effect", "restored": "undone", "done": "in effect", "expired": "backup deleted"}
@@ -1307,6 +1311,8 @@ async def api_files(request: Request, action: str):
         return {"ok": True, "queued": len(jobs)}
     if action == "human-off":
         return {"ok": True, "deleted": engine.forget_human(app_name, ids, lang)}
+    if action in ("guard", "guard-off", "guard-restore"):
+        return guarding(action, app_name, ids, lang)
     if action in ("ask-again", "ask-again-stop", "search-off"):
         return await asyncio.to_thread(waiting_orders, action, app_name, ids, lang, data)        # Bazarr may take its time
     batch, many, left_out = new_batch(ids), len(ids) > 1, 0
@@ -1356,6 +1362,32 @@ async def api_files(request: Request, action: str):
                   (app_name, *ids)):
         engine.refresh_item(app_name, r["item_id"])
     return {"ok": True, "queued": len(ids) - left_out}
+
+
+GUARD = ("in_sync", "fixed", "replaced", "generated")        # states in which subtitles are good
+
+
+def guarding(action, app_name, ids, lang):
+    """Watch over good subtitles, stop that, or bring the good version back. The files themselves are only touched by the jobs."""
+    if action == "guard-restore" and settings.get("dry_run"):
+        return JSONResponse({"error": i18n.t("Dry run is on, so the files stay as they are. You can switch it off in Settings.")}, 400)
+    if action == "guard-off":
+        n = watched.forget(app_name, ids, lang)
+        for fid in ids:
+            db.x("UPDATE files SET updated_at=? WHERE app=? AND file_id=?", (time.time(), app_name, fid))
+        return {"ok": True, "deleted": n}
+    jobs = []
+    for fid in ids:
+        mine = {g["lang"]: g for g in watched.rows(app_name, fid)}
+        for code, r in results.rows(app_name, fid).items():
+            g, src = mine.get(code), db.jload(r["source"], {}) or {}
+            if lang not in (None, code) or (action == "guard-restore" and not (g and g["swapped"])):
+                continue
+            if action == "guard-restore" or (g and g["swapped"] and lang) or (not g and r["status"] in GUARD and (src.get("kind") == "sidecar" or src.get("written"))):
+                jobs.append((fid, code))
+    for fid, code in jobs:
+        engine.enqueue("guard_restore" if action == "guard-restore" else "guard", app_name, fid, code, many=len(jobs) > 1)
+    return {"ok": True, "queued": len(jobs)}
 
 
 def waiting_orders(action, app_name, ids, lang, data):
@@ -1554,6 +1586,7 @@ async def api_rate(request: Request, action: str):
             return JSONResponse({"error": i18n.t("There is nothing to rate.")}, 400)
         results.put(app_name, fid, lang, status="in_sync", detail=results.JUDGED, updated_at=time.time())
         history.unplan(app_name, fid, lang)
+        engine.enqueue("guard", app_name, fid, lang, True)         # good by your word: watched over from now on
         engine.refresh_item(app_name, db.q1("SELECT item_id FROM files WHERE app=? AND file_id=?", (app_name, fid))["item_id"])
         if "around" in (db.jload(r["verdict"], {}) or {}):         # then the other language must be wrong there: measured again, against this one
             results.forget(app_name, file_ids=[fid])
@@ -1565,6 +1598,7 @@ async def api_rate(request: Request, action: str):
         if not results.judged(results.rows(app_name, fid)[lang]):
             return JSONResponse({"error": i18n.t("These subtitles haven't been rated.")}, 400)
         results.put(app_name, fid, lang, status="unchecked", detail="", updated_at=time.time())
+        watched.forget(app_name, [fid], lang, rated=True)
         results.forget(app_name, file_ids=[fid])
         engine.enqueue("check_now", app_name, fid)
         return {"ok": True}

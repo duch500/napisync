@@ -488,6 +488,12 @@ def save(app, item_id, file_id, kind, path, text, replace=(), extra=None, **kw):
     return _apply(app, item_id, file_id, kind, path, files, extra, **kw)
 
 
+def put_back(app, item_id, file_id, path, data, lang, expect, detail):
+    """The good version of guarded subtitles, byte for byte, instead of what another program put there. expect: checksum of that, None: no file."""
+    in_library(path)
+    return _apply(app, item_id, file_id, "guard", path, {path: data}, {"lang": lang, "detail": detail}, expect={path: expect}, lang=lang)
+
+
 def remove_sidecar(app, item_id, file_id, path, why="", **kw):
     """Take a subtitle file away from the video (Restore puts it back)."""
     return _apply(app, item_id, file_id, "remove_sidecar", path, {path: None}, {"why": why}, **kw)

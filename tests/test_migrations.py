@@ -124,6 +124,17 @@ check(r["sig"] == "s" and r["detail"] == "zażółć" and db.q1("SELECT kind, se
       and db.q1("SELECT detail, args FROM planned") == {"detail": "x", "args": None}, "results, history and planned fixes stay")
 
 # ------------------------------------------------------------------ one from 1.0.x: captions get a language and can be ignored
+p = fresh("v6")
+db.MIGRATIONS = real[:6]
+db.x("INSERT INTO files (app, file_id, item_id, path) VALUES ('radarr', 7, 1, '/data/x/7.mkv')")
+results.put("radarr", 7, "pol", status="in_sync", sig="s")
+db._conn.close()
+db._conn, db.MIGRATIONS = None, real
+db.x("INSERT INTO guarded (app, file_id, lang, sha) VALUES ('radarr', 7, 'pol', 'x')")
+check(copies() and copies()[0].startswith("przed-migracja-v6-") and db.q1("SELECT sig FROM results WHERE file_id=7")["sig"] == "s", "1.1.0 -> 1.1.1: copied first, results stay valid")
+db.x("DELETE FROM files WHERE file_id=7")
+check(not db.q("SELECT * FROM guarded"), "a file that is gone isn't guarded any more")
+
 p = fresh("v5")
 db.MIGRATIONS = real[:5]
 db.x("INSERT INTO files (app, file_id, item_id, path, cc, cc_sig) VALUES ('radarr', 7, 1, '/data/x/7.mkv', 1, '5:6')")

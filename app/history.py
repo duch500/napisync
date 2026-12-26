@@ -86,7 +86,7 @@ def setting_change(cid):
 
 # ------------------------------------------------------------------ the page
 
-TIMES = ("retime", "manual", "bazarr", "translate", "realign")      # changes worth watching afterwards
+TIMES = ("retime", "manual", "bazarr", "translate", "realign", "guard")      # changes worth watching afterwards
 
 
 def unseen(app=None):
@@ -110,7 +110,7 @@ def _full(r):
 
 
 MADE = {"translate": say("Machine translation of the English subtitles"), "retime": say("Subtitles with corrected timing"), "manual": say("Subtitles shifted by you"),
-        "bazarr": say("Subtitles from Bazarr"), "clean": say("Subtitles without junk codes"), "remove_sidecar": say("Without this file, it is put aside")}
+        "bazarr": say("Subtitles from Bazarr"), "clean": say("Subtitles without junk codes"), "guard": say("Guarded subtitles, brought back"), "remove_sidecar": say("Without this file, it is put aside")}
 
 
 def _made(c, rows):

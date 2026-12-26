@@ -117,12 +117,21 @@ def _captions_more(c):
         c.execute(f"ALTER TABLE files ADD COLUMN {col} TEXT")
 
 
+def _guarded(c):
+    """Good subtitles that are watched over (guarded.py). film: the size of the video; seen: size and time of the file when it was looked at
+    last; result: what was known about the good version; swapped: since when another program's version is there, other: its checksum."""
+    c.execute("CREATE TABLE guarded (app TEXT, file_id INTEGER, lang TEXT, path TEXT, sha TEXT, film INTEGER, seen TEXT, result TEXT, "
+              "rated INTEGER DEFAULT 0, since REAL, swapped REAL, other TEXT, PRIMARY KEY (app, file_id, lang))")
+    c.execute("CREATE TRIGGER files_gone_guarded AFTER DELETE ON files BEGIN "
+              "DELETE FROM guarded WHERE app=OLD.app AND file_id=OLD.file_id; END")
+
+
 CC_SHOWN = "cc>0 AND (cc_ignored IS NULL OR cc_ignored IS NOT cc_sig)"      # captions that are there and that you haven't told Napisync to ignore
 
 
 # In order; the number of the last one done is kept in the database itself (PRAGMA user_version). Never change or
 # reorder one that has been released: add another.
-MIGRATIONS = (_subarr_columns, _result_per_language, _undo_and_plans, _files_and_clips, _captions, _captions_more)
+MIGRATIONS = (_subarr_columns, _result_per_language, _undo_and_plans, _files_and_clips, _captions, _captions_more, _guarded)
 
 _lock = threading.RLock()
 _conn = None

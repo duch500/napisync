@@ -25,8 +25,8 @@ here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 risky = re.compile(r"os\.(remove|unlink|rename|renames|replace|rmdir|removedirs|link|symlink|truncate|utime|chmod|chown)\(|"
                    r"shutil\.(move|copy\w*|rmtree)|(?<!\w)open\([^)\n]*,\s*[\"'][rwxab+]*[wxa+]|\.write_(text|bytes)\(|\.unlink\(")
 # not library files: old database copies and the rights of the data folder, cached posters (kept.py forgets those of a renumbered title), the Whisper process's own socket, clips made for judging
-# (clips.py and kept.py work only in their own folders under /config: see below)
-allowed = {"db.py": 5, "asr.py": 2, "main.py": 2, "clips.py": 6, "kept.py": 4}
+# (clips.py, kept.py and guarded.py work only in their own folders under /config: see below)
+allowed = {"db.py": 5, "asr.py": 2, "main.py": 2, "clips.py": 6, "kept.py": 4, "guarded.py": 3}
 stray = {}
 for name in sorted(os.listdir(os.path.join(here, "app"))):
     if not name.endswith(".py") or name == "writer.py":
@@ -36,7 +36,8 @@ for name in sorted(os.listdir(os.path.join(here, "app"))):
     if len(hits) != allowed.get(name, 0):
         stray[name] = hits
 check(not stray, f"only writer.py changes library files -> {stray}")
-from app import clips, kept  # noqa: E402
+from app import clips, guarded, kept  # noqa: E402
+check(guarded.root().startswith(T.CFG + os.sep) and guarded._place("a" * 64).startswith(guarded.root() + os.sep), "copies of guarded subtitles are kept under the config folder")
 check(kept.root().startswith(T.CFG + os.sep), "the texts of embedded subtitles are kept under the config folder")
 check(clips.folder("sonarr", 5).startswith(clips.root() + os.sep) and clips.root().startswith(T.CFG),
       f"clips are written only under the config folder -> {clips.folder('sonarr', 5)}")

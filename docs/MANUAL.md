@@ -191,7 +191,7 @@ Green is good, orange needs something done, blue needs a look, red is an error, 
 
 “Series” come from Sonarr and “Movies” from Radarr. Each cover has a line for every language: what is wrong, or for example “8 of 8” when all is well. A bookmark in the corner means that the title is monitored. “Fixed, have a look” means that Napisync changed something you haven't approved yet.
 
-Above the list you can search, sort, and show only monitored titles or only one state. Two of the filters aren't states: “CC in the picture” ([chapter](#ch-cc)) and “Notes about the text”. A note is a hint, for example that some lines aren't translated or that the letters are broken. Nothing is changed because of it.
+Above the list you can search, sort, and show only monitored titles or only one state. Three of the filters aren't states: “CC in the picture” ([chapter](#ch-cc)), “Good ones swapped” ([“Guard”](#b-guard)) and “Notes about the text”. A note is a hint, for example that some lines aren't translated or that the letters are broken. Nothing is changed because of it.
 
 ### Many titles at once
 
@@ -594,6 +594,71 @@ Forgets that you said these subtitles match, and measures the file again.
 **Wakes the disks:** Yes. It reads the video from the disk.
 
 **How to undo it:** Rate them again.
+
+<a id="b-guard"></a>
+
+#### Guard
+
+Says that these subtitles are good. Napisync keeps a copy of them in its own folder and notices when another program changes or deletes the file. Then the page and a notification (“A file to review”) say so, and one click brings the good ones back. Nothing is brought back by itself.
+
+Why it matters: Bazarr looks for better subtitles for some days after a download and can shift subtitles by itself. It doesn't ask whether somebody has corrected the file meanwhile.
+
+- Saying in the review that subtitles match guards them, too.
+- When Napisync corrects or shifts guarded subtitles, the corrected ones are guarded from then on.
+- When you have them replaced or translated, or another video takes the place of this one, guarding ends.
+- Titles that aren't monitored are watched, too. Napisync looks with every scan, in the working hours, and only at sizes and times as long as nothing has changed.
+
+In the bar for selected episodes the button guards those that are in sync and in a file next to the video.
+
+**When you see it:** In “More”, when the subtitles are good and in a file next to the video, and in the bar for selected episodes.
+
+**Changes files:** No, it only makes a copy for itself.
+
+**Wakes the disks:** Yes, it reads the subtitle file.
+
+**How to undo it:** “Don't guard”.
+
+<a id="b-guard-off"></a>
+
+#### Don't guard
+
+Napisync stops watching over these subtitles. The file stays as it is.
+
+**When you see it:** In “More”, while the subtitles are guarded.
+
+**Changes files:** No.
+
+**Wakes the disks:** No.
+
+**How to undo it:** “Guard”.
+
+<a id="b-guard-restore"></a>
+
+#### Bring back the good ones
+
+Puts the guarded version back, byte for byte, with the result it had. If the other program swaps them again and again, switch off upgrading in Bazarr, or shorten it: Settings > Subtitles.
+
+**When you see it:** When another program has changed guarded subtitles.
+
+**Changes files:** Yes. What is there now goes to the backup. The button works only when dry run is off.
+
+**Wakes the disks:** Yes. It reads the video from the disk.
+
+**How to undo it:** [“Undo”](#b-undo) in History, or “Go back to the previous version” in “More”. The original is in the backup.
+
+<a id="b-guard-new"></a>
+
+#### Keep the new ones
+
+The version from the other program is the good one now: Napisync guards that one and forgets the old copy.
+
+**When you see it:** When another program has changed guarded subtitles.
+
+**Changes files:** No.
+
+**Wakes the disks:** Yes, it reads the subtitle file.
+
+**How to undo it:** The old version may still be in the backups in “History”.
 
 <a id="b-back-version"></a>
 

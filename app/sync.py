@@ -35,18 +35,18 @@ HZ = 100
 
 # The number of the way subtitles are measured. A result measured in an older way isn't taken for a present one: raise this with
 # every change that could give another result (tests/test_unchanged.py notices when the code changes and this doesn't).
-MEASURE = 3
+MEASURE = 4
 
 
 def still_holds(v, way):
     """Would today's way of measuring say the same as this older one (its number) did? Then an update costs nobody a night of measuring.
     Only what a change could touch is measured again; an entry is added here with every new number, or all results count as old."""
-    if way not in (1, 2):
+    if way not in (1, 2, 3):
         return False
-    if v["kind"] in FIXABLE and v.get("ref") and heard_words(v.get("audio_windows")):       # 3: heard words may overrule other subtitles
+    if v["kind"] in FIXABLE and v.get("ref") and heard_words(v.get("audio_windows")):       # 3, 4: heard words may overrule other subtitles
         return False
     # 2: two faults at once are told apart, which concerns doubtful results and different cuts
-    return way == 2 or bool(v.get("confirmed")) or v["kind"] in ("in_sync", "mismatch", "offset") and not v.get("unseen") or \
+    return way > 1 or bool(v.get("confirmed")) or v["kind"] in ("in_sync", "mismatch", "offset") and not v.get("unseen") or \
         v["kind"] == "drift" and bool(v.get("fps")) and not v.get("unseen")
 
 
@@ -1210,7 +1210,7 @@ def moved_at(v, t):
 
 def heard_words(windows):
     """The spots where words were heard, if there are enough of them to have a say."""
-    said = [w for w in windows or () if w["status"] == "ok" and len(w.get("pairs") or ()) >= 3 and w.get("spread", 0) <= .25]
+    said = [w for w in windows or () if w["status"] == "ok" and len(w.get("pairs") or ()) >= 3 and w.get("spread", 0) <= STRAY]
     return said if len(said) >= AUTO_MIN_SPOTS else []
 
 

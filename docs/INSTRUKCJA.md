@@ -191,7 +191,7 @@ Zielony to dobrze, pomarańczowy wymaga działania, niebieski wymaga obejrzenia,
 
 „Seriale” pochodzą z Sonarra, a „Filmy” z Radarra. Każda okładka ma linię dla każdego języka: co jest nie tak albo na przykład „8 z 8”, gdy wszystko jest dobrze. Zakładka w rogu oznacza, że tytuł jest monitorowany. „Naprawione, obejrzyj” oznacza, że Napisync zmienił coś, czego jeszcze nie zatwierdzono.
 
-Nad listą możesz szukać, sortować i pokazać tylko monitorowane tytuły albo tylko jeden stan. Dwa filtry nie są stanami: „CC w obrazie” ([rozdział](#ch-cc)) i „Uwagi do treści”. Uwaga to wskazówka, na przykład że część linii nie jest przetłumaczona albo litery są uszkodzone. Nic się z jej powodu nie zmienia.
+Nad listą możesz szukać, sortować i pokazać tylko monitorowane tytuły albo tylko jeden stan. Trzy filtry nie są stanami: „CC w obrazie” ([rozdział](#ch-cc)), „Podmienione” ([„Pilnuj”](#b-guard)) i „Uwagi do treści”. Uwaga to wskazówka, na przykład że część linii nie jest przetłumaczona albo litery są uszkodzone. Nic się z jej powodu nie zmienia.
 
 ### Wiele tytułów naraz
 
@@ -594,6 +594,71 @@ Zapomina, że te napisy uznano za pasujące, i mierzy plik od nowa.
 **Budzi dyski:** Tak. Czyta film z dysku.
 
 **Jak cofnąć:** Oceń je ponownie.
+
+<a id="b-guard"></a>
+
+#### Pilnuj
+
+Mówi, że te napisy są dobre. Napisync trzyma ich kopię we własnym folderze i zauważa, gdy inny program zmieni albo usunie plik. Wtedy strona i powiadomienie („Plik do oceny”) o tym mówią, a jedno kliknięcie przywraca dobre. Nic nie wraca samo.
+
+Po co to: Bazarr przez kilka dni po pobraniu szuka lepszych napisów i umie sam przesuwać napisy. Nie pyta, czy ktoś w tym czasie poprawił plik.
+
+- Ocena, że napisy pasują, też włącza pilnowanie.
+- Gdy Napisync poprawi albo przesunie pilnowane napisy, od tej chwili pilnuje poprawionych.
+- Gdy zlecisz ich podmianę albo tłumaczenie lub w tym miejscu pojawi się inny film, pilnowanie się kończy.
+- Pilnowane są też tytuły niemonitorowane. Napisync zagląda przy każdym skanie, w godzinach pracy, i dopóki nic się nie zmieniło, patrzy tylko na rozmiary i daty.
+
+Na pasku zaznaczonych odcinków przycisk obejmuje napisy zgodne, które są w pliku obok filmu.
+
+**Kiedy go widać:** W „Więcej”, gdy napisy są dobre i są w pliku obok filmu, oraz na pasku zaznaczonych odcinków.
+
+**Zmienia pliki:** Nie, robi tylko kopię dla siebie.
+
+**Budzi dyski:** Tak, czyta plik napisów.
+
+**Jak cofnąć:** „Nie pilnuj”.
+
+<a id="b-guard-off"></a>
+
+#### Nie pilnuj
+
+Napisync przestaje pilnować tych napisów. Plik zostaje taki, jaki jest.
+
+**Kiedy go widać:** W „Więcej”, dopóki napisy są pilnowane.
+
+**Zmienia pliki:** Nie.
+
+**Budzi dyski:** Nie.
+
+**Jak cofnąć:** „Pilnuj”.
+
+<a id="b-guard-restore"></a>
+
+#### Przywróć dobre
+
+Przywraca pilnowaną wersję bajt po bajcie, razem z jej wynikiem. Jeśli inny program podmienia napisy raz po raz, wyłącz albo skróć ulepszanie w Bazarrze: Settings > Subtitles.
+
+**Kiedy go widać:** Gdy inny program zmienił pilnowane napisy.
+
+**Zmienia pliki:** Tak. Obecna wersja trafia do kopii. Przycisk działa tylko przy wyłączonym dry run.
+
+**Budzi dyski:** Tak. Czyta film z dysku.
+
+**Jak cofnąć:** [„Cofnij”](#b-undo) w Historii albo „Wróć do poprzedniej wersji” w „Więcej”. Oryginał jest w kopii.
+
+<a id="b-guard-new"></a>
+
+#### Zostaw nowe
+
+Dobra jest teraz wersja z innego programu: Napisync pilnuje jej, a starą kopię usuwa.
+
+**Kiedy go widać:** Gdy inny program zmienił pilnowane napisy.
+
+**Zmienia pliki:** Nie.
+
+**Budzi dyski:** Tak, czyta plik napisów.
+
+**Jak cofnąć:** Stara wersja może jeszcze być w kopiach w „Historii”.
 
 <a id="b-back-version"></a>
 

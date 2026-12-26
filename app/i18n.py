@@ -252,7 +252,7 @@ DOING = {"full_scan": "Syncing the library", "list_library": "Getting the list o
          "cleanup": "now|Deleting old backups", "confirm_removal": "now|Removing missing titles", "clips": "Making clips",
          "clips_later": "Making clips", "offers": "Asking Bazarr for a list of subtitles", "pick": "Downloading the chosen subtitles",
          "translate": "Translating in Bazarr", "human_now": "now|Looking for a human translation in Bazarr", "human": "now|Looking for a human translation in Bazarr", "late": "Checking late subtitles from Bazarr",
-         "late_now": "Checking late subtitles from Bazarr", "adjust": "now|Shifting", "set_aside": "now|Putting a file aside",
+         "late_now": "Checking late subtitles from Bazarr", "adjust": "now|Shifting", "set_aside": "now|Putting a file aside", "guard": "now|Guarding subtitles", "guard_restore": "now|Bringing back guarded subtitles",
          "cc_item": "now|Looking for CC", "cc_item_now": "now|Looking for CC", "cut_cc": "now|Cutting CC",
          "drop_original": "now|Deleting the original of a movie", "clear_backups": "now|Deleting backups"}
 

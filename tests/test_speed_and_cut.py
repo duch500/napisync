@@ -100,6 +100,14 @@ t0 = time.process_time()
 b = sync.even_slope([(x, .002 * x), (x + 9000, .002 * x)])
 check(abs(b - .002) < 1e-6 and time.process_time() - t0 < 2, "a file with tens of thousands of lines takes neither time nor memory")
 
+heard = [(241, .05), (660, .07), (928, .07), (1299, 0), (1600, .54), (165, .09), (407, .06), (783, .06), (1081, .04), (1394, .09)]        # a real episode
+bent = {"kind": "cut", "offset": None, "slope": .00297, "segments": [{"until": 502.0, "offset": -.9}, {"until": 1277.0, "offset": -2.8}, {"until": None, "offset": -4.8}]}
+for spread in (.1, .3, .5):
+    w = [{"status": "ok", "t": t, "offset": o, "pairs": [[t, o]] * 9, "spread": spread} for t, o in heard]
+    got = sync.words_against(bent, w, lambda gap: -.7 <= gap <= .3)
+    check(got and got[0] >= 5, f"words heard in place speak against a correction, also when single lines vary by {spread} s -> {got}")
+check(sync.words_against(bent, [{**x, "offset": sync.moved_at(bent, x["t"])} for x in w], lambda gap: -.7 <= gap <= .3) is None, "...and not against one they confirm")
+
 # ------------------------------------------------------------------ what isn't that must not be taken for it
 wrong = {}
 for s in range(20):

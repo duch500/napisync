@@ -300,14 +300,14 @@ Zielony to dobrze, pomarańczowy wymaga działania, niebieski wymaga obejrzenia,
 LIBRARY = Chapter("library", ("The list of series and movies, choosing many", "Lista seriali i filmów, zaznaczanie wielu"), (
     """“Series” come from Sonarr and “Movies” from Radarr. Each cover has a line for every language: what is wrong, or for example “8 of 8” when all is well. A bookmark in the corner means that the title is monitored. “Fixed, have a look” means that Napisync changed something you haven't approved yet.
 
-Above the list you can search, sort, and show only monitored titles or only one state. Two of the filters aren't states: “CC in the picture” ([chapter](#ch-cc)) and “Notes about the text”. A note is a hint, for example that some lines aren't translated or that the letters are broken. Nothing is changed because of it.
+Above the list you can search, sort, and show only monitored titles or only one state. Three of the filters aren't states: “CC in the picture” ([chapter](#ch-cc)), “Good ones swapped” ([“Guard”](#b-guard)) and “Notes about the text”. A note is a hint, for example that some lines aren't translated or that the letters are broken. Nothing is changed because of it.
 
 ### Many titles at once
 
 Press “Select”, click the covers, and a bar with buttons appears. In the “List” view there are boxes next to the titles all the time. With the buttons that check or look, a choice of up to 10 titles runs right away, and a bigger one waits for the working hours.""",
     """„Seriale” pochodzą z Sonarra, a „Filmy” z Radarra. Każda okładka ma linię dla każdego języka: co jest nie tak albo na przykład „8 z 8”, gdy wszystko jest dobrze. Zakładka w rogu oznacza, że tytuł jest monitorowany. „Naprawione, obejrzyj” oznacza, że Napisync zmienił coś, czego jeszcze nie zatwierdzono.
 
-Nad listą możesz szukać, sortować i pokazać tylko monitorowane tytuły albo tylko jeden stan. Dwa filtry nie są stanami: „CC w obrazie” ([rozdział](#ch-cc)) i „Uwagi do treści”. Uwaga to wskazówka, na przykład że część linii nie jest przetłumaczona albo litery są uszkodzone. Nic się z jej powodu nie zmienia.
+Nad listą możesz szukać, sortować i pokazać tylko monitorowane tytuły albo tylko jeden stan. Trzy filtry nie są stanami: „CC w obrazie” ([rozdział](#ch-cc)), „Podmienione” ([„Pilnuj”](#b-guard)) i „Uwagi do treści”. Uwaga to wskazówka, na przykład że część linii nie jest przetłumaczona albo litery są uszkodzone. Nic się z jej powodu nie zmienia.
 
 ### Wiele tytułów naraz
 
@@ -507,6 +507,40 @@ Plik obok filmu zachowuje nazwę. Dla napisów wbudowanych w film powstaje obok 
         Button("forget", ("Withdraw your verdict",), ("/api/rate/forget",),
                ("Forgets that you said these subtitles match, and measures the file again.", "Zapomina, że te napisy uznano za pasujące, i mierzy plik od nowa."),
                ("When you have rated these subtitles as matching.", "Gdy te napisy oceniono jako pasujące."), NO, VIDEO, ("Rate them again.", "Oceń je ponownie.")),
+        Button("guard", ("Guard",), ("/api/files/guard",),
+               ("""Says that these subtitles are good. Napisync keeps a copy of them in its own folder and notices when another program changes or deletes the file. Then the page and a notification (“A file to review”) say so, and one click brings the good ones back. Nothing is brought back by itself.
+
+Why it matters: Bazarr looks for better subtitles for some days after a download and can shift subtitles by itself. It doesn't ask whether somebody has corrected the file meanwhile.
+
+- Saying in the review that subtitles match guards them, too.
+- When Napisync corrects or shifts guarded subtitles, the corrected ones are guarded from then on.
+- When you have them replaced or translated, or another video takes the place of this one, guarding ends.
+- Titles that aren't monitored are watched, too. Napisync looks with every scan, in the working hours, and only at sizes and times as long as nothing has changed.
+
+In the bar for selected episodes the button guards those that are in sync and in a file next to the video.""",
+                """Mówi, że te napisy są dobre. Napisync trzyma ich kopię we własnym folderze i zauważa, gdy inny program zmieni albo usunie plik. Wtedy strona i powiadomienie („Plik do oceny”) o tym mówią, a jedno kliknięcie przywraca dobre. Nic nie wraca samo.
+
+Po co to: Bazarr przez kilka dni po pobraniu szuka lepszych napisów i umie sam przesuwać napisy. Nie pyta, czy ktoś w tym czasie poprawił plik.
+
+- Ocena, że napisy pasują, też włącza pilnowanie.
+- Gdy Napisync poprawi albo przesunie pilnowane napisy, od tej chwili pilnuje poprawionych.
+- Gdy zlecisz ich podmianę albo tłumaczenie lub w tym miejscu pojawi się inny film, pilnowanie się kończy.
+- Pilnowane są też tytuły niemonitorowane. Napisync zagląda przy każdym skanie, w godzinach pracy, i dopóki nic się nie zmieniło, patrzy tylko na rozmiary i daty.
+
+Na pasku zaznaczonych odcinków przycisk obejmuje napisy zgodne, które są w pliku obok filmu."""),
+               ("In “More”, when the subtitles are good and in a file next to the video, and in the bar for selected episodes.", "W „Więcej”, gdy napisy są dobre i są w pliku obok filmu, oraz na pasku zaznaczonych odcinków."),
+               ("No, it only makes a copy for itself.", "Nie, robi tylko kopię dla siebie."), ("Yes, it reads the subtitle file.", "Tak, czyta plik napisów."), ("“Don't guard”.", "„Nie pilnuj”.")),
+        Button("guard-off", ("Don't guard",), ("/api/files/guard-off",),
+               ("Napisync stops watching over these subtitles. The file stays as it is.", "Napisync przestaje pilnować tych napisów. Plik zostaje taki, jaki jest."),
+               ("In “More”, while the subtitles are guarded.", "W „Więcej”, dopóki napisy są pilnowane."), NO, NO, ("“Guard”.", "„Pilnuj”.")),
+        Button("guard-restore", ("Bring back the good ones",), ("/api/files/guard-restore",),
+               ("Puts the guarded version back, byte for byte, with the result it had. If the other program swaps them again and again, switch off upgrading in Bazarr, or shorten it: Settings > Subtitles.",
+                "Przywraca pilnowaną wersję bajt po bajcie, razem z jej wynikiem. Jeśli inny program podmienia napisy raz po raz, wyłącz albo skróć ulepszanie w Bazarrze: Settings > Subtitles."),
+               ("When another program has changed guarded subtitles.", "Gdy inny program zmienił pilnowane napisy."),
+               ("Yes. What is there now goes to the backup. " + DRY_OFF[0], "Tak. Obecna wersja trafia do kopii. " + DRY_OFF[1]), VIDEO, UNDO),
+        Button("guard-new", ("Keep the new ones",), ("/api/files/guard",),
+               ("The version from the other program is the good one now: Napisync guards that one and forgets the old copy.", "Dobra jest teraz wersja z innego programu: Napisync pilnuje jej, a starą kopię usuwa."),
+               ("When another program has changed guarded subtitles.", "Gdy inny program zmienił pilnowane napisy."), ("No.", "Nie."), ("Yes, it reads the subtitle file.", "Tak, czyta plik napisów."), ("The old version may still be in the backups in “History”.", "Stara wersja może jeszcze być w kopiach w „Historii”.")),
         Button("back-version", ("Go back to the previous version", "Go back to the previous version despite the changes", "Bring back the undone version"), ("/api/changes/*/restore",),
                ("""Undoes the last change of these subtitles. A window first shows what is there now and what would come back. After you have undone something, the same place says “Bring back the undone version”, which takes the undoing back.
 
