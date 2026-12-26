@@ -111,6 +111,8 @@ docker compose up -d
 
 What you click runs right away. Work in the background runs only from 10:00 to 19:00, unless you choose other hours.
 
+The [manual](docs/MANUAL.md) explains every button and every setting. The same text is in the program, under “Help”.
+
 The [installation guide](docs/INSTALL.md) covers writing to the library, webhooks, a reverse proxy, Bazarr, Jellyfin, updates and [common problems](docs/INSTALL.md#common-problems).
 
 ## Help and reports

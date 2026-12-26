@@ -18,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
 
+from . import help as manual
 from . import arr, asr, auth, awaiting, bazarr, clips, content, db, features, history, i18n, kept, languages, logs, net, notify, pathfind, peer, plex, redact, report, results, settings, sync, vocab, writer
 from .engine import JOB_NAMES, engine, job_text
 from .i18n import say
@@ -96,6 +97,7 @@ templates.env.filters["mmss"] = lambda t: f"{int(t // 60)}:{int(t % 60):02d}" if
 templates.env.globals["status_of"] = i18n.status
 templates.env.globals["TABS"] = TABS
 templates.env.globals["judged"] = results.judged
+templates.env.globals["entry_of"] = manual.entry_of
 PAUSE = ("Pauses or resumes scans and the scheduled queue. A job that has started finishes. "
          "Single files can still be checked and fixed right away. After a restart background work resumes by itself.")
 templates.env.globals["PAUSE"] = PAUSE
@@ -759,6 +761,11 @@ def settings_page(request: Request):
                   events=words(notify.EVENTS), **schedule_clock())
 
 
+@app.get("/help", response_class=HTMLResponse)
+def help_page(request: Request):
+    return render(request, "help.html", chapters=manual.page(i18n.ui()))
+
+
 STEPS = {"connect": "Sonarr and Radarr", "folders": "Folders", "languages": "Languages", "hours": "Working hours", "done": "Ready"}
 
 
@@ -1306,7 +1313,7 @@ async def api_files(request: Request, action: str):
             if not bazarr.Bazarr().configured:
                 return JSONResponse({"error": i18n.t("First connect Bazarr in Settings.")}, 400)
             several = lang is None and len(languages.wanted()) > 1     # then only where there's something to replace
-            look_for(app_name, fid, lang, NEEDS_NEW + RESYNC + ("review",) if several else None, many)
+            look_for(app_name, fid, lang, NEEDS_NEW if several else None, many)
         elif action == "cleanup":
             if dry:
                 return JSONResponse({"error": i18n.t("Dry run is on, so the files stay as they are. You can switch it off in Settings.")}, 400)

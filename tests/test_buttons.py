@@ -90,6 +90,20 @@ b = FakeBazarr(delay=.1).install()
 code, r = post("/api/items/bazarr", app="radarr", ids=[3])
 check(r.get("queued") == 1 and of(3) == {"pol": "bazarr_queued", "eng": "out_of_sync"}, f"“Look in Bazarr” for titles: the missing language only -> {r} {of(3)}")
 post("/api/tasks/cancel", all=True)
+code, r = post("/api/files/bazarr", app="radarr", ids=[3])
+check(of(3) == {"pol": "bazarr_queued", "eng": "out_of_sync"}, f"the same button for a season or a title: only what it says, not those that need a fix -> {of(3)}")
+post("/api/tasks/cancel", all=True)
+b.offers = []
+film(4, 3.0)
+was = results.rows("radarr", 4)["eng"]
+post("/api/files/bazarr", app="radarr", ids=[4], lang="eng")
+T.drain()
+now = results.rows("radarr", 4)["eng"]
+check(now["status"] == "out_of_sync" and json.loads(was["verdict"])["detail"] in now["detail"] and "nothing better" in now["detail"],
+      f"Bazarr has nothing better: still out of sync, so it can still be fixed -> {now['status']}: {T.shown(now['detail'])}")
+engine.enqueue("fix_now", "radarr", 4, "eng", None)
+T.drain()
+check(of(4)["eng"] == "fixed", "...and it is")
 check("Poszukaj w Bazarrze (1)" in c.get("/item/radarr/3").text or "Szukaj w Bazarrze" in c.get("/item/radarr/3").text, "the page of the title offers it as well")
 check(post("/api/items/check", app="radarr", ids=[999])[0] == 400, "a title that is gone: an error, not “added to the queue”")
 
@@ -135,4 +149,9 @@ settings.set("ui_language", "pl")
 check("Teraz (PL, EN):" in report.text() and "- rozjechane:" in report.text(), "...and in Polish all Polish")
 results.order_failed("radarr", 3, "pol", "why not")
 check(r"\\h" not in c.get("/settings").text, "codes in the settings are shown as they look in a file")
+# ------------------------------------------------------------------ 0 seconds at the ends means 0, not the usual 120
+for n in (0, 45, 120):
+    settings.set("skip_edges_sec", n)
+    check(T.engine_mod.cfg().skip_edges == n, f"“Skip the start and the end”: {n} -> {T.engine_mod.cfg().skip_edges}")
+
 T.done()

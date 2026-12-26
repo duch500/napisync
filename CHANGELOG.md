@@ -23,9 +23,23 @@ Bazarr:
 
 - “Translate from English” says who will translate: Google Translate, Gemini or Lingarr, whichever is chosen in Bazarr. When Gemini has no key there, or Lingarr no address, a window says where to set it and nothing is ordered. Napisync doesn't keep the key, or ask for it
 
+- When Bazarr has nothing better, subtitles that were only out of sync or in doubt go back to that state and can still be fixed. Until now they became “Can't be fixed”
+- “Look in Bazarr” for a season takes only the languages that have no subtitles or can't be fixed. Until now it replaced those that were only out of sync as well
+
+Settings:
+
+- A subtitle file with no language in its name counts for the first language on your list only. Until now every language could get its result from the same file
+- “Skip the start and the end” set to 0 means 0. Until now it worked like 120
+
 Title pages:
 
 - “Out of sync” next to a season counts all episodes with subtitles out of sync in a language you check. Until now it left out those that “Fix the certain ones” doesn't take, so it could disappear while some were still off
+
+Help:
+
+- A manual in the program, under “Help” in the menu: every button and every setting in plain words, in English and Polish, with a search box. It needs no internet
+- A small “?” next to every setting opens its description. “What do these buttons do?” on the pages of titles, reviews, tasks, history and settings leads to the right chapter
+- The same manual to read on GitHub: `docs/MANUAL.md` and `docs/INSTRUKCJA.md`
 
 Other:
 

@@ -9,7 +9,7 @@ from tests import helpers as T
 from tests.helpers import MEDIA, check, engine, fixtures, movie, settings, state
 
 from app import engine as E
-from app import media, subs, sync, writer
+from app import languages, media, subs, sync, writer
 
 settings.set("subtitle_language", "pol")
 settings.set("assume_untagged_sidecar", True)
@@ -196,5 +196,19 @@ folder = film(30, {".pl.srt": fixtures.srt([(a, b, f"{t} {bad[i % len(bad)]}") f
 s = fix(30)
 text = read(f"{folder}/F.pl.srt")
 check(s["status"] == "fixed" and all(x in text for x in bad), f"hostile text is kept word for word -> {s['status']}")
+
+# ------------------------------------------------------------------ no language in the name
+settings.set("assume_untagged_sidecar", True)
+settings.set("second_language", "eng")
+d = f"{MEDIA}/untagged"
+video = T.mkv(f"{d}/F.mkv", [("eng", 1, "")])
+T.write(f"{d}/F.srt", T.talk(600))
+seen = []
+for code in ("pol", "eng"):
+    with languages.using(code):
+        ch, err = engine.choose(video, {}, "eng")
+        seen.append(bool(ch["source"]))
+check(seen == [True, False], f"a file with no language in its name counts for the first language on the list, not for every one -> {seen}")
+settings.set("second_language", "")
 
 T.done()

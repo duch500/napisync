@@ -397,7 +397,7 @@
     setTimeout(() => { if (Math.abs(window.scrollY - y) > 4) window.scrollTo(0, y); }, 250);
   }
   if ("scrollRestoration" in history) history.scrollRestoration = "manual";
-  if (!form) restoreView();
+  if (!form && !location.hash) restoreView();      // a link into the manual leads to its own place
   let saveTimer = null;
   const saveSoon = () => { clearTimeout(saveTimer); saveTimer = setTimeout(saveView, 150); };
   window.addEventListener("scroll", saveSoon, { passive: true });

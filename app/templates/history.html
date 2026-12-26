@@ -4,6 +4,7 @@
 {% macro name(r) %}{% if r.title %}<a href="/item/{{ r.app }}/{{ r.item_id }}">{{ r.title }}{% if r.app == 'sonarr' and r.label %} {{ r.label }}{% endif %}</a>{% endif %}{% if r.lang %} <span>{{ r.lang|langshort }}</span>{% endif %}{% endmacro %}
 {% block content %}
 <h1>{{ _('History') }}</h1>
+<p class="asks"><a href="/help#ch-history">{{ _('What do these buttons do?') }}</a></p>
 {% if plans or dry_run %}<div class="card">
   <div class="row"><h2>{{ _('To apply: {plans}', plans=(plans|length)) }}</h2>
     {% if plans|length > 1 %}<div class="row push">

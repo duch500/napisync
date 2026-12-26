@@ -4,6 +4,7 @@
 <div class="row"><h1>{{ _('Tasks') }}</h1><div class="row push">
 <button class="btn{{ ' pri' if t.paused }}" type="button" data-post="/api/pause" data-body='{"paused": {{ 'false' if t.paused else 'true' }}}' title="{{ PAUSE|t }}">{{ _('{x} background work', x=(_('Resume') if t.paused else _('Pause'))) }}</button>
 <button class="btn" type="button" data-post="/api/tasks/cancel" data-body='{"all": true}' data-ok="{{ _('Remove') }}" data-danger data-confirm="{{ _('Remove everything that waits in the queue ({queued})? Scheduled scans and checks come back by themselves, but what you clicked has to be clicked again.', queued=t.queued) }}" {{ 'disabled' if not t.queued }}>{{ _('Clear the queue') }}</button></div></div>
+<p class="asks"><a href="/help#ch-tasks">{{ _('What do these buttons do?') }}</a></p>
 {% if t.paused %}<div class="flash">{{ _('Background work is paused: scans and the scheduled queue wait until you resume it. Single files can still be checked and fixed right away.') }}</div>{% endif %}
 <div class="card" data-plan hidden><h2>{{ _('How long it will take') }}</h2><p class="whole"><b>{{ _('The whole queue') }}</b> <span class="eta" data-eta="all" hidden></span></p><div></div></div>
 

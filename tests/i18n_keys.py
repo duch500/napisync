@@ -68,6 +68,6 @@ SHORTER = tuple(k for k in pl.MESSAGES if k.startswith(("Bazarr doesn't have thi
 
 
 def files():
-    """Where no Polish may be: all of the app but the dictionary, the languages' names and what recognises Polish text."""
-    skip = ("pl.py", "languages.py", "subs.py", "content.py", "main.py")
+    """Where no Polish may be: all of the app but the dictionary, the manual (it has both languages), the languages' names and what recognises Polish text."""
+    skip = ("pl.py", "help.py", "languages.py", "subs.py", "content.py", "main.py")
     return [p for kind in ("*.py", "templates/*.html", "static/*.js") for p in sorted(glob.glob(f"{APP}/{kind}")) if os.path.basename(p) not in skip]

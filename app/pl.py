@@ -17,6 +17,17 @@ def _langs(m):
 
 # Pages, buttons, answers to a click
 TEXTS = {
+    "Help": "Pomoc",
+    "Help: {x}": "Pomoc: {x}",
+    "What do these buttons do?": "Co robią te przyciski?",
+    "What every button and every setting does.": "Co robi każdy przycisk i każde ustawienie.",
+    "Search the manual": "Szukaj w instrukcji",
+    "Contents": "Spis treści",
+    "To the contents": "Do spisu treści",
+    "Found: {n}": "Znaleziono: {n}",
+    "Nothing found. Try another word, or only its beginning.": "Nic nie znaleziono. Spróbuj innego słowa albo samego początku.",
+    "Open in the manual": "Otwórz w instrukcji",
+    "Close": "Zamknij",
     "The list is on the Tasks page.": "Lista jest na stronie Zadania.",
     "Human translations waiting their turn: {n}": "Ludzkie tłumaczenia na liście: {n}",
     "A human translation will be looked for. These subtitles stay until one fits.": "Napisync poszuka ludzkiego tłumaczenia. Te napisy zostają, dopóki nie znajdzie się pasujące.",
@@ -330,8 +341,8 @@ TEXTS = {
     "Check again": "Sprawdź ponownie",
     "Prepare fixes for the subtitles that are out of sync in the selected titles? Dry run is on, so they only go to the “To apply” list.":
         "Przygotować poprawki dla rozjechanych napisów w zaznaczonych tytułach? Dry run jest włączony, więc trafią tylko na listę „Do zastosowania”.",
-    "Fix the timing of all subtitles that are out of sync in the selected titles? The originals stay in the backup.":
-        "Poprawić czasy wszystkich rozjechanych napisów w zaznaczonych tytułach? Oryginały zostają w kopii.",
+    "Fix the timing of the subtitles that are certainly out of sync in the selected titles? The doubtful ones are left for you to look at. The originals stay in the backup.":
+        "Poprawić czasy napisów, które na pewno są rozjechane, w zaznaczonych tytułach? Niepewne zostaną do obejrzenia osobno. Oryginały zostają w kopii.",
     "Prepare fixes for the subtitles that are out of sync in the selected titles, only {lang}? Dry run is on, so they only go to the “To apply” list.":
         "Przygotować poprawki dla rozjechanych napisów w zaznaczonych tytułach, tylko {lang}? Dry run jest włączony, więc trafią tylko na listę „Do zastosowania”.",
     "Fix the timing of the subtitles that are out of sync in the selected titles, only {lang}? The other languages stay as they are. The originals stay in the backup.":
@@ -488,8 +499,8 @@ TEXTS = {
     "Shifts or stretches the subtitles and checks the result at other spots. Recommended only after calibrating on your own files.":
         "Przesuwa lub rozciąga napisy i sprawdza wynik w innych miejscach. Zalecane dopiero po kalibracji na Twoich plikach.",
     "Monitor new series and movies": "Monitoruj nowe seriale i filmy",
-    "New titles from Sonarr and Radarr are checked right away. Off: you choose them one by one.":
-        "Nowe tytuły z Sonarra i Radarra są od razu sprawdzane. Wyłączone: wybierasz je pojedynczo.",
+    "New titles from Sonarr and Radarr are checked by themselves, in the working hours. Off: you choose them one by one.":
+        "Nowe tytuły z Sonarra i Radarra są sprawdzane same, w godzinach pracy. Wyłączone: wybierasz je pojedynczo.",
     "Generate new subtitles when the old ones can't be fixed": "Generuj nowe napisy, gdy starych nie da się naprawić",
     "Generate subtitles when there are none": "Generuj napisy, gdy ich nie ma",
     "Takes long on a CPU. Set the hours under Schedule.": "Na procesorze trwa to długo. Ustaw godziny w Harmonogramie.",

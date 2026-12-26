@@ -37,7 +37,7 @@ def cfg(model=None):
                        tolerance=float(settings.get("sync_tolerance") or 0.35),
                        accept_late=float(settings.get("accept_late") or 0.3),
                        accept_early=float(settings.get("accept_early") or 0.7),
-                       skip_edges=int(settings.get("skip_edges_sec") or 120), on_spot=engine.on_spot,
+                       skip_edges=int(120 if settings.get("skip_edges_sec") is None else settings.get("skip_edges_sec")), on_spot=engine.on_spot,
                        model=model or settings.get("check_model") or "small")
 
 
@@ -1244,7 +1244,8 @@ class Engine:
         target = languages.primary()
         side = [s for s in media.sidecars(local) if settings.get("check_forced") or not s["forced"]]
         tagged = [s for s in side if s["lang"] == target]
-        untagged = [s for s in side if not s["lang"]] if settings.get("assume_untagged_sidecar") else []
+        mine = settings.get("assume_untagged_sidecar") and target == languages.wanted()[0]        # or one file would count in every language
+        untagged = [s for s in side if not s["lang"]] if mine else []
         pick = sorted(tagged, key=lambda s: (s["sdh"], len(s["tags"]), s["path"])) or untagged
         src = None
         if pick:
@@ -2761,8 +2762,9 @@ class Engine:
             if gen_after:
                 self._set(app, file_id, status="bad", detail=msg + " Generating one instead.")
                 self.queue_generation(app, file_id, name, "Bazarr had no subtitle in sync", manual, model)
-            else:
-                self._set(app, file_id, status="bad", detail=msg + self.new_hint())
+            else:       # what was measured is still true: subtitles that are only off can still be fixed
+                was = self.before_order(f, msg) if (db.jload(f["source"], {}) or {}).get("kind") != "image" and db.jload(f["verdict"], None) else {"status": "bad"}
+                self._set(app, file_id, **(was if was["status"] != "bad" else {"status": "bad", "detail": msg + self.new_hint()}))
             self.refresh_item(app, f["item_id"])
 
         if media_id is None:
