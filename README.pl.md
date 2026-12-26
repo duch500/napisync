@@ -121,6 +121,12 @@ To, co klikniesz, rusza od razu. Praca w tle odbywa się tylko od 10:00 do 19:00
 
 Luki w zabezpieczeniach zgłaszaj prywatnie, tak jak opisuje [SECURITY.md](SECURITY.md) (po angielsku). Jeśli chcesz zmienić kod, przeczytaj [CONTRIBUTING.md](CONTRIBUTING.md) (po angielsku). Zmiany w kolejnych wersjach są w [CHANGELOG.md](CHANGELOG.md).
 
+## Wesprzyj projekt
+
+Napisync jest darmowy, nie ma płatnych funkcji i nigdy nie poprosi Cię o pieniądze podczas pracy. Jeśli oszczędził Ci wieczoru z ręcznym poprawianiem napisów, możesz podziękować darowizną przez [GitHub Sponsors](https://github.com/sponsors/duch500), jednorazowo albo co miesiąc. Trafia ona do autora Napisync, nie do autora Subarra, i nie daje pierwszeństwa ani płatnej pomocy.
+
+Dobre zgłoszenie błędu albo poprawka tłumaczenia pomaga tak samo.
+
 ## Autorzy i licencja
 
 Napisync jest zmodyfikowaną wersją programu [Subarr](https://github.com/Jetring1992/Subarr) 0.18.1, którego autorem jest [Jetring1992](https://github.com/Jetring1992). Zmiany od grudnia 2026 r. wprowadza [duch500](https://github.com/duch500), a ich pełna lista jest w historii git. Projekt nie jest powiązany z autorem Subarra ani przez niego wspierany.

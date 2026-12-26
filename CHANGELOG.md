@@ -9,6 +9,10 @@ Queue:
 - “First” next to a title or a season on Tasks, and on the title's page, puts it before the other big orders
 - Checks that were waiting go on after a restart. Fixes, downloads, translations and cutting CC don't start again on their own
 
+Other:
+
+- A link to GitHub Sponsors in Settings, next to the author. Nothing in the program asks for money or is paid
+
 ## Napisync 1.0.1
 
 No change of the database, no new variables in `.env`.

@@ -119,6 +119,12 @@ The [installation guide](docs/INSTALL.md) covers writing to the library, webhook
 
 Report security problems privately, as described in [SECURITY.md](SECURITY.md). If you want to change the code, read [CONTRIBUTING.md](CONTRIBUTING.md). Changes in each version are in [CHANGELOG.md](CHANGELOG.md).
 
+## Support the project
+
+Napisync is free, has no paid features and will never ask you for money while you use it. If it saved you an evening of fixing subtitles by hand, you can say thanks with a donation through [GitHub Sponsors](https://github.com/sponsors/duch500), once or monthly. It goes to the author of Napisync, not to the author of Subarr, and buys no support or priority.
+
+A good bug report or a corrected translation helps just as much.
+
 ## Authors and licence
 
 Napisync is a modified version of [Subarr](https://github.com/Jetring1992/Subarr) 0.18.1 by [Jetring1992](https://github.com/Jetring1992). It has been modified since December 2026 by [duch500](https://github.com/duch500); the full list of changes is in the git history. The project is not affiliated with or endorsed by the author of Subarr.

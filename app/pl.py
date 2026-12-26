@@ -932,6 +932,8 @@ TEXTS = {
     "Many files at once": "Dużo plików naraz",
     "They come after single clicks, whatever the schedule and the pause say.": "Idą po pojedynczych kliknięciach, bez względu na harmonogram i wstrzymanie.",
     "First": "Najpierw",
+    "Support the project": "Wesprzyj projekt",
+    "Napisync is free. If it saves you time, you can thank the author with a donation.": "Napisync jest darmowy. Jeśli oszczędza Ci czas, możesz podziękować autorowi darowizną.",
     "Do this before the other big orders": "Zrób to przed innymi dużymi zleceniami",
     "Part of it waits for the working hours. It will start now, and the disks will wake up. Go on?": "Część czeka na godziny pracy. Ruszy od razu i obudzi dyski. Kontynuować?",
     "Goes first, jobs moved: {n}": "Idzie najpierw, przesunięte zadania: {n}",
