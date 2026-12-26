@@ -34,7 +34,7 @@ COPY app/models.py /tmp/models.py
 RUN python /tmp/models.py "${WHISPER_MODEL}" /opt/whisper \
  && chmod -R a+rX /opt/whisper
 
-COPY LICENSE ./
+COPY LICENSE THIRD-PARTY.md ./
 COPY app ./app
 COPY docker/entrypoint.sh /entrypoint.sh
 RUN chmod 755 /entrypoint.sh

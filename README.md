@@ -131,4 +131,4 @@ Napisync is a modified version of [Subarr](https://github.com/Jetring1992/Subarr
 
 Licence: [GPL-3.0](LICENSE), the same as the original. There is no warranty.
 
-The image also contains programs and libraries by others, under their own licences: ffmpeg from Debian (GPL), the Whisper model `small` in the version for faster-whisper (MIT), and the Python libraries listed in `requirements.txt` (MIT, BSD, Apache 2.0, MPL 2.0, PSF).
+The image also contains programs and libraries by others, under their own licences: ffmpeg from Debian (GPL), the Whisper model `small` in the version for faster-whisper (MIT), and the Python libraries listed in `requirements.txt` (MIT, BSD, Apache 2.0, MPL 2.0, PSF). Details: [THIRD-PARTY.md](THIRD-PARTY.md).

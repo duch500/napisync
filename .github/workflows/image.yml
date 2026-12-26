@@ -4,7 +4,7 @@ name: Image
 
 on:
   push:
-    branches: [main, "etap-*", "audyt-*"]
+    branches: [main, "version-*"]
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]      # only finished versions: what is published also becomes "latest"
     paths-ignore: ["**.md", "docs/**", "tests/**", ".github/ISSUE_TEMPLATE/**"]
   workflow_dispatch:

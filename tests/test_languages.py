@@ -41,7 +41,7 @@ PL = translated(EN)
 
 
 def run(pl=None, en=None, tracks=(ORIG,), speech=(EN,), original="English", quiet=False, job="check"):
-    """Check one film. quiet: the rhythm of speech tells nothing (music all the way), as with Ted."""
+    """Check one film. quiet: the rhythm of speech tells nothing (music all the way), as in one comedy."""
     global n
     n += 1
     video = T.mkv(f"{MEDIA}/{n}/F.mkv", tracks)
@@ -74,7 +74,7 @@ check(f["status"] == "out_of_sync", "the library shows the worse of the two")
 pl, en, f = run(None, EN)
 check(pl["status"] == "missing" and en["status"] == "in_sync" and f["status"] == "missing", f"no Polish subtitle -> {kinds(pl, en)}")
 
-# ------------------------------------------------------------------ Polish against English (Ted)
+# ------------------------------------------------------------------ Polish against English (a film with music all the way)
 pl, en, f = run(PL, T.shifted(EN, -0.46), quiet=True)
 check(en["status"] == "in_sync" and pl["status"] == "in_sync", f"the audio can't decide, the English subtitle can -> {kinds(pl)}")
 v = json.loads(pl["verdict"])
@@ -111,7 +111,7 @@ sync.check = real
 check(pl["status"] == "review" and "sprzeczne" in T.shown(pl["detail"]), f"the audio and the English subtitle disagree -> {kinds(pl)}")
 
 # ------------------------------------------------------------------ B40: English is measured first, so when only Polish was clear, nobody
-# compared the two (The Beekeeper)
+# compared the two (film C)
 
 
 def lost(clip_fn, sub, lang, audio, *a, **kw):
@@ -131,7 +131,7 @@ check(en["status"] == "review" and pl["status"] == "in_sync", f"English of anoth
 check(len(db.q("SELECT * FROM activity WHERE kind='review'")) == 1, "...and that is said once")
 sync.check = real
 
-# ------------------------------------------------------------------ B41: a fix proposed from the sound is compared too (The Beekeeper)
+# ------------------------------------------------------------------ B41: a fix proposed from the sound is compared too (film C)
 CUT = {"kind": "cut", "offset": None, "segments": [{"until": 1500, "offset": -0.035}, {"until": None, "offset": 0.33}],
        "detail": "Subtitles were timed for a different cut: 2 parts (-0.0s, +0.3s)."}
 

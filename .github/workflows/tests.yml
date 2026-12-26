@@ -2,7 +2,7 @@ name: Tests
 
 on:
   push:
-    branches: [main, "etap-*", "audyt-*"]
+    branches: [main, "version-*"]
   pull_request:
   workflow_call:       # image.yml, before a version is published
   workflow_dispatch:

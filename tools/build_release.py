@@ -16,7 +16,7 @@ import tarfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ALLOWED = ("app/", "docker/", "docs/", "Dockerfile", "docker-compose.yml", "docker-compose.build.yml", ".dockerignore", ".env.example",
-           "requirements.txt", "LICENSE", "README.md", "README.pl.md", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md")
+           "requirements.txt", "LICENSE", "THIRD-PARTY.md", "README.md", "README.pl.md", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md")
 FORBIDDEN = re.compile(r"(^|/)(\.env(?!\.example$).*|\.git|testdata|__pycache__|\.?cache|node_modules|data|config|"
                        r"(CLAUDE|SPEC|ETAPY|WDROZENIE)\.md|(audyt|audit|raport)[^/]*|id_[a-z0-9]+|[^/]*(credential|secret)[^/]*\.\w+|[^/]*\.(db|db-wal|db-shm|sqlite3?|pyc|pem|key|mkv|mp4|srt))(/|$)",
                        re.I)

@@ -1,6 +1,6 @@
 """Prints the timings of one title as JSON, to turn a real file into a test. No words, no sound, no file names.
 
-    docker exec napisync python -m app.timings "Ted" > ted.json
+    docker exec napisync python -m app.timings "Title" > title.json
 
 For every file: when somebody speaks in the original audio, when each subtitle line starts and ends and how many characters it
 has, and the last results. Reads the whole film once, so it takes a few minutes. Changes nothing.

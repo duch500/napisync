@@ -16,6 +16,11 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: python                  # a new 3.x only by hand: onnxruntime has to have wheels for it first
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: nvidia/cuda             # ctranslate2 is built for CUDA 12
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: /

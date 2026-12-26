@@ -133,4 +133,4 @@ Napisync jest zmodyfikowaną wersją programu [Subarr](https://github.com/Jetrin
 
 Licencja: [GPL-3.0](LICENSE), taka sama jak w oryginale. Bez żadnej gwarancji.
 
-W obrazie są też programy i biblioteki innych autorów, na ich własnych licencjach: ffmpeg z Debiana (GPL), model Whispera `small` w wersji dla faster-whisper (MIT) i biblioteki Pythona wymienione w `requirements.txt` (MIT, BSD, Apache 2.0, MPL 2.0, PSF).
+W obrazie są też programy i biblioteki innych autorów, na ich własnych licencjach: ffmpeg z Debiana (GPL), model Whispera `small` w wersji dla faster-whisper (MIT) i biblioteki Pythona wymienione w `requirements.txt` (MIT, BSD, Apache 2.0, MPL 2.0, PSF). Szczegóły: [THIRD-PARTY.md](THIRD-PARTY.md) (po angielsku).

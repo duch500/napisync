@@ -212,234 +212,234 @@ Struktura bazy bez zmian. Nowych zmiennych w `.env` nie ma. Po aktualizacji stro
 
 ## Napisync 0.7.3
 
-Struktura bazy bez zmian. Nowych zmiennych w `.env` nie ma.
+No change of the database, no new variables in `.env`.
 
-- Przed cofnięciem widać, która wersja napisów jest teraz i która wróci: skąd jest, z kiedy i kilka jej linii
-- Przyciski mówią „Wróć do poprzedniej wersji” i „Przywróć cofniętą wersję”
-- Gdy trzeba najpierw cofnąć nowszą zmianę, Napisync mówi to od razu po kliknięciu
-- „O programie” w ustawieniach: autorzy, program, na którym oparto Napisync, i licencja
+- Before an undo you see which version of the subtitles is there now and which one comes back: where it's from, when it was made and a few of its lines
+- The buttons say “Go back to the previous version” and “Bring back the undone version”
+- When a newer change has to be undone first, Napisync says so right after the click
+- “About” in Settings: the authors, the program Napisync is based on, and the licence
 
 ## Napisync 0.7.2
 
-Struktura bazy bez zmian. Nowych zmiennych w `.env` nie ma.
+No change of the database, no new variables in `.env`.
 
-- Potwierdzenia pokazują się w oknie Napisync, a nie przeglądarki. Usuwanie jest wyróżnione, a na telefonie okno wysuwa się od dołu
-- Cofnięcie pojedynczej zmiany napisów nie pyta o potwierdzenie, bo można je odwrócić w Historii
-- Kliknięte szukanie w Bazarrze nie trafia do kolejki drugi raz
-- „Inne napisy” mówią, że lista czeka w kolejce, gdy Bazarr zajmuje się czymś innym
-- Po cofnięciu zmiany znowu widać, z jakiego wydania są napisy, a pomiar cofniętej wersji znika
-- „Szczegóły pomiaru” zwijają pominięte miejsca
-- Sekcja „Anime” pokazuje się tylko przy animacjach, tytułach japońskich i tam, gdzie ustawiono ją ręcznie
+- Confirmations appear in a window of Napisync instead of the browser's. Deleting stands out, and on a phone the window slides up from the bottom
+- Undoing a single change of subtitles doesn't ask, because it can be reversed in History
+- A search in Bazarr that you click twice isn't queued twice
+- “Other subtitles” says that the list is waiting while Bazarr is busy with something else
+- After an undo you see again which release the subtitles come from, and the measurement of the undone version is gone
+- “Measurement details” folds the skipped spots
+- The “Anime” section shows only for animation, Japanese titles, and where it was set by hand
 
 ## Napisync 0.7.1
 
-Struktura bazy bez zmian. Nowych zmiennych w `.env` nie ma.
+No change of the database, no new variables in `.env`.
 
-- Klucz API tłumacza nie trafia już do Aktywności ani Logów. Bazarr podaje go w komunikacie o błędzie Gemini. Przy pierwszym starcie Napisync usuwa klucze z dawnych wpisów w bazie
-- Gdy spóźnione tłumaczenie się nie uda, a Bazarr skasował przy tym plik, poprzednie napisy wracają same
-- „Spóźnione napisy z Bazarra” pojawiają się w kolejce dopiero, gdy Bazarr skończył. Te zlecone kliknięciem nie czekają na godziny pracy
-- Lista „Inne napisy” pokazuje się sama od razu po pobraniu
-- Powód nieudanej podmiany albo tłumaczenia widać przy pliku, na przykład „Serwer Google jest przeciążony (503)”
-- „Inne napisy” mówią, którego języka dotyczą, i mają przełącznik języków. Przy napisach z Bazarra widać serwis i nazwę wydania
-- Góra strony osobno liczy zadania w kolejce i te, które czekają na godziny pracy. Przy tłumaczeniu widać procent i czas
-- „Test” Jellyfina podaje nazwy plików, których Jellyfin nie zna, gdy jest ich najwyżej 3
+- The translator's API key no longer gets into Activity or the logs. Bazarr puts it in the message about an error of Gemini. At the first start Napisync removes such keys from old entries
+- When a late translation fails and Bazarr has deleted the file, the previous subtitles come back by themselves
+- “Late subtitles from Bazarr” are queued only when Bazarr has finished. Those you clicked don't wait for the working hours
+- The list of “Other subtitles” appears by itself once it has been fetched
+- The reason for a failed replacement or translation is shown at the file, for example “Google's server is overloaded (503)”
+- “Other subtitles” says which language it is about and lets you switch. Subtitles from Bazarr show their provider and release
+- The top of the page counts jobs in the queue apart from those that wait for the working hours. A translation shows its progress and time
+- “Test” of Jellyfin names the files Jellyfin doesn't know, when there are at most 3
 
 ## Napisync 0.7.0
 
-Struktura bazy bez zmian. Nowych zmiennych w `.env` nie ma.
+No change of the database, no new variables in `.env`.
 
-- Podmiana przez Bazarra czeka, aż Bazarr naprawdę skończy. Dotąd Napisync sprawdzał plik od razu, kasował swoją kopię, a napisy, które przyszły później, nie dały się cofnąć. Spóźniony plik też trafia do Historii i można go cofnąć
-- Napisy z Bazarra są porównywane ze zgodnym drugim językiem, gdy sam dźwięk nie wystarczy
-- „Inne napisy”: lista z Bazarra (serwis, wydanie, ocena), z której wybierasz sam. Niepewny wynik trafia do oceny
-- „Przetłumacz z angielskiego”: tłumaczenie automatyczne przez Bazarra, tylko po kliknięciu i tylko gdy angielskie napisy są zgodne
-- Raport tygodniowy w sobotę o 19:00 na adresy z Powiadomień (na przykład Discord). Wiadomości o pojedynczych plikach są domyślnie wyłączone, zapisane ustawienia zostają
-- Adresy powiadomień są w ustawieniach zasłonięte, widać tylko ich końcówki
-- Filtr „Uwagi do treści” w bibliotece: uszkodzone znaki, nieprzetłumaczone linie, długie przerwy
-- Jellyfin i Plex: błąd odświeżania widać w Logach, a „Test” Jellyfina porównuje też ścieżki plików
-- Codzienna kopia bazy jest sprawdzana, zanim zastąpi poprzednią. Nieudana kopia jest w Aktywności
+- A replacement by Bazarr waits until Bazarr has really finished. Until now Napisync checked the file at once and deleted its own copy, so subtitles that came later couldn't be undone. A late file goes to History, too, and can be undone
+- Subtitles from Bazarr are compared with a second language that is in sync when the audio isn't enough
+- “Other subtitles”: a list from Bazarr (provider, release, score) to choose from yourself. An uncertain result goes to review
+- “Translate from English”: a machine translation by Bazarr, only when you click and only when the English subtitles are in sync
+- A weekly report on Saturday at 19:00, to the addresses in Notifications (Discord, for example). Messages about single files are off by default, saved settings stay
+- Notification addresses are masked in Settings, only their ends show
+- The filter “Notes about the text” in the library: damaged characters, untranslated lines, long gaps
+- Jellyfin and Plex: an error while refreshing shows in the logs, and “Test” of Jellyfin compares file paths, too
+- The daily copy of the database is checked before it replaces the previous one. A failed copy shows in Activity
 
 ## Napisync 0.6.0
 
-Zmienia strukturę bazy (wersja 5). Kopia bazy powstaje sama przed zmianą. Nowych zmiennych w `.env` nie ma.
+Changes the database (version 5). A copy is made before the change. No new variables in `.env`.
 
-- Wykrywanie CC, czyli ukrytych napisów zaszytych w obrazie. Napisync szuka ich przy sprawdzaniu pliku, w 4 miejscach filmu. Filtr „CC w obrazie” w bibliotece, a „Zaznacz” → „Szukaj CC w obrazie” sprawdza wybrane tytuły
-- „Wytnij CC” dla pojedynczego pliku albo zaznaczonych tytułów, tylko po kliknięciu i nigdy w dry run. Na razie H.264 w plikach MKV
-- Zmienia się tylko znacznik CC w obrazie. Obraz, dźwięk, napisy, długość pliku i przewijanie zostają takie same
-- Przed podmianą Napisync sprawdza kopię na dysku: sumę kontrolną, ścieżki, czas trwania, brak CC i obraz po przewinięciu. Każdy błąd zostawia oryginał na miejscu
-- Oryginał zostaje w ukrytym folderze obok filmu, dopóki nie klikniesz „Wygląda dobrze, usuń oryginał”. „Przywróć oryginał” działa też w dry run
+- Finds CC, hidden subtitles inside the picture. Napisync looks for them while checking a file, in 4 places of the video. The library has a filter “CC in the picture”, and “Select” → “Look for CC in the picture” checks the chosen titles
+- “Cut CC” for one file or for selected titles, only when you click and never in a dry run. For now H.264 in MKV files
+- Only the CC data in the picture change. Picture, sound, subtitles, length and seeking stay the same
+- Before the swap Napisync checks the copy on the disk: checksum, tracks, duration, no CC, and the picture after seeking. Any error leaves the original in place
+- The original stays in a hidden folder next to the video until you click “Looks good, delete the original”. “Bring back the original” works in a dry run, too
 
 ## Napisync 0.5.2
 
-Baza i ustawienia bez zmian.
+No change of the database or settings.
 
-- Mały rozjazd (do 0,6 s w całym filmie), którego nie tłumaczy zła liczba klatek, trafia do oceny, bez propozycji naprawy
+- A small drift (up to 0.6 s over the whole video) that no wrong frame rate explains goes to review, without a proposed fix
 
 ## Napisync 0.5.1
 
-Baza i ustawienia bez zmian.
+No change of the database or settings.
 
-- Mała różnica między częściami filmu (do 0,6 s) nie oznacza już „innej wersji filmu”: taki wynik trafia do oceny, bez propozycji naprawy
-- Propozycja naprawy z samego dźwięku jest porównywana ze zgodnym drugim językiem. Gdy ten mówi, że napisy pasują, wynik trafia do oceny
-- „Szczegóły pomiaru” pokazują też, co wyszło z samego dźwięku, gdy zdecydowało porównanie z innym językiem
+- A small difference between parts of a video (up to 0.6 s) no longer means “another cut”: such a result goes to review, without a proposed fix
+- A fix proposed from the audio alone is compared with a second language that is in sync. When that one says the subtitles fit, the result goes to review
+- “Measurement details” also show what the audio alone said when the comparison with another language decided
 
 ## Napisync 0.5.0
 
-Baza i ustawienia bez zmian. Zmienia się wybór miejsc pomiaru, więc ponowne sprawdzenie może dać inny wynik niż dotąd.
+No change of the database or settings. The choice of spots is different, so another check may give another result than before.
 
-- Pomiar trafia tam, gdzie naprawdę ktoś mówi. Dotąd program wybierał moment tuż po rozmowie (błąd był też w Subarrze)
-- Film z małą liczbą dialogów: gdy równo rozłożone miejsca nie wystarczą, program szuka rozmów w całym filmie. Miejsca z jednej części filmu nie wystarczą do wyniku „zgodne”
-- Porównanie języków działa w obie strony: angielskie napisy bez pewnego wyniku są porównywane z polskimi, które wyszły zgodne, a nie tylko odwrotnie. Każdy język nadal jest najpierw mierzony osobno
-- Zła liczba klatek (na przykład 25 zamiast 23,976) jest rozpoznawana także w polskich tłumaczeniach
-- Polecenie `python -m app.calibration` wypisuje tabelę: co zmierzył program, co powiedziałeś Ty i czy auto-naprawa zmieniłaby dobre napisy. Czyta tylko bazę
+- The spots are where somebody really speaks. Until now the program picked the moment just after a conversation (the error was in Subarr, too)
+- A video with little dialogue: when evenly spread spots aren't enough, the program looks for conversations in the whole video. Spots from one part of it aren't enough for “in sync”
+- Languages are compared both ways: English subtitles without a certain result are compared with Polish ones in sync, not only the other way round. Each language is still measured on its own first
+- A wrong frame rate (25 instead of 23.976, for example) is recognised in Polish translations, too
+- `python -m app.calibration` prints a table: what the program measured, what you said, and whether automatic fixing would have changed good subtitles. It only reads the database
 
 ## Napisync 0.4.4
 
-Baza i ustawienia bez zmian.
+No change of the database or settings.
 
-- Stan połączenia z Jellyfinem w lewym dolnym rogu
-- Przycisk „Test” przy Jellyfinie pokazuje liczbę opisów i przykład, więc widać też ich język
-- Po zapisaniu połączenia z Jellyfinem opisy pobierają się same
+- The state of the connection to Jellyfin in the bottom left corner
+- “Test” at Jellyfin shows how many descriptions there are, and an example, so you see their language as well
+- Once the connection to Jellyfin is saved, the descriptions are fetched by themselves
 
 ## Napisync 0.4.3
 
-Baza i ustawienia bez zmian.
+No change of the database or settings.
 
-- „Napisy pasują” zostaje: „Sprawdź” nie nadpisuje Twojej oceny, dopóki film i napisy obok niego się nie zmienią. „Więcej” → „Cofnij ocenę” mierzy je od nowa
-- Napisy ocenione przez Ciebie są wzorcem dla drugiego języka z tego samego filmu, gdy jego własny pomiar nie dał odpowiedzi. Każdy język nadal jest mierzony osobno
+- “The subtitles fit” stays: “Check” doesn't overwrite your verdict as long as the video and the subtitles next to it don't change. “More” → “Withdraw your verdict” measures them again
+- Subtitles you rated are the reference for another language of the same video whose own measurement gave no answer. Each language is still measured on its own
 
 ## Napisync 0.4.2
 
-Baza i ustawienia bez zmian.
+No change of the database or settings.
 
-- Opisy filmów i seriali w języku z Jellyfina, jeśli jest połączony. Bez niego zostają opisy z Sonarra i Radarra
-- Napisy wbudowane w film są czytane raz dla wszystkich języków i zapamiętywane, więc sprawdzanie i klipy dużych filmów trwają krócej
-- Jedno odbiegające miejsce nie oznacza już „innej wersji filmu”: taki wynik trafia do oceny
-- Połączenie z Jellyfinem działa też wtedy, gdy ma on wyłączony stary sposób logowania
+- Descriptions of movies and series in Jellyfin's language, if it's connected. Without it those from Sonarr and Radarr stay
+- Subtitles embedded in a video are read once for all languages and remembered, so checks and clips of big videos take less time
+- One odd spot no longer means “another cut”: such a result goes to review
+- The connection to Jellyfin also works when its old way of logging in is switched off
 
 ## Napisync 0.4.1
 
-Poprawki wyglądu. Baza i ustawienia bez zmian.
+Looks only. No change of the database or settings.
 
-- Seriale i Filmy zajmują całą szerokość okna, okładki są większe na dużych ekranach
-- Tytuł jest tylko pod okładką, a nie na niej
-- Liczba tytułów stoi obok nagłówka
-- Długi opis, np. „9 niesprawdzonych”, mieści się w swojej ramce
-- „Wstrzymaj” nazywa się „Wstrzymaj pracę w tle” i ma wyjaśnienie po najechaniu
+- Series and Movies use the whole width of the window, covers are bigger on big screens
+- The title is only below the cover, not on it
+- The number of titles is next to the heading
+- A long label such as “9 not checked” fits in its frame
+- “Pause” is called “Pause background work” and explains itself when you point at it
 
 ## Napisync 0.4.0
 
-**Zmienia strukturę bazy** (wersja 4). Kopia powstaje sama: `backups/przed-migracja-v3-*.db`. Bez nowych zmiennych w `.env`.
+**Changes the database** (version 4). A copy is made by itself: `backups/przed-migracja-v3-*.db`. No new variables in `.env`.
 
-**Ocena na słuch**
-- Klipy po 10 sekund z oryginalnym dźwiękiem i dwoma językami napisów obok siebie, z paskami mowy i napisów na osi czasu
-- Przesuwanie całości albo osobno początku i końca, od razu widoczne na klipie. Zapis idzie tą samą drogą co naprawa: kopia, historia, cofanie
-- „Przed i po” na tym samym klipie dla każdej naprawy, z zatwierdzaniem i cofaniem
-- Klipy powstają po kliknięciu (albo same, jeśli włączysz to w ustawieniach). Mają limit rozmiaru i wieku. Film pozostaje bez zmian
+**Reviewing by ear**
+- 10-second clips with the original sound and two languages of subtitles side by side, with bars for speech and subtitles on a timeline
+- Shifting everything, or the beginning and the end separately, visible on the clip at once. Saving goes the same way as a fix: copy, history, undo
+- “Before and after” on the same clip for every fix, to approve or undo
+- Clips are made when you click (or by themselves, if you switch that on). They have limits of size and age. The video isn't changed
 
-**Języki i pliki**
-- Dowolna liczba języków zamiast dwóch. Trzeci i kolejne są najpierw porównywane z już zgodnymi napisami, a dźwięk jest odsłuchiwany dopiero w razie wątpliwości
-- Każdy z kilku plików w tym samym języku ma własny wynik, a zbędny można odłożyć i przywrócić z Historii
-- Informacja o liniach, które wyglądają na nieprzetłumaczone, o długich lukach i błędnych znakach. Sama informacja, bez zmian w pliku
+**Languages and files**
+- Any number of languages instead of two. From the third on they are first compared with subtitles already in sync, and the audio is listened to only when in doubt
+- Each of several files in the same language has its own result, and a spare one can be put aside and brought back from History
+- Notes about lines that look untranslated, long gaps and wrong characters. Only a note, the file isn't changed
 
-**Interfejs**
-- Po polsku, z motywem jasnym, ciemnym i systemowym, na telefon i komputer
-- Seriale i Filmy jako okładki albo lista. Odcinek to jedna karta ze wszystkimi językami i jednym przyciskiem „Sprawdź”
-- Postęp zadania na żywo: język i miejsce, np. 3 z 5
-- Strona „Logi” z ukrytymi kluczami, hasłami i adresami powiadomień
-- Ustawienia w sekcjach, z wyszukiwarką. Animacje można wyłączyć
-- Powiadomienia po polsku
-- Informacja o zapisie do biblioteki aktualizuje się od razu po zapisie
+**Interface**
+- In Polish, with a light, dark and system theme, for phone and computer
+- Series and Movies as covers or a list. An episode is one card with all languages and one “Check” button
+- Live progress: the language and the spot, for example 3 of 5
+- A “Logs” page with keys, passwords and notification addresses hidden
+- Settings in sections, with a search. Animations can be switched off
+- Notifications in Polish
+- The note about writing to the library is up to date right after a write
 
-**Porządki**
-- Zostają 3 ostatnie kopie bazy sprzed migracji, a wpisy o próbach w Bazarrze znikają razem z plikami
+**Housekeeping**
+- The last 3 copies of the database from before migrations are kept, and notes about attempts in Bazarr go together with the files
 
 ## Napisync 0.3.1
 
-Poprawki bezpieczeństwa napisów. Baza i ustawienia bez zmian.
+Safety of subtitle texts. No change of the database or settings.
 
-- Naprawa nie gubi już tekstu po pustej linii w środku kwestii, a kwestie sklejone bez pustej linii przesuwają się osobno
-- Przed zapisem i przed dodaniem do listy „Do zastosowania” porównywany jest cały tekst i liczba kwestii. Różnica to odmowa zapisu i wynik „do oceny”
-- Kwestia przesunięta przed początek filmu zostaje w pliku
-- Plik w języku spoza listy (np. bułgarski, serbski) nie jest już brany za plik bez języka
-- Przy dwóch plikach w tym samym języku wybór jest zawsze taki sam
-- Uszkodzone znaki w nazwie sąsiedniego pliku nie blokują sprawdzania filmu
-- Limit 20 MB na plik napisów. Złośliwie przygotowany tekst nie zawiesza programu
-- Czasy, których nie da się odczytać, dają wynik „do oceny” z wyjaśnieniem
+- A fix no longer loses text after an empty line inside a cue, and cues stuck together without an empty line move separately
+- Before saving, and before adding to the “To apply” list, all of the text and the number of cues are compared. A difference means nothing is saved and the result is “Needs review”
+- A cue moved to before the start of the video stays in the file
+- A file in a language that isn't on the list (Bulgarian or Serbian, for example) is no longer taken for a file without a language
+- With two files in the same language the choice is always the same
+- Damaged characters in the name of a neighbouring file don't stop a check
+- A limit of 20 MB for a subtitle file. Text made on purpose to hang the program doesn't
+- Times that can't be read give “Needs review” with an explanation
 
 ## Napisync 0.3.0
 
-**Zmienia strukturę bazy** (wersja 3). Kopia powstaje sama: `backups/przed-migracja-v2-*.db`.
+**Changes the database** (version 3). A copy is made by itself: `backups/przed-migracja-v2-*.db`.
 
-**Zapis**
-- Kopia oryginału trafia do folderu danych (`originals/`), poza bibliotekę, z sumą kontrolną. Zostaje, dopóki sam jej nie usuniesz
-- Nowe napisy powstają obok pod ukrytą nazwą i jednym ruchem zastępują stare, więc film ani przez chwilę nie jest bez napisów
-- Plik zmieniony w trakcie pomiaru nie zostaje nadpisany
-- Przerwany zapis (prąd, zatrzymany kontener, NAS) jest dokańczany albo wycofywany przy następnym zadaniu
-- Poprawiona wersja napisów wbudowanych w film to osobny plik `<film>.Poprawione Napisync.pl.srt`. Film zostaje bez zmian
-- Napisync nie uruchamia już jednorazowych napraw po starszych wersjach Subarra
+**Writing**
+- The copy of the original goes to the data folder (`originals/`), outside the library, with a checksum. It stays until you delete it
+- New subtitles are made next to the old ones under a hidden name and replace them in one move, so the video is never without subtitles
+- A file that changed while it was measured isn't overwritten
+- A write that was cut off (power, a stopped container, the NAS) is finished or rolled back with the next job
+- The corrected version of embedded subtitles is a separate file, `<video>.Poprawione Napisync.pl.srt`. The video isn't changed
+- Napisync no longer runs the one-time repairs after older versions of Subarr
 
-**Historia i cofanie**
-- Strona „Historia”: zmiany z widokiem przed i po, cofanie pojedynczo i całą partią, cofanie cofnięcia
-- Gdy plik zmienił się poza Napisync, przywrócenie wymaga potwierdzenia, a obecna wersja trafia do kopii
-- Zmiany ustawień też są w historii i można je cofnąć. Wartości kluczy i haseł nie są zapisywane
-- „Fix” w dry run liczy i sprawdza poprawkę, ale tylko dodaje ją do listy „Do zastosowania”. Wyłączenie dry run niczego samo nie zapisuje
+**History and undo**
+- The “History” page: changes before and after, undo one by one or a whole batch, undo an undo
+- When a file has changed outside Napisync, bringing it back needs a confirmation, and the present version goes to the backup
+- Changes of settings are in the history, too, and can be undone. Keys and passwords aren't stored there
+- “Fix” in a dry run works out and checks the correction, but only adds it to the “To apply” list. Switching dry run off saves nothing by itself
 
-**Inne**
-- Otwarta strona pokazuje nowe wyniki także przy rozwiniętych szczegółach
-- Ustawienie „Keep original subtitles for (days)” zniknęło
+**Other**
+- An open page shows new results also while details are unfolded
+- The setting “Keep original subtitles for (days)” is gone
 
 ## Napisync 0.2.0
 
-**Zmienia strukturę bazy.** Przed zmianą Napisync sam robi kopię `backups/przed-migracja-*.db` w folderze danych. Pliki obserwowanych tytułów zostaną zmierzone jeszcze raz, w godzinach pracy.
+**Changes the database.** Napisync first makes a copy, `backups/przed-migracja-*.db`, in the data folder. Files of monitored titles are measured once more, in the working hours.
 
-**Dwa języki naraz**
-- Osobny wynik dla napisów polskich i angielskich, bez przełączania w ustawieniach. Przyciski działają na jeden język
-- Gdy dźwięk nie wystarcza, napisy polskie są porównywane z angielskimi z tego samego pliku, jeśli te są zgodne. Napisy z innego filmu trafiają do oceny
-- Sprzeczne pomiary to wynik „do oceny”
-- Stan „Nie dotyczy”: polskie produkcje, filmy tylko z polskim dźwiękiem oraz brak polskich napisów przy lektorze lub dubbingu
+**Two languages at once**
+- A result of its own for Polish and English subtitles, without switching in Settings. Buttons work on one language
+- When the audio isn't enough, Polish subtitles are compared with the English ones of the same file, if those are in sync. Subtitles of another film go to review
+- Measurements that contradict each other give “Needs review”
+- “Not applicable”: Polish productions, films with only Polish audio, and missing Polish subtitles where there is a voice-over or dubbing
 
-**Pomiar**
-- Osobne progi: napisy spóźnione do 0,3 s i zbyt wczesne do 0,7 s są zgodne, tak samo dla każdego sposobu pomiaru. Strona pokazuje użyty próg
-- Po naprawie napisy muszą mieścić się w progach, a typowy błąd musi spaść co najmniej o połowę
-- Linia ucięta na początku fragmentu nie zafałszowuje już pomiaru
+**Measuring**
+- Separate limits: subtitles up to 0.3 s late and up to 0.7 s early are in sync, the same for every way of measuring. The page shows the limit used
+- After a fix the subtitles have to be within the limits, and the typical error has to drop at least by half
+- A line cut off at the start of a clip no longer distorts the measurement
 
-**Baza**
-- Wersjonowane migracje: kopia, wszystko albo nic, odmowa startu z bazą z nowszej wersji
-- `python -m app.timings "Tytuł"` wypisuje same czasy napisów i mowy, do testów na prawdziwych plikach
+**Database**
+- Migrations with versions: a copy, all or nothing, and no start with a database of a newer version
+- `python -m app.timings "Title"` prints only the times of subtitles and speech, for tests on real files
 
 ## Napisync 0.1.0
 
-Pierwsza wersja forka, na podstawie Subarr 0.18.1. Struktura bazy bez zmian.
+The first version of the fork, based on Subarr 0.18.1. No change of the database.
 
-**Bezpieczeństwo plików**
-- Dry run blokuje każdy zapis w jednym module i każdą zmianę w Bazarrze, także dla zadań, które już czekały w kolejce. Wyjątek: kliknięte przywrócenie oryginału
-- Przerwane szukanie w Bazarrze przywraca poprzednie napisy
-- Wyłączone na stałe: usuwanie ścieżek i napisów w innych językach, generowanie napisów Whisperem, współpraca z Dubbarrem
-- Domyślnie wyłączone: automatyczna naprawa, automatyczna wymiana przez Bazarra, czyszczenie kodów
-- Czarna lista Bazarra tylko po kliknięciu
+**Safety of files**
+- Dry run blocks every write in one module and every change in Bazarr, also for jobs that were already in the queue. The exception: bringing back an original that you click
+- A search in Bazarr that is cut off brings back the previous subtitles
+- Switched off for good: removing tracks and subtitles in other languages, making subtitles with Whisper, working with Dubbarr
+- Off by default: automatic fixing, automatic replacement by Bazarr, cleaning of codes
+- Bazarr's blacklist only when you click
 
-**Pomiar**
-- Rozpoznawanie Windows-1250 i ISO-8859-2. Niepewne kodowanie trafia do oceny, a plik zostaje bez zmian
-- Pomiar względem ścieżki w języku oryginału, nigdy względem lektora. Bez pewnej ścieżki: do oceny
-- Znane pary fps z tolerancją 0,0003 i dokładnym współczynnikiem korekty
-- Naprawa bez pytania: co najmniej 4 punkty oraz znana para fps lub stałe przesunięcie do 30 s
+**Measuring**
+- Windows-1250 and ISO-8859-2 are recognised. An uncertain encoding goes to review and the file isn't changed
+- Measured against the track in the original language, never against a voice-over. Without a reliable track: review
+- Known pairs of frame rates with a tolerance of 0.0003 and the exact ratio for the correction
+- Fixing without asking: at least 4 spots, and a known pair of frame rates or a constant shift of up to 30 s
 
-**Biblioteka**
-- Skany, webhooki i sprawdzanie w tle tylko w godzinach 10-19. Zadanie trwające o 19 przerywa się i wraca do kolejki
-- Strony czytają tylko bazę i nie budzą dysków
-- „Check all" działa od pierwszego wejścia na stronę filmu lub serialu
-- Pusta odpowiedź lub nagły ubytek w Sonarrze albo Radarrze niczego nie usuwa bez potwierdzenia
-- Niedostępny NAS to pauza: wyniki zostają, zadania czekają
+**Library**
+- Scans, webhooks and background checks only from 10:00 to 19:00. A job running at 19:00 stops and goes back to the queue
+- Pages read only the database and don't wake the disks
+- “Check all” works from the first visit to a title's page
+- An empty answer or a sudden loss in Sonarr or Radarr removes nothing without a confirmation
+- An unavailable NAS means a pause: results stay, jobs wait
 
-**Dostęp**
-- Obsługa reverse proxy przez `FORWARDED_ALLOW_IPS`. Ruch przez proxy zawsze wymaga logowania
-- Webhook ma osobny token w nagłówku `X-Webhook-Token`. Klucz API w adresie już nie działa
-- Klucze nie trafiają do przeglądarki ani do logów
+**Access**
+- Works behind a reverse proxy with `FORWARDED_ALLOW_IPS`. Traffic through a proxy always needs a login
+- Webhooks have a token of their own in the `X-Webhook-Token` header. The API key in the address no longer works
+- Keys don't get to the browser or the logs
 
-**Wdrożenie**
-- Własny `docker-compose.yml` i `.env.example`: biblioteka tylko do odczytu, UID/GID 1000, limity CPU i pamięci
+**Installing**
+- Its own `docker-compose.yml` and `.env.example`: a read-only library, UID/GID 1000, limits of CPU and memory
 
-# Subarr (do 0.18.1)
+# Subarr (up to 0.18.1)
 
 Subarr is created and maintained by [Jetring1992](https://github.com/Jetring1992). New versions are listed on the [Releases](https://github.com/Jetring1992/Subarr/releases) page, which starts at 0.16.3; earlier versions are below.
 

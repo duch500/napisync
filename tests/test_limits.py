@@ -54,9 +54,9 @@ for text in (True, False):
 check(v["accept"] == [0.7, 0.3], "the result says which limits were used")
 
 ted = judge([-0.32, -0.18, -0.46, -0.62, -0.47], timing=False)
-check(ted["kind"] == "in_sync", f"Ted, English, measured on the real file: fine -> {ted['detail']}")
+check(ted["kind"] == "in_sync", f"Film A, English, measured on the real file: fine -> {ted['detail']}")
 loki = judge([-0.17, -0.14, -0.19, -0.23, -0.59], timing=False)
-check(loki["kind"] == "in_sync", f"Loki S01E02, English, measured on the real file: fine -> {loki['detail']}")
+check(loki["kind"] == "in_sync", f"Series A S01E02, English, measured on the real file: fine -> {loki['detail']}")
 
 
 def jumps(offsets, heard=lambda t: None, text=True, at=None):
@@ -68,7 +68,7 @@ def jumps(offsets, heard=lambda t: None, text=True, at=None):
     return c.classify(list(c.windows), c.tol)
 
 
-# B37: John Wick, English, measured on the real file. The subtitle fits (judged by ear), but it was called 3 parts
+# B37: film B, English, measured on the real file. The subtitle fits (judged by ear), but it was called 3 parts
 wick = jumps([-0.01, 0.43, 0.02])
 check(wick["kind"] == "review" and "+0.43" in wick["detail"], f"one spot that disagrees is no other cut -> {wick['kind']}: {wick['detail']}")
 v = jumps([0.0, 0.0, 0.0, 0.0, 45.0])
@@ -79,7 +79,7 @@ v = jumps([0.0, 0.0, 0.0, 0.0, 45.0], lambda t: 45.0 if t > 2000 else 0.0)
 check(v["kind"] == "cut" and len(v["segments"]) == 2, f"a jump heard at a second spot is one -> {v['detail']}")
 v = jumps([0.0, 0.0, 45.0, 45.0])
 check(v["kind"] == "cut", f"two spots on each side are enough -> {v['detail']}")
-# B41: The Beekeeper, English, measured on the real file. The subtitle fits (judged by ear), but it was called 2 parts
+# B41: film C, English, measured on the real file. The subtitle fits (judged by ear), but it was called 2 parts
 near = {2617: 0.37, 2336: 0.26, 2471: 0.21, 2548: 0.23}
 bee = jumps([0.10, -0.17, 0.33, 0.48, 0.20], lambda t: near[min(near, key=lambda s: abs(s - t))], at=[782, 2020, 3191, 4441, 5568])
 check(bee["kind"] == "review" and "-0.17" in bee["detail"] and "+0.48" in bee["detail"] and "one spot" not in bee["detail"],
