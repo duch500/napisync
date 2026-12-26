@@ -57,7 +57,7 @@ def used(k):
 def next_day():
     """Midnight has passed: yesterday's downloads and clicks are yesterday's."""
     db.x("UPDATE bazarr_tried SET ts=ts-86400")
-    settings.set(awaiting.KEY, [{**e, "at": e["at"] - 86400, "after": max(0, e["after"] - 86400)} for e in awaiting.listed()])
+    settings.set(awaiting.KEY, [{**e, "at": e["at"] - 86400, "after": max(0, e["after"] - 86400), "counted": e.get("counted", 0) - 86400} for e in awaiting.listed()])
 
 
 def waiting(kind="human"):
@@ -282,7 +282,10 @@ with TestClient(app, base_url="http://localhost") as c:
     post("/api/files/bazarr", app="radarr", ids=[i], lang="pol")
     T.drain()
     r = results.rows("radarr", i)["pol"]
-    check(r["status"] == "bazarr_wait" and "limit pobrań (1)" in T.shown(r["detail"]) and not probed, f"search: waits, the film isn't touched -> {T.shown(r['detail'])}")
+    e = awaiting.listed("search")
+    check(r["status"] == "missing" and len(e) == 1 and "limit pobrań (1)" in T.shown(e[0]["why"]) and not probed, f"search: waits, the film isn't touched -> {r['status']}, {e}")
+    page = c.get(f"/item/radarr/{i}").text
+    check("limit pobrań (1)" in page and "Nie szukaj" in page and "Sprawdź teraz ponownie" not in page, "...the page says so; asking the providers again would be no help")
     engine.see_to_searches()
     check(not queued(), "the limit is used up: not even a job")
     next_day()

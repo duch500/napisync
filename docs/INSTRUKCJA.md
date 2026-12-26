@@ -623,6 +623,8 @@ Szuka innych napisów w tym języku i próbuje ich po kolei, aż któreś będą
 
 Próbuje najwyżej [3 na plik](#s-bazarr_candidates) i trzyma się [dziennego limitu](#s-bazarr_daily_limit). Gdy nic nie pasuje, stan to „Nie do naprawienia”, nawet jeśli wcześniej było „Rozjechane”. Kliknij „Sprawdź”, żeby odzyskać wynik pomiaru i przycisk „Napraw”.
 
+Gdy dzienny limit się skończył albo dostawca odpoczywa, szukanie czeka, zwykle do następnego dnia. Stan zostaje wtedy taki, jaki był, i nadal możesz kliknąć „Napraw”. Dla kilku odcinków naraz: „Zaznacz” na stronie serialu, potem „Poszukaj w Bazarrze”. Szuka wtedy tylko w językach, w których napisów brakuje albo nie da się ich naprawić.
+
 **Kiedy go widać:** W „Więcej”, gdy stan nie jest dobry. Na stronie oceny jako „Znajdź inne napisy”, po kliknięciu „To nie są napisy do tego filmu”.
 
 **Zmienia pliki:** Tak, gdy coś pasuje. Oryginał trafia do kopii. Przycisk działa tylko przy wyłączonym dry run.
@@ -630,6 +632,66 @@ Próbuje najwyżej [3 na plik](#s-bazarr_candidates) i trzyma się [dziennego li
 **Budzi dyski:** Tak. Czyta film z dysku.
 
 **Jak cofnąć:** [„Cofnij”](#b-undo) w Historii albo „Wróć do poprzedniej wersji” w „Więcej”. Oryginał jest w kopii. Wpis na czarnej liście zostaje. Możesz go usunąć w Bazarrze.
+
+<a id="b-ask-again"></a>
+
+#### Sprawdź teraz ponownie
+
+Widoczne, gdy Bazarr nie mógł zapytać któregoś dostawcy napisów, bo ten odpoczywa. Bez kliknięcia Napisync próbuje ponownie następnego dnia.
+
+Kliknięcie pyta Bazarra, czy dostawca nadal odpoczywa. Jeśli wrócił, szukanie rusza od razu. Jeśli nie, komunikat mówi, kto odpoczywa i co Bazarr podaje o jego powrocie, a plik czeka dalej. Samo pytanie nie zużywa limitu pobrań i nie rusza dysków.
+
+**Kiedy go widać:** Przy języku, który czeka na dostawcę, i na pasku zaznaczonych odcinków, gdy są takie pliki.
+
+**Zmienia pliki:** Tak, gdy dostawca wrócił i coś pasuje. Przycisk działa tylko przy wyłączonym dry run.
+
+**Budzi dyski:** Tylko gdy ruszy szukanie.
+
+**Jak cofnąć:** [„Cofnij”](#b-undo) w Historii albo „Wróć do poprzedniej wersji” w „Więcej”. Oryginał jest w kopii.
+
+<a id="b-keep-asking"></a>
+
+#### Ponawiaj / Zacznij ponawiać
+
+To samo co [„Sprawdź teraz ponownie”](#b-ask-again), ale kilka razy: wybierasz, ile razy (od 1 do 15) i co ile (od 5 minut do 2 godzin). Działa też poza godzinami pracy i po północy, bo tak wybierasz, i przetrwa restart. Gdy dostawca wróci, rusza szukanie. Po ostatniej próbie plik czeka do następnego dnia.
+
+Niezależnie od liczby czekających plików Bazarr dostaje jedno krótkie pytanie za wszystkie.
+
+**Kiedy go widać:** Przy języku, który czeka na dostawcę, i na pasku zaznaczonych odcinków, gdy są takie pliki.
+
+**Zmienia pliki:** Tak, gdy dostawca wróci i coś pasuje. Przycisk działa tylko przy wyłączonym dry run.
+
+**Budzi dyski:** Tylko gdy ruszy szukanie, a to może wypaść w nocy.
+
+**Jak cofnąć:** „Przestań ponawiać”.
+
+<a id="b-stop-asking"></a>
+
+#### Przestań ponawiać
+
+Kończy „Ponawiaj”. Pliki znów czekają do następnego dnia.
+
+**Kiedy go widać:** Przy języku, przy którym trwa ponawianie, i w menu „Ponawiaj” na pasku zaznaczonych odcinków.
+
+**Zmienia pliki:** Nie.
+
+**Budzi dyski:** Nie.
+
+**Jak cofnąć:** „Ponawiaj”.
+
+<a id="b-search-off"></a>
+
+#### Nie szukaj
+
+Odwołuje czekające szukanie w Bazarrze. Obecne napisy zostają.
+
+**Kiedy go widać:** Przy języku, który czeka na Bazarra. Udana naprawa sama odwołuje szukanie.
+
+**Zmienia pliki:** Nie.
+
+**Budzi dyski:** Nie.
+
+**Jak cofnąć:** „Poszukaj w Bazarrze”.
 
 <a id="b-other"></a>
 
@@ -1114,6 +1176,20 @@ Napisync przestaje szukać ludzkich tłumaczeń, przy wszystkich plikach. Obecne
 **Budzi dyski:** Nie.
 
 **Jak cofnąć:** „Szukaj ludzkich tłumaczeń” przy sezonie lub tytule.
+
+<a id="b-search-clear"></a>
+
+#### Usuń wszystkie (szukania w Bazarrze)
+
+Odwołuje wszystkie szukania w Bazarrze, które czekają na dostawcę albo na limit pobrań następnego dnia. Obecne napisy zostają.
+
+**Kiedy go widać:** Na stronie „Zadania”, przy „Szukania w Bazarrze, które czekają”.
+
+**Zmienia pliki:** Nie.
+
+**Budzi dyski:** Nie.
+
+**Jak cofnąć:** „Poszukaj w Bazarrze” przy pliku, sezonie lub tytule.
 
 <a id="b-job-next"></a>
 

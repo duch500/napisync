@@ -431,7 +431,8 @@ class Engine:
         if src.get("change") and db.q1("SELECT 1 FROM changes WHERE id=? AND status='active'", (src["change"],)):
             status = "fixed"
         else:
-            status = {"in_sync": "in_sync", "mismatch": "bad", **dict.fromkeys(sync.FIXABLE, "out_of_sync")}.get(kind, "review")
+            off = "bad" if src.get("kind") == "image" else "out_of_sync"         # pictures can't be re-timed
+            status = {"in_sync": "in_sync", "mismatch": "bad", **dict.fromkeys(sync.FIXABLE, off)}.get(kind, "review")
         return {"status": status, "detail": f"{v.get('detail') or ''} {why}".strip()}
 
     thread = None         # the one that runs the job
@@ -596,6 +597,7 @@ class Engine:
                     for r in db.q("SELECT app, file_id FROM files WHERE status='gen_queued'"):
                         self.enqueue("generate", r["app"], r["file_id"])
                     queued = True
+                self.ask_providers()
                 self.see_to_searches()
                 self.see_to_awaiting()
                 self.see_to_orders()
@@ -625,23 +627,70 @@ class Engine:
     def see_to_searches(self):
         """Files that wait for Bazarr: again after a restart, or on another day. Not the ones you clicked that are at it already.
         Those you clicked earlier are still a click: your title needn't be monitored for it."""
-        waiting = db.q("SELECT app, file_id FROM files WHERE status IN ('bazarr_queued','bazarr_wait') ORDER BY updated_at")
-        there = {(r["app"], r["file_id"]) for r in waiting}
+        ready = []
         for e in awaiting.listed("search"):
-            if (e["app"], e["file_id"]) not in there:
-                awaiting.drop(e["app"], e["file_id"], kind="search")
-        if not waiting:
+            r = results.rows(e["app"], e["file_id"]).get(e["lang"])       # None: gone, or a language no longer wanted
+            if not r or (r["status"] in self.SETTLED and r["status"] != e.get("was")):       # you may want others for good ones, too
+                awaiting.drop(e["app"], e["file_id"], e["lang"], "search")
+            elif e["after"] > now():
+                self.as_it_was(e["app"], e["file_id"], e["lang"], r)       # from before 1.1.1, when the state said only that it waits
+            elif r["status"] not in ("unchecked", "error"):         # another file is there: first it has to be measured
+                ready.append(e)
+        waiting = [(r["app"], r["file_id"]) for r in db.q("SELECT app, file_id FROM files WHERE status IN ('bazarr_queued','bazarr_wait') ORDER BY updated_at")]
+        files = list(dict.fromkeys(waiting + [(e["app"], e["file_id"]) for e in ready]))
+        if not files or (ready and (settings.get("dry_run") or self.offline)):
             return
         left, busy = self.downloads_left()
-        for r in waiting:
+        for app, file_id in files:
             if left <= 0:
                 return
-            orders = awaiting.listed("search", r["app"], r["file_id"])
-            if (r["app"], r["file_id"]) in busy or (orders and all(e["after"] > now() for e in orders)):
+            if (app, file_id) in busy:
                 continue
-            clicked = any(e["clicked"] for e in orders)
-            if self.enqueue("bazarr", r["app"], r["file_id"], bool(settings.get("auto_generate_bad")) and not clicked, *([True] if clicked else [])):
+            orders = [e for e in ready if (e["app"], e["file_id"]) == (app, file_id)]
+            clicked, at_once = any(e["clicked"] for e in orders), any(e.get("now") or e.get("again") for e in orders)
+            with db.together():
+                for e in orders:
+                    results.change(app, file_id, e["lang"], status="bazarr_queued", detail=self.ASKING)
+            if orders:
+                self.refresh_item(app, self.item_of(app, file_id))
+            gen = bool(settings.get("auto_generate_bad")) and not clicked
+            if self.enqueue("bazarr_now", app, file_id, gen, many=len(files) > 1) if at_once else \
+                    self.enqueue("bazarr", app, file_id, gen, *([True] if clicked else [])):
                 left -= 1
+
+    ASKING = "Asking Bazarr for a better subtitle."
+    SETTLED = ("in_sync", "fixed", "replaced", "generated", "ignored", "na", "gen_queued")       # then nobody looks for others any more
+
+    def as_it_was(self, app, file_id, lang, r=None, why=""):
+        """A search that has to wait: the page shows what is known about the present subtitles, and they can still be fixed."""
+        r = r or results.rows(app, file_id).get(lang) or {}
+        if r.get("status") not in ("bazarr_queued", "bazarr_wait"):
+            return
+        with languages.using(lang):
+            was = results.before_queued.pop((app, file_id, lang), None)
+            kw = {"status": was[0], "detail": was[1]} if was else self.before_order(r, "")
+            self._set(app, file_id, **{**kw, "detail": kw["detail"] or why or r["detail"]})
+            awaiting.note_state(app, file_id, lang, "search", kw["status"])
+        self.refresh_item(app, self.item_of(app, file_id))
+
+    asking = threading.Lock()
+
+    def ask_providers(self):
+        """You wanted Bazarr asked again soon. One short question for all that wait: do their providers still rest? Only when one is back is
+        there a new search. Returns (orders taken up, orders waiting on)."""
+        with self.asking:
+            if not awaiting.due() or settings.get("dry_run"):
+                return [], []
+            b, away, answers = bazarr.Bazarr(), {}, False
+            if b.configured:
+                try:
+                    away, answers = b.away(), True
+                except bazarr.BazarrError as e:
+                    log.info("asking for the providers: %s", e)
+            back, on = awaiting.asked(away, answers)
+        for e in (*back, *on):
+            db.x("UPDATE files SET updated_at=? WHERE app=? AND file_id=?", (now(), e["app"], e["file_id"]))       # the page looks again
+        return back, on
 
     def see_to_awaiting(self):
         """Human translations you asked for: as many as the day's downloads allow. What you clicked today doesn't wait for the
@@ -1927,7 +1976,13 @@ class Engine:
         unsure = "trusted" if trust else "image_only"
         trusted_msg = (f"Picture subtitles from the disc ({kind}). These come with the video and are almost always "
                        "in sync, so they count as good.")
-        timings = media.picture_timings(local, src["n"])
+        try:
+            timings = media.picture_timings(local, src["n"])
+        except media.CantRead as e:         # nothing was measured, so nothing may be said about them
+            self.require_library(db.q1("SELECT path FROM items WHERE app=? AND item_id=?", (app, f["item_id"])))
+            self._set(app, file_id, status="error", sig=None, last_check=now(), source=json.dumps(src), verdict=None,
+                      detail=say("The picture subtitles couldn't be read from the video ({e}), so nothing is known about them. Napisync tries again with the next scan.", e=e))
+            return
         if len(timings) < 10:
             self._set(app, file_id, status=unsure, verdict=None, **store,
                       detail=trusted_msg + " There were too few lines to check the timing." if trust else
@@ -2350,6 +2405,7 @@ class Engine:
         if not done:
             return
         path, cid = done
+        awaiting.drop(app, file_id, lang, "search")        # good ones now: Bazarr mustn't bring others
         self.resign(app, file_id, (results.file(app, file_id) or {}).get("sig"), local)
         extra = self.strip_if_bad(app, f, local, src, bad=True)
         msg = f"{v['detail']} Re-timed and confirmed: {vv['detail']}{extra}"
@@ -2647,14 +2703,13 @@ class Engine:
         midnight = settings.local_now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
         return (db.q1("SELECT COUNT(*) n FROM bazarr_tried WHERE ts>=?", (midnight,)) or {}).get("n", 0)
 
-    def put_off(self, app, file_id, human, why, after, counts=False):
+    def put_off(self, app, file_id, human, why, after, counts=False, away=None):
         """Bazarr can't be asked now: the order waits. False: it has waited often enough."""
         code = languages.primary()
-        if not awaiting.put_off(app, file_id, code, "human" if human else "search", why, after, counts):
+        if not awaiting.put_off(app, file_id, code, "human" if human else "search", why, after, counts, away):
             return False
         if not human:
-            self._set(app, file_id, status="bazarr_wait", detail=why)
-            self.refresh_item(app, self.item_of(app, file_id))
+            self.as_it_was(app, file_id, code, why=why)
         return True
 
     @staticmethod
@@ -2669,7 +2724,12 @@ class Engine:
         for code, r in results.rows(app, file_id).items():
             if r["status"] in ("bazarr_queued", "bazarr_wait"):
                 order = awaiting.find(app, file_id, code, "search")
-                if order and order["after"] > now():
+                if order and order["after"] > now():        # asked for once more by a check, say
+                    self.as_it_was(app, file_id, code, r)
+                    continue
+                if not awaiting.begin(app, file_id, code, "search"):        # an error every time: not for ever
+                    self.as_it_was(app, file_id, code, r)
+                    awaiting.drop(app, file_id, code, "search")
                     continue
                 with languages.using(code):
                     if not self.ask_bazarr(app, file_id, gen_after, manual, model):
@@ -2735,11 +2795,11 @@ class Engine:
 
         waits = refused = False
 
-        def later(why, after=0, counts=False):
+        def later(why, after=0, counts=False, away=None):
             """Everything as it was, and the order waits (waits), unless Bazarr is still at it. False, with nothing done: it has waited
             often enough."""
             nonlocal waits
-            if not self.put_off(app, file_id, human, why, after, counts):
+            if not self.put_off(app, file_id, human, why, after, counts, away):
                 return False
             if swap and not self.let_go(b, swap, mine):
                 self._set(app, file_id, status="review", detail=self.AT_IT)
@@ -2755,7 +2815,7 @@ class Engine:
             away = b.resting()
             alive = {r["key"].split(":")[0] for r in db.q("SELECT key FROM bazarr_tried WHERE what='download' AND ts>?", (now() - 7 * 86400,))}
             return bool(away) and later(say("Bazarr can't ask some subtitle providers at the moment ({names}). Napisync tries again tomorrow.", names=", ".join(away)),
-                                        awaiting.tomorrow(), not alive & set(away))
+                                        awaiting.tomorrow(), not alive & set(away), away)
 
         def give_up(reason):
             # leave things as they were (the original bad subtitle back in place), then generate if allowed

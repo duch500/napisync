@@ -525,17 +525,45 @@ Plik obok filmu zachowuje nazwę. Dla napisów wbudowanych w film powstaje obok 
 2. Napisync measures what came. If only the times are off, it corrects them.
 3. The first ones that fit stay. If none do, the previous ones come back.
 
-It tries at most [3 per file](#s-bazarr_candidates) and keeps to the [daily limit](#s-bazarr_daily_limit). When nothing fits, the state is “Can't be fixed”, even if it was “Out of sync” before. Press “Check” to get the measurement and the “Fix” button back.""",
+It tries at most [3 per file](#s-bazarr_candidates) and keeps to the [daily limit](#s-bazarr_daily_limit). When nothing fits, the state is “Can't be fixed”, even if it was “Out of sync” before. Press “Check” to get the measurement and the “Fix” button back.
+
+When the daily limit is used up or a provider is resting, the search waits, usually until the next day. Meanwhile the state stays as it was, and you can still press “Fix”. For several episodes at once: “Select” on the page of a series, then “Look in Bazarr”. Then only languages without subtitles or with ones that can't be fixed are looked for.""",
                 """Szuka innych napisów w tym języku i próbuje ich po kolei, aż któreś będą pasować.
 
 1. Jeśli obecne pobrał Bazarr, trafiają na jego czarną listę. Bazarr je usuwa, nigdy więcej ich nie wybierze i szuka innych.
 2. Napisync mierzy to, co przyszło. Jeśli nie zgadzają się tylko czasy, poprawia je.
 3. Pierwsze pasujące zostają. Jeśli nie ma żadnych, wracają poprzednie.
 
-Próbuje najwyżej [3 na plik](#s-bazarr_candidates) i trzyma się [dziennego limitu](#s-bazarr_daily_limit). Gdy nic nie pasuje, stan to „Nie do naprawienia”, nawet jeśli wcześniej było „Rozjechane”. Kliknij „Sprawdź”, żeby odzyskać wynik pomiaru i przycisk „Napraw”."""),
+Próbuje najwyżej [3 na plik](#s-bazarr_candidates) i trzyma się [dziennego limitu](#s-bazarr_daily_limit). Gdy nic nie pasuje, stan to „Nie do naprawienia”, nawet jeśli wcześniej było „Rozjechane”. Kliknij „Sprawdź”, żeby odzyskać wynik pomiaru i przycisk „Napraw”.
+
+Gdy dzienny limit się skończył albo dostawca odpoczywa, szukanie czeka, zwykle do następnego dnia. Stan zostaje wtedy taki, jaki był, i nadal możesz kliknąć „Napraw”. Dla kilku odcinków naraz: „Zaznacz” na stronie serialu, potem „Poszukaj w Bazarrze”. Szuka wtedy tylko w językach, w których napisów brakuje albo nie da się ich naprawić."""),
                ("In “More”, when the state isn't good. On the review page as “Find other subtitles”, after “These subtitles are not for this movie”.", "W „Więcej”, gdy stan nie jest dobry. Na stronie oceny jako „Znajdź inne napisy”, po kliknięciu „To nie są napisy do tego filmu”."),
                ("Yes, when something fits. The original goes to the backup. " + DRY_OFF[0], "Tak, gdy coś pasuje. Oryginał trafia do kopii. " + DRY_OFF[1]), VIDEO,
                (UNDO[0] + " The entry on the blacklist stays. You can remove it in Bazarr.", UNDO[1] + " Wpis na czarnej liście zostaje. Możesz go usunąć w Bazarrze.")),
+        Button("ask-again", ("Ask again now",), ("/api/files/ask-again",),
+               ("""Shown when Bazarr couldn't ask one of its subtitle providers, because the provider is resting. Without a click Napisync tries again the next day.
+
+The click asks Bazarr whether the provider still rests. If it's back, the search starts at once. If not, a message says who is resting and what Bazarr says about when it will be back, and the file waits on. Asking doesn't use up any downloads and doesn't touch the disks.""",
+                """Widoczne, gdy Bazarr nie mógł zapytać któregoś dostawcy napisów, bo ten odpoczywa. Bez kliknięcia Napisync próbuje ponownie następnego dnia.
+
+Kliknięcie pyta Bazarra, czy dostawca nadal odpoczywa. Jeśli wrócił, szukanie rusza od razu. Jeśli nie, komunikat mówi, kto odpoczywa i co Bazarr podaje o jego powrocie, a plik czeka dalej. Samo pytanie nie zużywa limitu pobrań i nie rusza dysków."""),
+               ("Next to a language that waits for a provider, and in the bar for selected episodes when there are such files.", "Przy języku, który czeka na dostawcę, i na pasku zaznaczonych odcinków, gdy są takie pliki."),
+               ("Yes, when the provider is back and something fits. " + DRY_OFF[0], "Tak, gdy dostawca wrócił i coś pasuje. " + DRY_OFF[1]), ("Only when a search starts.", "Tylko gdy ruszy szukanie."), UNDO),
+        Button("keep-asking", ("Keep asking", "Start asking"), ("/api/files/ask-again", "summary"),
+               ("""The same as [“Ask again now”](#b-ask-again), but several times: you choose how many times (1 to 15) and how often (every 5 minutes to every 2 hours). It goes on outside the working hours and after midnight, because you wanted it, and it survives a restart. When a provider is back, the search starts. After the last time the file waits for the next day.
+
+However many files wait, Bazarr gets one short question for all of them.""",
+                """To samo co [„Sprawdź teraz ponownie”](#b-ask-again), ale kilka razy: wybierasz, ile razy (od 1 do 15) i co ile (od 5 minut do 2 godzin). Działa też poza godzinami pracy i po północy, bo tak wybierasz, i przetrwa restart. Gdy dostawca wróci, rusza szukanie. Po ostatniej próbie plik czeka do następnego dnia.
+
+Niezależnie od liczby czekających plików Bazarr dostaje jedno krótkie pytanie za wszystkie."""),
+               ("Next to a language that waits for a provider, and in the bar for selected episodes when there are such files.", "Przy języku, który czeka na dostawcę, i na pasku zaznaczonych odcinków, gdy są takie pliki."),
+               ("Yes, when a provider is back and something fits. " + DRY_OFF[0], "Tak, gdy dostawca wróci i coś pasuje. " + DRY_OFF[1]), ("Only when a search starts, which may be at night.", "Tylko gdy ruszy szukanie, a to może wypaść w nocy."), ("“Stop asking”.", "„Przestań ponawiać”.")),
+        Button("stop-asking", ("Stop asking",), ("/api/files/ask-again-stop",),
+               ("Ends “Keep asking”. The files wait for the next day again.", "Kończy „Ponawiaj”. Pliki znów czekają do następnego dnia."),
+               ("Next to a language that is asked about again, and in the menu “Keep asking” in the bar for selected episodes.", "Przy języku, przy którym trwa ponawianie, i w menu „Ponawiaj” na pasku zaznaczonych odcinków."), NO, NO, ("“Keep asking”.", "„Ponawiaj”.")),
+        Button("search-off", ("Don't look any more",), ("/api/files/search-off",),
+               ("Takes back a search in Bazarr that waits. The present subtitles stay.", "Odwołuje czekające szukanie w Bazarrze. Obecne napisy zostają."),
+               ("Next to a language that waits for Bazarr. A fix that succeeds takes the search back by itself.", "Przy języku, który czeka na Bazarra. Udana naprawa sama odwołuje szukanie."), NO, NO, ("“Look in Bazarr”.", "„Poszukaj w Bazarrze”.")),
         Button("other", ("Other subtitles", "Choose from a list"), ("a:/offers/",),
                ("Opens a page with a list of what Bazarr can find. You choose the subtitles yourself. For languages other than English there is also a translation from English. [More about it](#ch-bazarr).", "Otwiera stronę z listą tego, co może znaleźć Bazarr. Napisy wybierasz samodzielnie. Dla języków innych niż angielski jest tam też tłumaczenie z angielskiego. [Więcej o tym](#ch-bazarr)."),
                ("In “More”, when Bazarr is connected. On the review page as “Choose from a list”.", "W „Więcej”, gdy Bazarr jest połączony. Na stronie oceny jako „Wybierz z listy”."), NO, NO, NOTHING),
@@ -740,6 +768,10 @@ Nowe kliknięcie nigdy nie przerywa zadania, które trwa. „Ile to jeszcze potr
                ("Napisync stops looking for human translations, for all files. The present subtitles stay.", "Napisync przestaje szukać ludzkich tłumaczeń, przy wszystkich plikach. Obecne napisy zostają."),
                ("On “Tasks”, next to “Human translations to look for”.", "Na stronie „Zadania”, przy „Ludzkie tłumaczenia do znalezienia”."), NO, NO, ("“Look for human translations” at a season or a title.", "„Szukaj ludzkich tłumaczeń” przy sezonie lub tytule."),
                title=("Delete all (human translations)", "Usuń wszystkie (ludzkie tłumaczenia)")),
+        Button("search-clear", ("Delete all",), ("/api/tasks/search-off",),
+               ("Takes back all searches in Bazarr that wait for a provider or for the next day's downloads. The present subtitles stay.", "Odwołuje wszystkie szukania w Bazarrze, które czekają na dostawcę albo na limit pobrań następnego dnia. Obecne napisy zostają."),
+               ("On “Tasks”, next to “Searches in Bazarr that wait”.", "Na stronie „Zadania”, przy „Szukania w Bazarrze, które czekają”."), NO, NO, ("“Look in Bazarr” at the file, a season or a title.", "„Poszukaj w Bazarrze” przy pliku, sezonie lub tytule."),
+               title=("Delete all (searches in Bazarr)", "Usuń wszystkie (szukania w Bazarrze)")),
         Button("job-next", ("Next",), ("/api/tasks/next",),
                ("Moves this job to the very front. It runs next, whatever the working hours and the pause say.", "Przesuwa to zadanie na sam początek. Ruszy jako następne, bez względu na godziny pracy i pauzę."),
                ("On “Tasks”, next to every job that isn't first already.", "Na stronie „Zadania”, przy każdym zadaniu, które nie jest już pierwsze."), ("Only if the job itself does.", "Tylko jeśli robi to samo zadanie."), ("When the job runs, it may.", "Gdy zadanie ruszy, może."), ("Move another job to the front.", "Przesuń na początek inne zadanie.")),

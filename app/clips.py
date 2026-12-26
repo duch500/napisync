@@ -86,12 +86,15 @@ def lines(sub, times):
 
 
 def cut(video, audio_n, t, dest):
+    """Small and rough on purpose: only the subtitles matter, and a 4K film is hard work for a small processor. An HDR film looks pale here,
+    but it isn't labelled as HDR, which browsers show in odd colours."""
     if not kept.room():
         raise RuntimeError(say("There isn't enough free space on the disk with Napisync's data."))
     tmp = dest + ".tmp"
-    r = media.run(["ffmpeg", "-nostdin", "-v", "error", "-threads", "2", "-ss", f"{t:.3f}", "-t", str(LENGTH), "-i", video,
+    r = media.run(["ffmpeg", "-nostdin", "-v", "error", "-threads", "2", "-skip_loop_filter", "all", "-ss", f"{t:.3f}", "-t", str(LENGTH), "-i", video,
                    "-map", "0:V:0", "-map", f"0:a:{int(audio_n)}", "-sn", "-dn", "-map_metadata", "-1", "-map_chapters", "-1",
-                   "-vf", "scale=-2:'min(480,trunc(ih/2)*2)',format=yuv420p", "-threads", "2", "-c:v", "libx264",
+                   "-vf", "scale=-2:'min(480,trunc(ih/2)*2)':flags=fast_bilinear,format=yuv420p,"
+                   "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709", "-threads", "2", "-c:v", "libx264",
                    "-preset", "veryfast", "-crf", "27", "-c:a", "aac", "-ac", "2", "-b:a", "96k", "-movflags", "+faststart",
                    "-f", "mp4", "-y", tmp], timeout=600)
     if r.returncode != 0 or not os.path.isfile(tmp) or not os.path.getsize(tmp):

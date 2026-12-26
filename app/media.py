@@ -22,6 +22,7 @@ FLAG_WORDS = {"forced": "forced", "foreign": "forced", "sdh": "sdh", "hi": "sdh"
 TMP_DIR = os.environ.get("SUBARR_TMP") or None
 SR = 16000
 NOTHING = np.zeros(0, dtype=np.float32)
+SLOWEST = 20 * 1000 ** 2        # bytes a second: a NAS slower than this, or one asleep for good, isn't waited for
 CLIP_WAIT = 90         # seconds for ffmpeg to read a short piece of sound; the disks may have to spin up first
 LONGEST = 24 * 3600     # seconds: nothing in a library lasts longer, whatever its header says
 
@@ -34,6 +35,14 @@ def _only_files(cmd):
     """Films come from strangers: one that is really a playlist must not make ffmpeg open anything else than files."""
     at = cmd.index("-i") if "-i" in cmd else 1
     return [*cmd[:at], "-protocol_whitelist", "file", *cmd[at:]]
+
+
+def patience(path, least):
+    """How long ffmpeg may read all of this film, in seconds: a 4K remux has 60-90 GB, and a home network brings some 100 MB a second."""
+    try:
+        return max(least, os.path.getsize(path) / SLOWEST)
+    except OSError:
+        return least
 
 
 class CantRead(RuntimeError):
@@ -220,7 +229,7 @@ def _read_subs(path, tracks):
         outs = {(n, fmt): os.path.join(tmp, f"{n}.{fmt}") for n, fmt in tracks}
         for (n, _), out in outs.items():
             cmd += ["-map", f"0:s:{n}", "-y", out]
-        r = run(cmd, timeout=1800)
+        r = run(cmd, timeout=patience(path, 1800))
         if r.returncode != 0:
             log.warning("subtitle extract failed (%s s:%s): %s", path, tracks, r.stderr.decode(errors="replace")[-300:])
             return {}
@@ -254,12 +263,20 @@ def picture_timings(path, sub_n):
     """When each picture of a PGS/VobSub track is shown: [(start, end)]. No OCR: only packet times.
 
     PGS shows a picture in one packet and clears it with a small "empty" packet; VobSub packets usually carry
-    their own duration."""
+    their own duration. All of the film is read for it, so the answer is kept for next time (kept.py). CantRead: it took too long."""
+    known = kept.get(path, sub_n, "times")
+    if known:
+        try:
+            return [(a, b) for a, b in json.loads(known)]
+        except ValueError:
+            pass
     try:
         out = run(["ffprobe", "-v", "error", "-select_streams", f"s:{sub_n}", "-show_entries",
-                   "packet=pts_time,duration_time,size", "-of", "json", path], timeout=600)
+                   "packet=pts_time,duration_time,size", "-of", "json", path], timeout=patience(path, 600))
         pk = json.loads(out.stdout or b"{}").get("packets", [])
-    except (OSError, subprocess.TimeoutExpired, ValueError):
+    except subprocess.TimeoutExpired:
+        raise CantRead("it took too long") from None
+    except (OSError, ValueError):
         return []
     sets = {}
     for p in pk:
@@ -279,6 +296,8 @@ def picture_timings(path, sub_n):
         end = t + dur if dur > 0 else (rows[i + 1][0] if i + 1 < len(rows) else t + 3)
         if 0.2 <= end - t <= 15:
             cues.append((t, end))
+    if cues and out.returncode == 0:
+        kept.put(path, sub_n, "times", json.dumps(cues).encode())
     return cues
 
 

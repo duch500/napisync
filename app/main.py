@@ -581,6 +581,7 @@ def item_page(request: Request, app_name: str, item_id: int):
         "SELECT * FROM changes WHERE app=? AND item_id=? AND status='active' AND kind='strip_cc' ORDER BY id", (app_name, item_id))}
     dubs = peer.files(app_name, item_id) if peer.configured() else {}
     awaits = {(e["file_id"], e["lang"]): e for e in awaiting.listed("human", app_name)}
+    waits = {(e["file_id"], e["lang"]): e for e in awaiting.listed(app=app_name) if e["why"] or e["after"] > time.time()}
     seasons = {}
     for f in files:
         f["dub"] = dubs.get(int(f["file_id"])) or {}
@@ -616,6 +617,8 @@ def item_page(request: Request, app_name: str, item_id: int):
         for r in f["results"]:
             r["lang"] = r.get("lang") or languages.wanted()[0]
             r["awaits"] = awaits.get((f["file_id"], r["lang"]))
+            r["waits"] = waits.get((f["file_id"], r["lang"])) if r["status"] not in results.QUEUED else None
+            r["ask"] = bool(r["waits"] and r["waits"]["after"] > time.time())       # not when it's only the day's limit
         for r in f["results"]:
             r["others"] = others.get(r["lang"], [])
             r["failed"] = results.why_failed(app_name, f["file_id"], r["lang"])
@@ -637,6 +640,7 @@ def item_page(request: Request, app_name: str, item_id: int):
                 "fix_in": {code: found for code in languages.wanted() if (found := [
                     f["file_id"] for f in fs if any(r["lang"] == code and r["status"] in RESYNC and sync.sure(r["v"]) for r in f["results"])])},
                 "look": sum(r["status"] in RESYNC and not sync.sure(r["v"]) for f in fs for r in f["results"]),
+                "waits": [f["file_id"] for f in fs if any(r["ask"] for r in f["results"])],
                 "english": [f["label"] for f in fs if any(content.untranslated(r["v"].get("content")) for r in f["results"])],
                 "machine": [f["file_id"] for f in fs if any(r["v"].get("machine") and not r["awaits"] for r in f["results"])],
                 "awaits": [f["file_id"] for f in fs if any(r["awaits"] for r in f["results"])],
@@ -872,7 +876,17 @@ def tasks_state():
                "stopping": engine.stopping}
     t = settings.local_now()
     return {"now": now, "lanes": lanes, "queued": engine.queue_size(), "paused": engine.paused,
-            "checks_open": settings.checks_allowed(t), "gen_open": settings.generation_allowed(t), "human": human_list()}
+            "checks_open": settings.checks_allowed(t), "gen_open": settings.generation_allowed(t), "human": human_list(), "waits": search_list()}
+
+
+def search_list():
+    """Searches in Bazarr that wait, for the card on Tasks. None: there aren't any."""
+    there = [e for e in awaiting.listed("search") if e["why"]]
+    if not there:
+        return None
+    again = [e["again"] for e in awaiting.listed() if e.get("again")]
+    return {"n": len(there), "again": len(again), "next": min((a["next"] for a in again), default=None),
+            "why": list(dict.fromkeys(i18n.tr(e["why"]) for e in there))[:3]}
 
 
 def human_list():
@@ -920,6 +934,8 @@ async def api_tasks_action(request: Request, action: str):
         return {"ok": True, "cancelled": n}
     if action == "human-off":
         return {"ok": True, "deleted": engine.forget_human()}
+    if action == "search-off":
+        return {"ok": True, "deleted": sum(awaiting.drop(e["app"], e["file_id"], e["lang"], "search") for e in awaiting.listed("search") if e["why"])}
     if action == "next":
         return {"ok": engine.run_next(int(data.get("id") or 0))}
     if action == "first":       # a title, or one season of it
@@ -1291,7 +1307,9 @@ async def api_files(request: Request, action: str):
         return {"ok": True, "queued": len(jobs)}
     if action == "human-off":
         return {"ok": True, "deleted": engine.forget_human(app_name, ids, lang)}
-    batch, many = new_batch(ids), len(ids) > 1
+    if action in ("ask-again", "ask-again-stop", "search-off"):
+        return await asyncio.to_thread(waiting_orders, action, app_name, ids, lang, data)        # Bazarr may take its time
+    batch, many, left_out = new_batch(ids), len(ids) > 1, 0
     for fid in ids:
         if action == "check":
             results.change(app_name, fid, lang, ("ignored",), status="unchecked")
@@ -1324,7 +1342,7 @@ async def api_files(request: Request, action: str):
             if not bazarr.Bazarr().configured:
                 return JSONResponse({"error": i18n.t("First connect Bazarr in Settings.")}, 400)
             several = lang is None and len(languages.wanted()) > 1     # then only where there's something to replace
-            look_for(app_name, fid, lang, NEEDS_NEW if several else None, many)
+            left_out += not look_for(app_name, fid, lang, NEEDS_NEW if several or many else None, many)
         elif action == "cleanup":
             if dry:
                 return JSONResponse({"error": i18n.t("Dry run is on, so the files stay as they are. You can switch it off in Settings.")}, 400)
@@ -1337,15 +1355,50 @@ async def api_files(request: Request, action: str):
     for r in db.q(f"SELECT DISTINCT item_id FROM files WHERE app=? AND file_id IN ({','.join('?' * len(ids))})",
                   (app_name, *ids)):
         engine.refresh_item(app_name, r["item_id"])
-    return {"ok": True, "queued": len(ids)}
+    return {"ok": True, "queued": len(ids) - left_out}
+
+
+def waiting_orders(action, app_name, ids, lang, data):
+    """What waits in vain for a subtitle provider: ask again now ("ask-again", also a few times: times, every), stop that, or don't look at all."""
+    if action == "ask-again-stop":
+        n = awaiting.stop_asking(app_name, set(ids), lang)
+    elif action == "search-off":
+        n = sum(awaiting.drop(app_name, fid, lang, kind) for fid in ids for kind in ("search", "human"))
+    else:
+        times, every = data.get("times", 1), data.get("every", awaiting.EVERY[0])
+        if type(times) is not int or not 1 <= times <= awaiting.MOST_TIMES or type(every) is not int or every not in awaiting.EVERY:
+            return JSONResponse({"error": i18n.t("Choose 1 to {n} times, and one of the intervals.", n=awaiting.MOST_TIMES)}, 400)
+        if settings.get("dry_run"):
+            return JSONResponse({"error": i18n.t("Dry run is on, so the files stay as they are. You can switch it off in Settings.")}, 400)
+        if not bazarr.Bazarr().configured:
+            return JSONResponse({"error": i18n.t("First connect Bazarr in Settings.")}, 400)
+        chosen = [(e["app"], e["file_id"], e["lang"], e["kind"]) for e in awaiting.listed(app=app_name) if e["file_id"] in set(ids) and lang in (None, e["lang"])]
+        n = awaiting.ask_again(chosen, times, every)
+        if not n:
+            return {"ok": True, "said": i18n.t("None of these waits for a subtitle provider.")}
+        back, on = engine.ask_providers()
+        engine.see_to_searches()
+        engine.see_to_awaiting()
+        away = sorted({k + (f" ({x})" if x else "") for e in on for k, x in (e.get("away") or {}).items()})
+        said = [i18n.t("Looking again: {n}", n=len(back))] if back or not on else []
+        if on:
+            said.append(i18n.t("Still resting: {names}. Waiting on: {n}", names=", ".join(away), n=len(on)) if away else i18n.t("Bazarr doesn't answer. Waiting on: {n}", n=len(on)))
+        if len(ids) > 1 and (rest := len(set(ids) - {e["file_id"] for e in (*back, *on)})):
+            said.append(i18n.t("Left out, because they don't wait: {n}", n=rest))
+        return {"ok": True, "said": ". ".join(said)}
+    for fid in ids:
+        db.x("UPDATE files SET updated_at=? WHERE app=? AND file_id=?", (time.time(), app_name, fid))
+    return {"ok": True, "deleted": n} if action == "search-off" else {"ok": True}
 
 
 def look_for(app_name, fid, lang, when, many=False):
     """You asked for other subtitles from Bazarr. Noted down: when the day's downloads are used up, it's still your click tomorrow."""
     with db.together():         # the scheduler mustn't see the one without the other
-        results.change(app_name, fid, lang, when, status="bazarr_queued", detail=ASKING)
+        changed = results.change(app_name, fid, lang, when, status="bazarr_queued", detail=ASKING)
         awaiting.add([(app_name, fid, code) for code, r in results.rows(app_name, fid).items() if r["status"] in ("bazarr_queued", "bazarr_wait")], "search")
-    engine.enqueue("bazarr_now", app_name, fid, False, many=many)
+    if changed:
+        engine.enqueue("bazarr_now", app_name, fid, False, many=many)
+    return bool(changed)
 
 
 def fix_sure(app_name, ids, lang=None, unmeasured=False):

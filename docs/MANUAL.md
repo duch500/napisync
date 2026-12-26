@@ -623,6 +623,8 @@ Looks for other subtitles in this language and tries them, one after another, un
 
 It tries at most [3 per file](#s-bazarr_candidates) and keeps to the [daily limit](#s-bazarr_daily_limit). When nothing fits, the state is “Can't be fixed”, even if it was “Out of sync” before. Press “Check” to get the measurement and the “Fix” button back.
 
+When the daily limit is used up or a provider is resting, the search waits, usually until the next day. Meanwhile the state stays as it was, and you can still press “Fix”. For several episodes at once: “Select” on the page of a series, then “Look in Bazarr”. Then only languages without subtitles or with ones that can't be fixed are looked for.
+
 **When you see it:** In “More”, when the state isn't good. On the review page as “Find other subtitles”, after “These subtitles are not for this movie”.
 
 **Changes files:** Yes, when something fits. The original goes to the backup. The button works only when dry run is off.
@@ -630,6 +632,66 @@ It tries at most [3 per file](#s-bazarr_candidates) and keeps to the [daily limi
 **Wakes the disks:** Yes. It reads the video from the disk.
 
 **How to undo it:** [“Undo”](#b-undo) in History, or “Go back to the previous version” in “More”. The original is in the backup. The entry on the blacklist stays. You can remove it in Bazarr.
+
+<a id="b-ask-again"></a>
+
+#### Ask again now
+
+Shown when Bazarr couldn't ask one of its subtitle providers, because the provider is resting. Without a click Napisync tries again the next day.
+
+The click asks Bazarr whether the provider still rests. If it's back, the search starts at once. If not, a message says who is resting and what Bazarr says about when it will be back, and the file waits on. Asking doesn't use up any downloads and doesn't touch the disks.
+
+**When you see it:** Next to a language that waits for a provider, and in the bar for selected episodes when there are such files.
+
+**Changes files:** Yes, when the provider is back and something fits. The button works only when dry run is off.
+
+**Wakes the disks:** Only when a search starts.
+
+**How to undo it:** [“Undo”](#b-undo) in History, or “Go back to the previous version” in “More”. The original is in the backup.
+
+<a id="b-keep-asking"></a>
+
+#### Keep asking / Start asking
+
+The same as [“Ask again now”](#b-ask-again), but several times: you choose how many times (1 to 15) and how often (every 5 minutes to every 2 hours). It goes on outside the working hours and after midnight, because you wanted it, and it survives a restart. When a provider is back, the search starts. After the last time the file waits for the next day.
+
+However many files wait, Bazarr gets one short question for all of them.
+
+**When you see it:** Next to a language that waits for a provider, and in the bar for selected episodes when there are such files.
+
+**Changes files:** Yes, when a provider is back and something fits. The button works only when dry run is off.
+
+**Wakes the disks:** Only when a search starts, which may be at night.
+
+**How to undo it:** “Stop asking”.
+
+<a id="b-stop-asking"></a>
+
+#### Stop asking
+
+Ends “Keep asking”. The files wait for the next day again.
+
+**When you see it:** Next to a language that is asked about again, and in the menu “Keep asking” in the bar for selected episodes.
+
+**Changes files:** No.
+
+**Wakes the disks:** No.
+
+**How to undo it:** “Keep asking”.
+
+<a id="b-search-off"></a>
+
+#### Don't look any more
+
+Takes back a search in Bazarr that waits. The present subtitles stay.
+
+**When you see it:** Next to a language that waits for Bazarr. A fix that succeeds takes the search back by itself.
+
+**Changes files:** No.
+
+**Wakes the disks:** No.
+
+**How to undo it:** “Look in Bazarr”.
 
 <a id="b-other"></a>
 
@@ -1114,6 +1176,20 @@ Napisync stops looking for human translations, for all files. The present subtit
 **Wakes the disks:** No.
 
 **How to undo it:** “Look for human translations” at a season or a title.
+
+<a id="b-search-clear"></a>
+
+#### Delete all (searches in Bazarr)
+
+Takes back all searches in Bazarr that wait for a provider or for the next day's downloads. The present subtitles stay.
+
+**When you see it:** On “Tasks”, next to “Searches in Bazarr that wait”.
+
+**Changes files:** No.
+
+**Wakes the disks:** No.
+
+**How to undo it:** “Look in Bazarr” at the file, a season or a title.
 
 <a id="b-job-next"></a>
 

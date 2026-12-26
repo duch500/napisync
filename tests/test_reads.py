@@ -143,4 +143,45 @@ with TestClient(main.app) as c:
     settings.set("jellyfin_url", "")
     c.post("/api/settings", json={"jellyfin_url": "http://jellyfin.test", "jellyfin_api_key": "secret-key"}, headers=H)
     check(("list_library",) in queued, "after connecting the descriptions come by themselves")
+# ------------------------------------------------------------------ a 4K remux: 60 GB and more take a network a quarter of an hour
+from app import sync  # noqa: E402
+size, limits, real_run, real_size = [0], [], media.run, os.path.getsize
+os.path.getsize = lambda p: size[0] or real_size(p)
+PICTURES = b'{"packets":[' + b",".join(b'{"pts_time":"%d","size":"%d"}' % (i * 5 + 2 * k, 20 if k else 5000) for i in range(100) for k in (0, 1)) + b"]}"
+
+
+def slow(cmd, timeout=600, **kw):
+    """A disk that brings 80 MB a second."""
+    if "packet=pts_time,duration_time,size" not in cmd and "-map" not in cmd:
+        return real_run(cmd, timeout=timeout, **kw)
+    limits.append(timeout)
+    if size[0] / 80e6 > timeout:
+        raise media.subprocess.TimeoutExpired(cmd, timeout)
+    return media.subprocess.CompletedProcess(cmd, 0, PICTURES, b"")
+
+
+media.run = slow
+size[0] = 80 * 10 ** 9
+check(len(media.picture_timings(film, 1)) == 100, f"80 GB: read to the end -> allowed {limits[-1] / 60:.0f} min")
+k = len(limits)
+check(len(media.picture_timings(film, 1)) == 100 and len(limits) == k, "...and only once")
+media._read_subs(film, [(0, "srt")])
+check(limits[-1] >= 80e9 / 80e6, f"the same for texts -> {limits[-1] / 60:.0f} min")
+size[0] = 0
+media._read_subs(film, [(0, "srt")])
+check(limits[-1] == 1800, "a small film: no longer than before")
+
+heard = []
+engine._set = lambda app, fid, **kw: heard.append(kw)
+engine.require_library = lambda item: None
+real_check, sync.check = sync.check, lambda *a, **k: 1 / 0
+film2 = f"{MEDIA}/film2.mkv"
+T.mkv(film2, [("eng", True, "")], seconds=2)
+media.patience = lambda path, least: 1
+size[0] = 80 * 10 ** 9
+engine.check_picture("radarr", {"file_id": 1, "item_id": 1}, "F", film2, "s", {"kind": "image", "n": 0, "codec": "hdmv_pgs_subtitle", "lang": "eng"}, {"audio": [{"n": 0, "lang": "eng"}], "info": {"duration": 130}}, False)
+size[0], sync.check = 0, real_check
+check(heard and heard[-1]["status"] == "error" and "sig" in heard[-1] and heard[-1]["sig"] is None and "Nie udało się odczytać napisów obrazkowych" in T.shown(heard[-1]["detail"]),
+      f"the time wasn't enough: nothing is known, instead of “they count as good” -> {heard[-1]['status']}: {T.shown(heard[-1]['detail'])}")
+os.path.getsize, media.run = real_size, real_run
 T.done()

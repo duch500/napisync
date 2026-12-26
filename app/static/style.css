@@ -195,3 +195,5 @@ html:has(.dlg[open]){overflow:hidden}
 #hfound ol{padding-left:26px;margin:0}#hfound li{padding:6px 0}#hfound a{display:inline-block;padding:4px 0}#hfound small{display:block}
 .told .said{padding:0}.told .said p,.told .said li{color:var(--ink)}
 @media(max-width:760px){.said{padding-left:14px}.manual section{padding:16px 14px}.manual td,.manual th{padding-right:8px;font-size:13.5px}.toc li a{min-height:44px}.hfind input{max-width:none}}
+.ln .waits{flex:1 1 100%}.ln .waits p{padding:0}.waits .row{margin-top:8px}.waits .btn{margin-top:0}[data-picks] label{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:4px 10px;color:var(--ink)}[data-picks] select{width:auto}
+@media(max-width:760px){.ln .waits{order:3}}

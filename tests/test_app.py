@@ -501,7 +501,8 @@ with TestClient(app, base_url="http://localhost") as c:
     c.post("/api/settings", headers=H, json={"bazarr_daily_limit": 1})
     c.post("/api/files/bazarr", headers=H, json={"app": "sonarr", "ids": [104]})
     drain()
-    check(fstat(4)["status"] == "bazarr_wait", f"daily limit reached -> waits for tomorrow: {fstat(4)['detail']}")
+    order = next((e for e in settings.get("_awaiting") or [] if e["file_id"] == 104), {})
+    check(fstat(4)["status"] not in ("bazarr_queued", "bazarr_wait") and "limit" in order.get("why", ""), f"daily limit reached -> waits for tomorrow, the state stays: {fstat(4)['status']}, {order}")
     check(os.path.isfile(stem[4] + ".srt"), "while waiting, the file is left as it was")
     c.post("/api/settings", headers=H, json={"bazarr_daily_limit": 20})
 

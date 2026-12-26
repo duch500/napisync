@@ -175,10 +175,11 @@
       if (!data.ids.length) { toast(tx("Select something first"), true); return; }
       if (b.dataset.extra) Object.assign(data, JSON.parse(b.dataset.extra));
     } else if (b.dataset.body) data = JSON.parse(b.dataset.body);
+    if ("fields" in b.dataset) $$("select", b.closest("[data-picks]")).forEach((s) => { data[s.name] = +s.value; });
     b.disabled = true;
     try {
       const j = await api(path, data);
-      toast(j.queued != null ? (j.queued ? tx("Added to the queue: {n}", { n: j.queued }) : tx("There was nothing to do")) + (j.left ? ". " + tx("To look at one by one: {n}", { n: j.left }) : "") : j.deleted != null ? tx("Removed: {n}", { n: j.deleted }) : j.moved ? tx("Goes first, jobs moved: {n}", { n: j.moved }) : b.dataset.done || tx("Done"));
+      toast(j.said ? j.said : j.queued != null ? (j.queued ? tx("Added to the queue: {n}", { n: j.queued }) : tx("There was nothing to do")) + (j.left ? ". " + tx("To look at one by one: {n}", { n: j.left }) : "") : j.deleted != null ? tx("Removed: {n}", { n: j.deleted }) : j.moved ? tx("Goes first, jobs moved: {n}", { n: j.moved }) : b.dataset.done || tx("Done"));
       if (b.dataset.then) { setTimeout(() => { location.href = b.dataset.then; }, 700); return; }
       const d = b.closest("details.tbmenu"); if (d) d.open = false;
       if (b.dataset.bulk) { body.classList.remove("selecting"); mark(false); selUpdate(); }

@@ -220,14 +220,20 @@ class Bazarr:
         return True
 
     # -------------------------------------------------------------- its providers
+    def away(self):
+        """{provider Bazarr leaves alone for some minutes or hours: when it may be asked again, in Bazarr's own words}: a limit is used up,
+        or it failed. A search leaves them out without saying so. Cheap: no provider is asked. Raises BazarrError."""
+        data = self._req("GET", "providers")
+        data = data.get("data") if isinstance(data, dict) else None
+        return {str(p.get("name")): re.sub(r"[^\w :,.+-]", "", str(p.get("retry") or ""))[:40].strip(" -") for p in data or []
+                if isinstance(p, dict) and p.get("status") not in (None, "", "Good", "History")}
+
     def resting(self):
-        """Names of the providers Bazarr leaves alone for some hours: a limit is used up, or they failed. A search leaves them out
-        without saying so."""
+        """The same, as part of a search: an error counts as nobody."""
         try:
-            data = (self._req("GET", "providers") or {}).get("data") or []
-        except (BazarrError, AttributeError):
-            return []
-        return [str(p.get("name")) for p in data if isinstance(p, dict) and p.get("status") not in (None, "", "Good", "History")]
+            return self.away()
+        except BazarrError:
+            return {}
 
     # -------------------------------------------------------------- episodes & movies, same shape
     @staticmethod
