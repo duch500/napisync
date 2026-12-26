@@ -2,6 +2,8 @@
 
 ## Napisync 1.1.0 (in progress)
 
+The database gets two new columns, after a copy of it is made. Version 1.0 can't open the new one: to go back, put the copy from `backups` back as well. No new variables in `.env`.
+
 Queue:
 
 - A click on one episode or film goes before big orders (a season, a whole title, “Fix the certain ones”). Until now it waited behind all of them. The job that is running isn't interrupted
@@ -18,6 +20,13 @@ Checking and fixing:
 - When the original language isn't on your list, but its subtitles are there, Napisync listens to them all the same and compares the others with them. That makes results certain that weren't before. Those subtitles get no result and are never changed
 - “Fix the certain ones” can do one language only. When more than one has certain ones, the button of a season, of a title and of a selection in the library opens a list: all languages, or one of them, each with its number of files. The other languages stay as they are, also when automatic fixing is on
 - When subtitles have the same times as those in another language and only they are fixed, the sound is asked about the correction. Until now, “Fix” at such a file compared the two languages with each other, which always agreed
+
+- “Select” on the page of a series: choose single episodes or whole seasons, then “Check the selected” or “Fix the selected”. Checking leaves out what hasn't changed. Fixing measures the episodes that haven't been measured yet, corrects what is certainly out of sync and leaves the doubtful ones for you
+
+CC in the picture:
+
+- The page of a title names the language of the captions, told by their words. Nothing is cut by language: “Cut CC” still takes out all of it
+- “Ignore the CC” for videos where they don't bother you: they leave the filter, the weekly report and “Cut CC” for many files. “Stop ignoring” brings them back, and another video in the same place is looked at anew
 
 Bazarr:
 

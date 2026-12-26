@@ -110,9 +110,19 @@ def _captions(c):
         c.execute(f"ALTER TABLE files ADD COLUMN {col} {kind}")
 
 
+def _captions_more(c):
+    """cc_langs: the languages of the captions, a JSON list, "" for one that can't be told; NULL: nobody has looked yet.
+    cc_ignored: the video (cc_sig) whose captions you don't want to hear about; another video in its place is looked at anew."""
+    for col in ("cc_langs", "cc_ignored"):
+        c.execute(f"ALTER TABLE files ADD COLUMN {col} TEXT")
+
+
+CC_SHOWN = "cc>0 AND cc_ignored IS NOT cc_sig"      # captions that are there and that you haven't told Napisync to ignore
+
+
 # In order; the number of the last one done is kept in the database itself (PRAGMA user_version). Never change or
 # reorder one that has been released: add another.
-MIGRATIONS = (_subarr_columns, _result_per_language, _undo_and_plans, _files_and_clips, _captions)
+MIGRATIONS = (_subarr_columns, _result_per_language, _undo_and_plans, _files_and_clips, _captions, _captions_more)
 
 _lock = threading.RLock()
 _conn = None

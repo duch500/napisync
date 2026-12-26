@@ -231,9 +231,9 @@ Has every file of every title on the list checked once, also of titles that aren
 
 #### Select / Done selecting
 
-Switches choosing on and off. While it's on, a click on a cover selects the title instead of opening it.
+Switches choosing on and off. While it's on, a click on a cover selects the title instead of opening it. On the page of a series a box shows next to every season and episode; the one of a season selects all its episodes.
 
-**When you see it:** Always, above the list. While you're choosing, the button says “Done selecting”.
+**When you see it:** Always, above the list, and on the page of a series above the seasons. While you're choosing, the button says “Done selecting”.
 
 **Changes files:** No.
 
@@ -370,6 +370,41 @@ Measures all files of the title or the season again, also those that haven't cha
 **Wakes the disks:** Yes. It reads the video from the disk.
 
 **How to undo it:** Remove the jobs on “Tasks”.
+
+<a id="b-check-episodes"></a>
+
+#### Check the selected
+
+Checks the selected episodes that are new or have changed since they were measured. The others are left out. Episodes you ignored are checked again, too. To measure an episode in any case, press “Check” next to it.
+
+**When you see it:** In the bar for selected episodes.
+
+**Changes files:** Just like [“Check”](#b-check).
+
+**Wakes the disks:** Yes. It reads the video from the disk.
+
+**How to undo it:** Remove the jobs on “Tasks”.
+
+<a id="b-fix-episodes"></a>
+
+#### Fix the selected
+
+Finds out which of the selected episodes need a correction, and corrects those:
+
+- subtitles that are certainly out of sync are corrected,
+- episodes that haven't been measured yet are measured first, and corrected if the result leaves no doubt,
+- subtitles in sync stay as they are,
+- the doubtful ones stay as they are, and a message says how many of those already measured there are.
+
+With several languages you choose all of them or one.
+
+**When you see it:** In the bar for selected episodes.
+
+**Changes files:** Yes, the files of subtitles that are certainly out of sync. In dry run the fixes only go to the “To apply” list.
+
+**Wakes the disks:** Yes. It reads the video from the disk.
+
+**How to undo it:** “Undo” in “History”, also for all of them at once.
 
 <a id="b-fix-sure"></a>
 
@@ -1197,7 +1232,9 @@ Opens the same page for another language.
 
 Some videos, mostly recorded from American television, carry a second set of subtitles hidden in the picture data. They are called closed captions, CC for short. They aren't on the list of subtitles, and some players, for example Jellyfin in a browser, show them on top of the ones you choose. The result is two lines of text over each other.
 
-Napisync looks for them in every check. It reads a few seconds at four places of the video. If there are any, the page of the title says “CC in the picture”.
+Napisync looks for them in every check. It reads a few seconds at four places of the video. If there are any, the page of the title says “CC in the picture” and names their language.
+
+Napisync tells the language by the words, because CC have no label that can be relied on. For this it reads up to four minutes of the video. If it says “unknown”, there was too little text, the language isn't one the program knows, or it can't read this kind of CC.
 
 ### Cutting them out
 
@@ -1238,6 +1275,34 @@ Takes the CC out of the video, as described above. With a number: out of all suc
 **Wakes the disks:** Yes. It reads and writes the whole video.
 
 **How to undo it:** “Bring back the original”, as long as you haven't deleted it.
+
+<a id="b-cc-ignore"></a>
+
+#### Ignore the CC
+
+Napisync stops pointing out the CC in this video. The file leaves the filter “CC in the picture”, the weekly report and “Cut CC” for many files. The CC stay in the video, so a player may still show them. When another video takes its place, Napisync looks again.
+
+**When you see it:** Next to a file with “CC in the picture”.
+
+**Changes files:** No.
+
+**Wakes the disks:** No.
+
+**How to undo it:** “Stop ignoring”, in the same place.
+
+<a id="b-cc-heed"></a>
+
+#### Stop ignoring
+
+Points out the CC of this video again.
+
+**When you see it:** Next to a file with “CC in the picture, ignored”.
+
+**Changes files:** No.
+
+**Wakes the disks:** No.
+
+**How to undo it:** Press “Ignore the CC” again.
 
 <a id="b-cc-keep"></a>
 

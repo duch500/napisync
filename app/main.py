@@ -62,6 +62,7 @@ def page_text(key, **kw):
 
 STATUS = i18n.STATUS
 RESYNC = ("out_of_sync",)                      # Fix all: re-time these
+UNMEASURED = ("unchecked", "error", None)       # nothing is known about them
 NEEDS_NEW = ("bad", "missing", "image_only")    # Generate all: these need a new subtitle
 
 ASKING = "Asking Bazarr for a better subtitle."
@@ -509,7 +510,7 @@ def library(request, app_name, page_title):
     items = db.q("SELECT * FROM items WHERE app=? ORDER BY sort_title", (app_name,))
     total = len(items)
     found = results.by_item(app_name)
-    captions = {r["item_id"]: r["n"] for r in db.q("SELECT item_id, COUNT(*) n FROM files WHERE app=? AND cc>0 GROUP BY item_id", (app_name,))}
+    captions = {r["item_id"]: r["n"] for r in db.q("SELECT item_id, COUNT(*) n FROM files WHERE app=? AND " + db.CC_SHOWN + " GROUP BY item_id", (app_name,))}
     notes = results.with_notes(app_name)
     sure = certain(app_name)
     unseen = {}
@@ -587,6 +588,9 @@ def item_page(request: Request, app_name: str, item_id: int):
         f["src"] = db.jload(f["source"], {}) or {}
         f["change"] = changes.get(f["file_id"])
         f["cut"] = cuts.get(f["file_id"])
+        f["cc_off"] = bool(f["cc"]) and f["cc_ignored"] == f["cc_sig"]
+        said = db.jload(f["cc_langs"], []) or []
+        f["cc_said"] = ", ".join(i18n.langname(c) if c else i18n.t("unknown") for c in said) or i18n.t("unknown")
         seasons.setdefault(f["season"] if app_name == "sonarr" else 0, []).append(f)
 
     for f in files:
@@ -620,12 +624,14 @@ def item_page(request: Request, app_name: str, item_id: int):
             r["translate"] = r["lang"] != "eng" and any(x["lang"] == "eng" and x["status"] in ("in_sync", "fixed", "replaced") for x in f["results"])
             r["untranslated"] = content.untranslated(r["v"].get("content"))
             r["watch"] = bool(r["change"] and r["change"]["kind"] in history.TIMES)
+        fixable = [r["lang"] for r in f["results"] if r["status"] in UNMEASURED or r["status"] in RESYNC and sync.sure(r["v"])]
+        f["sure"] = {k: 1 for k in ("all", *fixable)} if fixable and len(languages.wanted()) > 1 else None     # for a selection
         many = len(f["results"]) > 3
         f["shown"] = [r for n, r in enumerate(f["results"]) if not many or n < 2 or not r["good"] or r["watch"]]
         f["folded"] = [r for r in f["results"] if r not in f["shown"]]
 
     def groups(fs):
-        return {"cc": [f["file_id"] for f in fs if f["cc"] == 1], "regen": [f["file_id"] for f in fs if f.get("ours") and f["status"] in ("generated", "fixed")],
+        return {"cc": [f["file_id"] for f in fs if f["cc"] == 1 and not f["cc_off"]], "regen": [f["file_id"] for f in fs if f.get("ours") and f["status"] in ("generated", "fixed")],
                 "all": [f["file_id"] for f in fs], "off": sum(any(r["status"] in RESYNC for r in f["results"]) for f in fs),
                 "fix": [f["file_id"] for f in fs if any(r["status"] in RESYNC and sync.sure(r["v"]) for r in f["results"])],
                 "fix_in": {code: found for code in languages.wanted() if (found := [
@@ -1045,7 +1051,7 @@ async def api_items(request: Request, action: str):
     if action == "cut-cc":
         if settings.get("dry_run"):
             return JSONResponse({"error": i18n.t("Dry run is on, so videos stay as they are. You can switch it off in Settings.")}, 400)
-        rows = db.q(f"SELECT file_id FROM files WHERE app=? AND cc=1 AND item_id IN ({','.join('?' * len(ids))}) ORDER BY item_id, season, episode",
+        rows = db.q(f"SELECT file_id FROM files WHERE app=? AND cc=1 AND {db.CC_SHOWN} AND item_id IN ({','.join('?' * len(ids))}) ORDER BY item_id, season, episode",
                     (app_name, *ids))
         batch = new_batch(rows)
         for r in rows:
@@ -1266,7 +1272,11 @@ async def api_files(request: Request, action: str):
     if action == "fix" and odd_language(data):
         return JSONResponse({"error": i18n.t("This language isn't checked. Reload the page.")}, 400)
     if action == "fix" and (len(ids) > 1 or data.get("sure") is True):
-        return fix_sure(app_name, ids, lang)
+        return fix_sure(app_name, ids, lang, unmeasured=data.get("unmeasured") is True)
+    if action in ("cc-ignore", "cc-heed"):       # only noted down: this very video's captions are left alone
+        for fid in ids:
+            db.x(f"UPDATE files SET cc_ignored={'cc_sig' if action == 'cc-ignore' else 'NULL'} WHERE app=? AND file_id=? AND cc>0", (app_name, fid))
+        return {"ok": True}
     if action == "human":
         if dry or not bazarr.Bazarr().configured:
             return JSONResponse({"error": i18n.t("Dry run is on, so the files stay as they are. You can switch it off in Settings.") if dry else
@@ -1285,7 +1295,8 @@ async def api_files(request: Request, action: str):
     for fid in ids:
         if action == "check":
             results.change(app_name, fid, lang, ("ignored",), status="unchecked")
-            results.forget(app_name, file_ids=[fid])       # you want it measured, whatever is known
+            if data.get("changed_only") is not True:
+                results.forget(app_name, file_ids=[fid])       # you want it measured, whatever is known
             engine.enqueue("check_now", app_name, fid, many=many)
         elif action == "fix":
             engine.enqueue("fix_now", app_name, fid, lang, batch)
@@ -1337,11 +1348,13 @@ def look_for(app_name, fid, lang, when, many=False):
     engine.enqueue("bazarr_now", app_name, fid, False, many=many)
 
 
-def fix_sure(app_name, ids, lang=None):
+def fix_sure(app_name, ids, lang=None, unmeasured=False):
     """Many at once: only the corrections that are beyond doubt. The others are counted, for you to look at one by one.
-    lang: only that language, the others stay as they are."""
-    found = [(fid, sync.sure(db.jload(r["verdict"], None))) for fid in ids for code, r in results.rows(app_name, fid).items()
-             if r["status"] in RESYNC and lang in (None, code)]
+    lang: only that language, the others stay as they are. unmeasured: those nobody has measured yet are measured, too, and
+    corrected if there's no doubt then."""
+    found = [(fid, r["status"] in UNMEASURED or sync.sure(db.jload(r["verdict"], None))) for fid in ids
+             for code, r in results.rows(app_name, fid).items()
+             if lang in (None, code) and r["status"] in RESYNC + (UNMEASURED if unmeasured else ())]
     files = list(dict.fromkeys(fid for fid, ok in found if ok))
     batch = new_batch(files)
     for fid in files:

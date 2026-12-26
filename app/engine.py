@@ -1627,7 +1627,8 @@ class Engine:
         except OSError:
             return
         sig = f"{st.st_size}:{int(st.st_mtime)}"
-        if (db.q1("SELECT cc_sig FROM files WHERE app=? AND file_id=?", (app, f["file_id"])) or {}).get("cc_sig") == sig:
+        known = db.q1("SELECT cc, cc_sig, cc_langs FROM files WHERE app=? AND file_id=?", (app, f["file_id"])) or {}
+        if known.get("cc_sig") == sig and not self.cc_untold(known):
             return
         self.at(app, f, "cc", lang="cc")
         info = media.probe(local)
@@ -1636,7 +1637,14 @@ class Engine:
             log.warning("can't tell whether %s has captions in the picture", local)
             return
         note = cc.why_not(local) if there else None
+        langs = cc.languages_of(local, info["duration"], step=self.checkpoint) if there else []
         self.set_cc(app, f["file_id"], 0 if not there else 2 if note else 1, sig, note)
+        db.x("UPDATE files SET cc_langs=? WHERE app=? AND file_id=?", (json.dumps(langs), app, f["file_id"]))
+
+    @staticmethod
+    def cc_untold(f):
+        """Captions found by a version that didn't look for their language yet."""
+        return bool(f["cc"]) and f["cc_langs"] is None
 
     @staticmethod
     def set_cc(app, file_id, there, sig, note=None):
@@ -1665,6 +1673,8 @@ class Engine:
         f = db.q1("SELECT * FROM files WHERE app=? AND file_id=?", (app, file_id))
         if f["cc"] != 1:
             db.log("info", say("CC not cut out: {name}", name=name), f["cc_note"] or say("No CC was found in this file."), *at)
+            return
+        if f["cc_ignored"] == f["cc_sig"]:      # you changed your mind while it waited
             return
         local = settings.map_path(f["path"])
         sig = local_sig(local)
@@ -3614,7 +3624,7 @@ class Engine:
         local = settings.map_path(f["path"])
         try:
             st = os.stat(local)
-            return f["cc_sig"] == f"{st.st_size}:{int(st.st_mtime)}" and self.still_good(app, f, item, local) >= results.rows(app, f["file_id"]).keys()
+            return f["cc_sig"] == f"{st.st_size}:{int(st.st_mtime)}" and not self.cc_untold(f) and self.still_good(app, f, item, local) >= results.rows(app, f["file_id"]).keys()
         except OSError:
             return False
 

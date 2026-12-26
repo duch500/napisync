@@ -150,7 +150,7 @@ main.enter{animation:in .26s cubic-bezier(.2,.8,.3,1)}
 .field{display:grid;gap:5px;font-weight:600}.field input,.field select{min-height:46px;padding:0 12px;border:1px solid var(--edge);border-radius:9px;background:var(--panel);font-size:16px;font-weight:400;width:100%}
 .auth{display:grid;place-items:center;align-content:center;min-height:100dvh;padding:16px}.auth .card{width:min(400px,100%);display:grid;gap:14px}.auth .card>*{margin:0}.auth .brand{display:flex;align-items:center;gap:10px;font-size:21px;font-weight:700}.auth .brand svg{width:26px;height:26px;color:var(--acc)}.auth .msg{background:var(--errb);color:var(--err);border-radius:9px;padding:10px 12px}.auth code{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--nab);padding:10px;border-radius:8px;font-size:13px}
 .toast{opacity:0;visibility:hidden;transition:opacity .2s,visibility .2s}.toast.show{opacity:1;visibility:visible;animation:toast .28s cubic-bezier(.2,.9,.3,1.2)}.toast.bad{background:var(--err);color:light-dark(#fff,#2a0b0e)}
-.sel-t{width:26px;height:26px;accent-color:var(--acc)}
+.sel-t{width:26px;height:26px;accent-color:var(--acc)}.srow .sel-t{display:none;flex:none;margin:0}.selecting .srow .sel-t{display:inline-block}.srow .ep h2 .sel-t{vertical-align:middle;margin-right:10px}
 .scr{container-type:inline-size}.scr video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;cursor:pointer}.sub{pointer-events:none}.sub span:empty{display:none}.sub span{white-space:pre-line}.sub.one{grid-template-columns:1fr}
 .seek{width:calc(100% - 62px);margin:0 0 0 62px;accent-color:var(--acc);min-height:28px}
 .tr div{cursor:pointer}.tr.sp i{background:var(--mut)}

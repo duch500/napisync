@@ -122,8 +122,7 @@
     const sm = e.target.closest("[data-select-mode]");
     if (sm) {
       const on = body.classList.toggle("selecting");
-      sm.setAttribute("aria-pressed", on);
-      sm.textContent = on ? tx("Done selecting") : tx("Select");
+      selLabel(sm);
       if (!on) mark(false);
       selUpdate();
       return;
@@ -188,10 +187,20 @@
     b.disabled = false;
   });
 
+  function selLabel(sm) {
+    const on = body.classList.contains("selecting");
+    sm.setAttribute("aria-pressed", on);
+    sm.textContent = on ? tx("Done selecting") : tx("Select");
+  }
   function mark(on) { $$(".sel").forEach((c) => { c.checked = on; }); if ($("#selall")) $("#selall").checked = on; }
   function selUpdate() {
     const n = $$(".sel:checked").length, bar = $("#selbar");
     if (bar) { bar.classList.toggle("show", n > 0); $("#selcount").textContent = n; fixMenu(); }
+    $$(".sel-s").forEach((s) => {      // a season: all, none or some of its episodes
+      const eps = $$(".sel", s.closest("details")), on = eps.filter((c) => c.checked).length;
+      s.checked = on > 0 && on === eps.length;
+      s.indeterminate = on > 0 && on < eps.length;
+    });
   }
   function fixMenu() {      // "Fix" asks which language only when the selected titles have certain ones in more than one
     const menu = $("[data-fix-menu]"), of = {};
@@ -204,7 +213,8 @@
   }
   document.addEventListener("change", (e) => {
     if (e.target.id === "selall") mark(e.target.checked);
-    if (e.target.matches("#selall,.sel")) selUpdate();
+    if (e.target.matches(".sel-s")) $$(".sel", e.target.closest("details")).forEach((c) => { c.checked = e.target.checked; });
+    if (e.target.matches("#selall,.sel,.sel-s")) selUpdate();
     if (e.target.matches("[data-auto] select")) e.target.form.requestSubmit();
   });
   $$("form[data-auto]").forEach((f) => f.addEventListener("submit", () => {      // short addresses
@@ -435,8 +445,11 @@
 
   const awaiting = () => !!$("[data-awaits]", main);      // a page with nothing on it yet: it wants its answer
   // in the middle of something (choosing, typing, copying text): the next tick catches up
-  const occupied = () => body.classList.contains("selecting") || (!awaiting() && String(window.getSelection() || "")) ||
-    $("input:checked.sel, details.tbmenu[open], dialog[open]") || (document.activeElement && document.activeElement.matches("input,select,textarea"));
+  const keeps = location.pathname.startsWith("/item/");      // there the selection outlives a refresh
+  const box = (a) => (a && a.matches && a.matches(".sel,.sel-s") ? a : null);
+  const occupied = () => (!keeps && body.classList.contains("selecting")) || (!awaiting() && String(window.getSelection() || "")) ||
+    $(keeps ? "details.tbmenu[open], dialog[open]" : "input:checked.sel, details.tbmenu[open], dialog[open]") ||
+    (document.activeElement && !(keeps && box(document.activeElement)) && document.activeElement.matches("input,select,textarea"));
 
   async function refresh() {
     const r = await fetch(location.href, { credentials: "same-origin" });
@@ -446,8 +459,15 @@
     if (refreshable) {
       const open = {}, y = window.scrollY, was = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.body : null;
       sections(main).forEach((d, i) => { open[keyOf(d, i)] = d.open; });
+      const chosen = new Set($$(".sel:checked", main).map((c) => c.value)), at = box(document.activeElement), name = at && at.getAttribute("aria-label");
       main.innerHTML = fresh.innerHTML;
+      if (keeps) {
+        $$(".sel", main).forEach((c) => { c.checked = chosen.has(c.value); });
+        $$("[data-select-mode]", main).forEach(selLabel);
+        selUpdate();
+      }
       sections(main).forEach((d, i) => { const k = keyOf(d, i); if (k in open) d.open = open[k]; });
+      if (keeps && name) { const b = $$(".sel,.sel-s", main).find((x) => x.getAttribute("aria-label") === name); if (b) b.focus({ preventScroll: true }); }
       if (was) { const b = $$("[data-body]", main).find((x) => x.dataset.body === was); if (b) b.focus({ preventScroll: true }); }
       toggleLabels();
       progress(step);

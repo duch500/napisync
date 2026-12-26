@@ -231,9 +231,9 @@ Zleca jednorazowe sprawdzenie każdego pliku każdego tytułu z listy, także ni
 
 #### Zaznacz / Zakończ
 
-Włącza i wyłącza zaznaczanie. Gdy jest włączone, kliknięcie okładki zaznacza tytuł, zamiast go otwierać.
+Włącza i wyłącza zaznaczanie. Gdy jest włączone, kliknięcie okładki zaznacza tytuł, zamiast go otwierać. Na stronie serialu przy każdym sezonie i odcinku pojawia się pole, a pole sezonu zaznacza wszystkie jego odcinki.
 
-**Kiedy go widać:** Zawsze, nad listą. W trakcie zaznaczania na przycisku jest „Zakończ”.
+**Kiedy go widać:** Zawsze, nad listą, a na stronie serialu nad sezonami. W trakcie zaznaczania na przycisku jest „Zakończ”.
 
 **Zmienia pliki:** Nie.
 
@@ -370,6 +370,41 @@ Mierzy od nowa wszystkie pliki tytułu lub sezonu, także te bez zmian. Rzadko j
 **Budzi dyski:** Tak. Czyta film z dysku.
 
 **Jak cofnąć:** Usuń zadania na stronie „Zadania”.
+
+<a id="b-check-episodes"></a>
+
+#### Sprawdź zaznaczone
+
+Sprawdza te zaznaczone odcinki, które są nowe albo zmieniły się od ostatniego pomiaru. Pozostałe pomija. Sprawdza też odcinki, które były ignorowane. Żeby zmierzyć odcinek mimo wszystko, kliknij przy nim „Sprawdź”.
+
+**Kiedy go widać:** Na pasku zaznaczonych odcinków.
+
+**Zmienia pliki:** Tak samo jak [„Sprawdź”](#b-check).
+
+**Budzi dyski:** Tak. Czyta film z dysku.
+
+**Jak cofnąć:** Usuń zadania na stronie „Zadania”.
+
+<a id="b-fix-episodes"></a>
+
+#### Napraw zaznaczone
+
+Ustala, które z zaznaczonych odcinków trzeba poprawić, i poprawia je:
+
+- napisy, które na pewno są rozjechane, są poprawiane,
+- odcinki jeszcze niezmierzone są najpierw mierzone, a poprawiane, jeśli wynik nie zostawia wątpliwości,
+- zgodne zostają bez zmian,
+- niepewne zostają bez zmian, a komunikat podaje, ile ich jest wśród już zmierzonych.
+
+Przy kilku językach wybierasz wszystkie albo jeden.
+
+**Kiedy go widać:** Na pasku zaznaczonych odcinków.
+
+**Zmienia pliki:** Tak, pliki napisów, które na pewno są rozjechane. W trybie dry run poprawki trafiają tylko na listę „Do zastosowania”.
+
+**Budzi dyski:** Tak. Czyta film z dysku.
+
+**Jak cofnąć:** „Cofnij” w „Historii”, także dla wszystkich naraz.
 
 <a id="b-fix-sure"></a>
 
@@ -1197,7 +1232,9 @@ Otwiera tę samą stronę dla innego języka.
 
 Niektóre filmy, głównie nagrane z amerykańskiej telewizji, mają drugie napisy ukryte w danych obrazu. To closed captions, w skrócie CC. Nie ma ich na liście napisów, a niektóre odtwarzacze, na przykład Jellyfin w przeglądarce, pokazują je na tych, które wybierzesz. Wtedy dwa teksty nakładają się na siebie.
 
-Napisync szuka ich przy każdym sprawdzeniu. Czyta po kilka sekund w czterech miejscach filmu. Jeśli są, na stronie tytułu widać „CC w obrazie”.
+Napisync szuka ich przy każdym sprawdzeniu. Czyta po kilka sekund w czterech miejscach filmu. Jeśli są, na stronie tytułu widać „CC w obrazie” i ich język.
+
+Język Napisync rozpoznaje po słowach, bo CC nie mają pewnej etykiety. Czyta w tym celu do czterech minut filmu. Jeśli widać „nieznany”, tekstu było za mało, program nie zna tego języka albo nie umie odczytać tego rodzaju CC.
 
 ### Wycinanie
 
@@ -1238,6 +1275,34 @@ Wycina CC z filmu, tak jak opisano wyżej. Z liczbą: ze wszystkich takich plik�
 **Budzi dyski:** Tak. Czyta i zapisuje cały film.
 
 **Jak cofnąć:** „Przywróć oryginał”, dopóki go nie usuniesz.
+
+<a id="b-cc-ignore"></a>
+
+#### Ignoruj CC
+
+Napisync przestaje przypominać o CC w tym filmie. Plik znika z filtra „CC w obrazie”, z raportu tygodniowego i ze zbiorczego „Wytnij CC”. CC zostają w filmie, więc odtwarzacz nadal może je pokazywać. Gdy w jego miejscu pojawi się inny film, Napisync sprawdzi go od nowa.
+
+**Kiedy go widać:** Przy pliku z „CC w obrazie”.
+
+**Zmienia pliki:** Nie.
+
+**Budzi dyski:** Nie.
+
+**Jak cofnąć:** „Przestań ignorować”, w tym samym miejscu.
+
+<a id="b-cc-heed"></a>
+
+#### Przestań ignorować
+
+Znowu przypomina o CC w tym filmie.
+
+**Kiedy go widać:** Przy pliku z „CC w obrazie, ignorowane”.
+
+**Zmienia pliki:** Nie.
+
+**Budzi dyski:** Nie.
+
+**Jak cofnąć:** Kliknij ponownie „Ignoruj CC”.
 
 <a id="b-cc-keep"></a>
 

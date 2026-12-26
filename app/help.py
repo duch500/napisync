@@ -326,8 +326,8 @@ Kliknij „Zaznacz”, a potem okładki. Pojawi się pasek z przyciskami. W wido
                ("Yes, but it works only in the working hours.", "Tak, ale pracuje tylko w godzinach pracy."),
                ("Remove the group from the queue on “Tasks”. Results that are there already stay.", "Usuń grupę z kolejki na stronie „Zadania”. Wyniki, które już są, zostają.")),
         Button("select", ("Select", "Done selecting"), ("data-select-mode",),
-               ("Switches choosing on and off. While it's on, a click on a cover selects the title instead of opening it.", "Włącza i wyłącza zaznaczanie. Gdy jest włączone, kliknięcie okładki zaznacza tytuł, zamiast go otwierać."),
-               ("Always, above the list. While you're choosing, the button says “Done selecting”.", "Zawsze, nad listą. W trakcie zaznaczania na przycisku jest „Zakończ”."), NO, NO, NOTHING),
+               ("Switches choosing on and off. While it's on, a click on a cover selects the title instead of opening it. On the page of a series a box shows next to every season and episode; the one of a season selects all its episodes.", "Włącza i wyłącza zaznaczanie. Gdy jest włączone, kliknięcie okładki zaznacza tytuł, zamiast go otwierać. Na stronie serialu przy każdym sezonie i odcinku pojawia się pole, a pole sezonu zaznacza wszystkie jego odcinki."),
+               ("Always, above the list, and on the page of a series above the seasons. While you're choosing, the button says “Done selecting”.", "Zawsze, nad listą, a na stronie serialu nad sezonami. W trakcie zaznaczania na przycisku jest „Zakończ”."), NO, NO, NOTHING),
         Button("filter", (), ("a:library.html",),
                ("Shows only the titles with this state. The number says how many there are. A title counts when at least one of its files has the state.", "Pokazuje tylko tytuły z tym stanem. Liczba mówi, ile ich jest. Tytuł się liczy, gdy ma ten stan choć jeden jego plik."),
                ("Under the search field. On a phone it's a list to choose from.", "Pod polem wyszukiwania. Na telefonie to lista do wyboru."), NO, NO,
@@ -394,6 +394,30 @@ Pomiar całego sezonu to kilka godzin, a przejrzenie sezonu bez zmian kilka seku
                ("On the page of a series, next to “Check everything” and “Check the whole season”.", "Na stronie serialu, obok „Sprawdź wszystko” i „Sprawdź cały sezon”."),
                ("Just like [“Check”](#b-check).", "Tak samo jak [„Sprawdź”](#b-check)."), VIDEO,
                ("Remove the jobs on “Tasks”.", "Usuń zadania na stronie „Zadania”.")),
+        Button("check-episodes", ("Check the selected",), ("/api/files/check",),
+               ("Checks the selected episodes that are new or have changed since they were measured. The others are left out. Episodes you ignored are checked again, too. To measure an episode in any case, press “Check” next to it.",
+                "Sprawdza te zaznaczone odcinki, które są nowe albo zmieniły się od ostatniego pomiaru. Pozostałe pomija. Sprawdza też odcinki, które były ignorowane. Żeby zmierzyć odcinek mimo wszystko, kliknij przy nim „Sprawdź”."),
+               ("In the bar for selected episodes.", "Na pasku zaznaczonych odcinków."), ("Just like [“Check”](#b-check).", "Tak samo jak [„Sprawdź”](#b-check)."), VIDEO,
+               ("Remove the jobs on “Tasks”.", "Usuń zadania na stronie „Zadania”.")),
+        Button("fix-episodes", ("Fix the selected",), ("/api/files/fix", "summary"),
+               ("""Finds out which of the selected episodes need a correction, and corrects those:
+
+- subtitles that are certainly out of sync are corrected,
+- episodes that haven't been measured yet are measured first, and corrected if the result leaves no doubt,
+- subtitles in sync stay as they are,
+- the doubtful ones stay as they are, and a message says how many of those already measured there are.
+
+With several languages you choose all of them or one.""",
+                """Ustala, które z zaznaczonych odcinków trzeba poprawić, i poprawia je:
+
+- napisy, które na pewno są rozjechane, są poprawiane,
+- odcinki jeszcze niezmierzone są najpierw mierzone, a poprawiane, jeśli wynik nie zostawia wątpliwości,
+- zgodne zostają bez zmian,
+- niepewne zostają bez zmian, a komunikat podaje, ile ich jest wśród już zmierzonych.
+
+Przy kilku językach wybierasz wszystkie albo jeden."""),
+               ("In the bar for selected episodes.", "Na pasku zaznaczonych odcinków."), ("Yes, the files of subtitles that are certainly out of sync. In dry run the fixes only go to the “To apply” list.", "Tak, pliki napisów, które na pewno są rozjechane. W trybie dry run poprawki trafiają tylko na listę „Do zastosowania”."), VIDEO,
+               ("“Undo” in “History”, also for all of them at once.", "„Cofnij” w „Historii”, także dla wszystkich naraz.")),
         Button("fix-sure", ("Fix the certain ones ({fix})", "All languages", "Only {lang}"), ("/api/files/fix", "summary"),
                ("""Corrects the times in all the files where the measurement leaves no doubt. The number says how many files that is. When more than one language has such files, a list opens: all languages, or only one. The languages you don't choose stay as they are.
 
@@ -786,7 +810,9 @@ Tłumaczenie maszynowe robi program, na przykład Google Translate. Napisync roz
 CC = Chapter("cc", ("CC in the picture", "CC w obrazie"), (
     """Some videos, mostly recorded from American television, carry a second set of subtitles hidden in the picture data. They are called closed captions, CC for short. They aren't on the list of subtitles, and some players, for example Jellyfin in a browser, show them on top of the ones you choose. The result is two lines of text over each other.
 
-Napisync looks for them in every check. It reads a few seconds at four places of the video. If there are any, the page of the title says “CC in the picture”.
+Napisync looks for them in every check. It reads a few seconds at four places of the video. If there are any, the page of the title says “CC in the picture” and names their language.
+
+Napisync tells the language by the words, because CC have no label that can be relied on. For this it reads up to four minutes of the video. If it says “unknown”, there was too little text, the language isn't one the program knows, or it can't read this kind of CC.
 
 ### Cutting them out
 
@@ -799,7 +825,9 @@ Napisync looks for them in every check. It reads a few seconds at four places of
 Start with a video you could replace. Afterwards watch it and jump around in it. Then choose: “Looks good, delete the original” or “Bring back the original”.""",
     """Niektóre filmy, głównie nagrane z amerykańskiej telewizji, mają drugie napisy ukryte w danych obrazu. To closed captions, w skrócie CC. Nie ma ich na liście napisów, a niektóre odtwarzacze, na przykład Jellyfin w przeglądarce, pokazują je na tych, które wybierzesz. Wtedy dwa teksty nakładają się na siebie.
 
-Napisync szuka ich przy każdym sprawdzeniu. Czyta po kilka sekund w czterech miejscach filmu. Jeśli są, na stronie tytułu widać „CC w obrazie”.
+Napisync szuka ich przy każdym sprawdzeniu. Czyta po kilka sekund w czterech miejscach filmu. Jeśli są, na stronie tytułu widać „CC w obrazie” i ich język.
+
+Język Napisync rozpoznaje po słowach, bo CC nie mają pewnej etykiety. Czyta w tym celu do czterech minut filmu. Jeśli widać „nieznany”, tekstu było za mało, program nie zna tego języka albo nie umie odczytać tego rodzaju CC.
 
 ### Wycinanie
 
@@ -818,6 +846,12 @@ Zacznij od filmu, który w razie czego możesz zdobyć ponownie. Potem obejrzyj 
                ("Takes the CC out of the video, as described above. With a number: out of all such files of the season or title, one after another.", "Wycina CC z filmu, tak jak opisano wyżej. Z liczbą: ze wszystkich takich plików sezonu lub tytułu, po kolei."),
                ("Next to a file with “CC in the picture”, when it can be cut. For seasons and titles when there are at least two. In the bar for selected titles only while the list is filtered by “CC in the picture”.", "Przy pliku z „CC w obrazie”, gdy da się wyciąć. Przy sezonie i tytule, gdy takich plików jest co najmniej dwa. Na pasku zaznaczonych tytułów tylko wtedy, gdy lista jest przefiltrowana po „CC w obrazie”."),
                ("Yes, **the video**. The original stays next to it. " + DRY_OFF[0], "Tak, **film**. Oryginał zostaje obok. " + DRY_OFF[1]), ("Yes. It reads and writes the whole video.", "Tak. Czyta i zapisuje cały film."), ("“Bring back the original”, as long as you haven't deleted it.", "„Przywróć oryginał”, dopóki go nie usuniesz.")),
+        Button("cc-ignore", ("Ignore the CC",), ("/api/files/cc-ignore",),
+               ("Napisync stops pointing out the CC in this video. The file leaves the filter “CC in the picture”, the weekly report and “Cut CC” for many files. The CC stay in the video, so a player may still show them. When another video takes its place, Napisync looks again.",
+                "Napisync przestaje przypominać o CC w tym filmie. Plik znika z filtra „CC w obrazie”, z raportu tygodniowego i ze zbiorczego „Wytnij CC”. CC zostają w filmie, więc odtwarzacz nadal może je pokazywać. Gdy w jego miejscu pojawi się inny film, Napisync sprawdzi go od nowa."),
+               ("Next to a file with “CC in the picture”.", "Przy pliku z „CC w obrazie”."), NO, NO, ("“Stop ignoring”, in the same place.", "„Przestań ignorować”, w tym samym miejscu.")),
+        Button("cc-heed", ("Stop ignoring",), ("/api/files/cc-heed",),
+               ("Points out the CC of this video again.", "Znowu przypomina o CC w tym filmie."), ("Next to a file with “CC in the picture, ignored”.", "Przy pliku z „CC w obrazie, ignorowane”."), NO, NO, ("Press “Ignore the CC” again.", "Kliknij ponownie „Ignoruj CC”.")),
         Button("cc-keep", ("Looks good, delete the original",), ("/api/changes/*/drop-original",),
                ("Deletes the original video that was kept after cutting out the CC, and frees the space. Napisync first looks whether the new video is in its place.", "Usuwa oryginalny film zachowany po wycięciu CC i zwalnia miejsce. Napisync najpierw sprawdza, czy nowy film jest na swoim miejscu."),
                ("After cutting, on the page of the title and in “History”.", "Po wycięciu, na stronie tytułu i w „Historii”."), ("Yes, it deletes the kept original. " + DRY_OFF[0], "Tak, usuwa zachowany oryginał. " + DRY_OFF[1]), ("Yes.", "Tak."), FOREVER),

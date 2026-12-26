@@ -40,7 +40,7 @@ def text():
         i18n.t("- can't be fixed: {count}", count=count('bad')),
         i18n.t("- no subtitles: {count}", count=count('missing')),
         i18n.t("- files with notes about the text: {sum}", sum=sum(sum(results.with_notes(app).values()) for app in ('sonarr', 'radarr'))),
-        i18n.t("- files with CC in the picture: {x}", x=n('SELECT COUNT(*) n FROM files WHERE cc>0')),
+        i18n.t("- files with CC in the picture: {x}", x=n('SELECT COUNT(*) n FROM files WHERE ' + db.CC_SHOWN)),
     ]
     if films:
         lines.append(i18n.t("- originals of movies waiting for a decision: {films}, taking up {size}", films=len(films), size=i18n.size(sum(films))))

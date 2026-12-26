@@ -123,6 +123,19 @@ check(len(copies()) == 1 and copies()[0].startswith("przed-migracja-v3-") and du
 check(r["sig"] == "s" and r["detail"] == "zażółć" and db.q1("SELECT kind, seen FROM changes") == {"kind": "retime", "seen": 0}
       and db.q1("SELECT detail, args FROM planned") == {"detail": "x", "args": None}, "results, history and planned fixes stay")
 
+# ------------------------------------------------------------------ one from 1.0.x: captions get a language and can be ignored
+p = fresh("v5")
+db.MIGRATIONS = real[:5]
+db.x("INSERT INTO files (app, file_id, item_id, path, cc, cc_sig) VALUES ('radarr', 7, 1, '/data/x/7.mkv', 1, '5:6')")
+db._conn.close()
+db._conn = None
+was = dump(p)
+db.MIGRATIONS = real
+r = db.q1("SELECT * FROM files WHERE file_id=7")
+check(copies()[0].startswith("przed-migracja-v5-") and dump(os.path.join(db.CONFIG_DIR, "backups", copies()[0])) == was, f"1.0.x -> 1.1: an exact copy first -> {copies()}")
+check((r["cc"], r["cc_sig"], r["cc_langs"], r["cc_ignored"]) == (1, "5:6", None, None) and len(db.q("SELECT 1 FROM files WHERE " + db.CC_SHOWN)) == 1,
+      "captions found before are still there, not ignored, their language not known yet")
+
 p = fresh("eng")
 old_database(p, "eng")
 settings.keep_polish()
