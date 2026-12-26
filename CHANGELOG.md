@@ -9,6 +9,14 @@ Queue:
 - “First” next to a title or a season on Tasks, and on the title's page, puts it before the other big orders
 - Checks that were waiting go on after a restart. Fixes, downloads, translations and cutting CC don't start again on their own
 
+Checking and fixing:
+
+- “Check everything” and “Check the whole season” leave out files that haven't changed since they were measured. “Check from scratch” measures them all. The first check after this update still measures everything. “Check” at a single file always measures
+- When only the subtitles in one language have changed, those in the original language aren't listened to again. The others are listened to and compared with them, as before
+- “Fix” goes by the last measurement if nothing has changed since. The correction is still confirmed by listening at other spots
+- Fixing one language no longer measures again, and questions, what was fixed in the other one before
+- When the original language isn't on your list, but its subtitles are there, Napisync listens to them all the same and compares the others with them. That makes results certain that weren't before. Those subtitles get no result and are never changed
+
 Other:
 
 - A link to GitHub Sponsors in Settings, next to the author. Nothing in the program asks for money or is paid

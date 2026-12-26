@@ -3,6 +3,7 @@
 Table `results` holds one row per file and language. The same columns in `files` repeat the worst of them, for the library
 view and the counts. With a single language the file's own row is the result, just as in Subarr.
 """
+import json
 import time
 
 from . import db, languages, settings
@@ -109,6 +110,31 @@ def languages_changed():
                  (*(r.get(c) or ("unchecked" if c == "status" else None) for c in COLS), f["app"], f["file_id"]))
         else:
             repeat(f["app"], f["file_id"])
+
+
+def forget(app, item_id=None, season=None, file_ids=None):
+    """These files are to be measured from scratch: what their results were measured with doesn't count any more. The results
+    themselves stay on the page until there are new ones."""
+    if file_ids is None:
+        file_ids = [r["file_id"] for r in db.q("SELECT file_id FROM files WHERE app=? AND item_id=?" + (" AND COALESCE(season, 0)=?" if season is not None else ""),
+                                               (app, item_id, *([season] if season is not None else [])))]
+    with db.together():
+        for fid in file_ids:
+            for table in ("results", "files"):
+                for r in db.q(f"SELECT rowid AS n, verdict FROM {table} WHERE app=? AND file_id=? AND verdict LIKE '%\"mark\"%'", (app, fid)):
+                    v = db.jload(r["verdict"], {}) or {}
+                    db.x(f"UPDATE {table} SET verdict=? WHERE rowid=?", (json.dumps({k: x for k, x in v.items() if k != "mark"}), r["n"]))
+
+
+def marked(app, item_id):
+    """The files of a title whose results may well still hold, by the database alone: for the forecast, which mustn't look at the disks."""
+    langs = languages.wanted()
+    holds = "{0}.status NOT IN ('error', 'unchecked') AND ({0}.verdict LIKE '%\"mark\"%' OR ({0}.verdict IS NULL AND {0}.sig IS NOT NULL))"
+    if len(langs) == 1:
+        return {r["file_id"] for r in db.q(f"SELECT file_id FROM files WHERE app=? AND item_id=? AND {holds.format('files')}", (app, item_id))}
+    return {r["file_id"] for r in db.q("SELECT f.file_id FROM files f JOIN results r ON r.app=f.app AND r.file_id=f.file_id WHERE f.app=? AND f.item_id=? "
+                                       f"AND r.lang IN ({','.join('?' * len(langs))}) AND {holds.format('r')} GROUP BY f.file_id HAVING COUNT(*)=?",
+                                       (app, item_id, *langs, len(langs)))}
 
 
 def resign(app, file_id, old, new):

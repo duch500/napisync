@@ -932,6 +932,13 @@ TEXTS = {
     "Many files at once": "Dużo plików naraz",
     "They come after single clicks, whatever the schedule and the pause say.": "Idą po pojedynczych kliknięciach, bez względu na harmonogram i wstrzymanie.",
     "First": "Najpierw",
+    "Leaves out the files that haven't changed since they were measured": "Pomija pliki, które nie zmieniły się od ostatniego pomiaru",
+    "Check from scratch": "Sprawdź od nowa",
+    "Measure all these files from scratch ({n})? That takes much longer, several minutes for each. “{check}” leaves out the ones that haven't changed.":
+        "Zmierzyć od nowa wszystkie te pliki ({n})? Trwa to dużo dłużej, po kilka minut na każdy. „{check}” pomija te, które się nie zmieniły.",
+    "Last check, {at}{season}: files that haven't changed, so weren't measured again: {same} of {of}.": "Ostatnie sprawdzenie, {at}{season}: pliki bez zmian, więc niemierzone ponownie: {same} z {of}.",
+    ", season {n}": ", sezon {n}",
+    "“Check from scratch” measures them all.": "„Sprawdź od nowa” zmierzy wszystkie.",
     "Support the project": "Wesprzyj projekt",
     "Napisync is free. If it saves you time, you can thank the author with a donation.": "Napisync jest darmowy. Jeśli oszczędza Ci czas, możesz podziękować autorowi darowizną.",
     "Do this before the other big orders": "Zrób to przed innymi dużymi zleceniami",
@@ -1125,6 +1132,7 @@ TEXTS = {
 
 # Sentences kept in the database in English (say() in the code)
 MESSAGES = {
+    "In sync since Napisync's fix, confirmed at {n} other spots.": "Zgodne po naprawie przez Napisync, potwierdzone w innych miejscach: {n}.",
     "Checks go on after a restart": "Sprawdzenia idą dalej po restarcie",
     "Waiting in the queue: {n}. Fixes, downloads and other changes don't start again on their own.": "Czeka w kolejce: {n}. Naprawy, pobrania i inne zmiany nie ruszają ponownie same.",
     "Nothing was changed. Listen to these subtitles: a small difference may not bother you.": "Nic nie zmieniono. Posłuchaj tych napisów: mała różnica może Ci nie przeszkadzać.",

@@ -147,6 +147,7 @@ class Engine:
         self.offers = {}    # (app, file id, language) -> what Bazarr offered last: see job_offers
         self.batch = None   # changes made now belong together: "Fix all"
         self.eta = eta.Forecast(self)
+        self.surveyed = {}  # (app, item id) -> what "Check everything" found the last time, for the page: nothing to do is an answer, too
         self.hurried = {}   # (app, item id) -> {season, or None: all}: "First" was pressed before the title was split into files
         self.returned = set()       # checks from before the restart: you asked for them once, not again after every crash
         self.noted = (0.0, None)     # when the waiting checks were last looked at to be written down, and what was
@@ -1110,7 +1111,7 @@ class Engine:
             log.warning("couldn't clean %s: %s", path, e)
             return False
         # a cleaned subtitle isn't a new one: keep the verdict, don't check again
-        results.resign(app, file_id, f["sig"], local_sig(settings.map_path(f["path"])))
+        self.resign(app, file_id, f["sig"], settings.map_path(f["path"]))
         return True
 
     def clean_written_srt(self):
@@ -1254,7 +1255,7 @@ class Engine:
             emb = [s for s in info["subs"] if s["lang"] == target and (settings.get("check_forced") or not s["forced"])]
             text = [s for s in emb if s["text"]]
             self.will_need = (local, [(s["n"], "ass" if s["codec"] in ("ass", "ssa") else "srt") for s in info["subs"]
-                                      if s["text"] and s["lang"] in languages.wanted()])
+                                      if s["text"] and (s["lang"] in languages.wanted() or s["lang"] == original)])
             if text:
                 s = sorted(text, key=lambda s: (s["sdh"], not s["default"]))[0]
                 src = {"kind": "embedded", "n": s["n"], "codec": s["codec"],
@@ -1411,8 +1412,13 @@ class Engine:
             settings.set("_checking", going)
 
     def measure_file(self, app, file_id, f, item, langs, manual, forced, lang):
-        original = self.original_language(item)
+        original, local = self.original_language(item), settings.map_path(f["path"])
+        good = self.still_good(app, f, item, local) if item.get("enabled") or manual or forced else set()
+        whole = bool(good) and good >= results.rows(app, file_id).keys()       # nothing has changed since it was measured
         self.know_nothing()
+        if whole and not manual:
+            results.change(app, file_id, sig=local_sig(local))
+            return self.look_for_cc(app, f)
         if item.get("enabled") or manual or forced:
             judged = self.judged(app, f, original)
             langs = [c for c in langs if c not in judged]
@@ -1423,14 +1429,19 @@ class Engine:
                 if len(langs) > 1 and results.rows(app, file_id)[code]["status"] in self.HANDS_OFF:
                     continue
                 self.at(app, f, "check", lang=code)
+                if code in good and self.keep(app, f, item, code, local, manual, manual and lang in (None, code), whole):
+                    continue
+                whole = False
                 with languages.using(code):
                     try:
+                        self.hear_original(app, f, item, local, original)
                         self.check_language(app, file_id, manual and lang in (None, code), forced)
                     except media.CantRead as e:       # no signature: the next scan tries again
                         self.require_library(item)
                         self._set(app, file_id, status="error", sig=None, last_check=now(), detail=say("ffmpeg couldn't read the sound ({e}), so nothing is known about these subtitles. Napisync tries again with the next scan.", e=e))
                         self.refresh_item(app, f["item_id"])
-            self.settle(app, file_id)       # one measured before the others can now be compared with them
+            if not whole:
+                self.settle(app, file_id)       # one measured before the others can now be compared with them
         finally:
             unsure, self.unsure = self.unsure, None
             for args in unsure:
@@ -1438,6 +1449,151 @@ class Engine:
                     self.ask_you(*args)
         if item.get("enabled") or manual or forced:
             self.look_for_cc(app, f)
+
+    # ------------------------------------------------------------- results that still hold
+    def how(self, app, f, item):
+        """Everything besides the files that a result depends on, as one short word."""
+        c = cfg()
+        said = [sync.MEASURE, c.clips, c.min_clips, c.clip_seconds, c.tolerance, c.accept_late, c.accept_early, c.skip_edges, c.model,
+                self.original_language(item), self.is_anime(item), self.dub_info(app, f).get("audio"),
+                *(settings.get(k) for k in ("home_language", "check_forced", "assume_untagged_sidecar", "trust_disc_subs", "anime_dub_tolerance"))]
+        return hashlib.sha1(json.dumps(said).encode()).hexdigest()[:12]
+
+    @staticmethod
+    def inputs(local, code, original):
+        """The files a result in this language was measured from: the film, and what lies next to it in this language. Those in the
+        original language count, too, when nobody checks them for their own sake (hear_original)."""
+        st = os.stat(local)
+        parts, langs = [f"{st.st_size}:{st.st_mtime_ns}"], {code, ""} | ({original} - set(languages.wanted()))
+        for s in sorted(media.sidecars(local), key=lambda x: x["path"]):
+            if s["lang"] in langs:
+                ss = os.stat(s["path"])
+                parts.append(f"{os.path.basename(s['path'])}:{ss.st_size}:{ss.st_mtime_ns}")
+        return hashlib.sha1("|".join(parts).encode("utf-8", "surrogateescape")).hexdigest()[:16]
+
+    def resign(self, app, file_id, old, local):
+        """Napisync itself changed a file in a way that leaves the results true: those that were valid until now still are."""
+        new = local_sig(local)
+        f = db.q1("SELECT * FROM files WHERE app=? AND file_id=?", (app, file_id))
+        rows = results.rows(app, file_id)
+        results.resign(app, file_id, old, new)
+        if not (old and new and f):
+            return
+        original = self.original_language(db.q1("SELECT * FROM items WHERE app=? AND item_id=?", (app, f["item_id"])))
+        for code, r in rows.items():
+            v = db.jload(r["verdict"], None)
+            if r["sig"] == old and v and v.get("mark"):
+                try:
+                    results.put(app, file_id, code, verdict=json.dumps({**v, "mark": {**v["mark"], "of": self.inputs(local, code, original)}}))
+                except OSError as e:        # then it's measured once more, that's all
+                    log.warning("can't look at the files of %s: %s", local, e)
+
+    def due(self, item, r, v):
+        """Would a check do more here than measure, by the settings as they are now?"""
+        if not item.get("enabled") or settings.get("dry_run"):
+            return False
+        if r["status"] == "out_of_sync":
+            return bool(settings.get("auto_fix") and v and sync.auto_ok(v) and not v.get("refused"))
+        return (r["status"] == "bad" and self.will_replace(self.is_anime(item))) or (r["status"] == "missing" and bool(settings.get("auto_generate_missing")))
+
+    def still_good(self, app, f, item, local):
+        """The languages whose results need no new measuring: neither the files nor the way of measuring has changed. When in
+        doubt, it's measured."""
+        sig = local_sig(local)
+        if sig is None:
+            return set()
+        how, original, out, plain, sure = self.how(app, f, item), self.original_language(item), set(), set(), False
+        for code, r in results.rows(app, f["file_id"]).items():
+            v = db.jload(r["verdict"], None)
+            if r["status"] in self.HANDS_OFF or results.judged(r, sig):
+                out.add(code)
+            elif r["status"] in (None, "error", "unchecked") or self.due(item, r, v) or \
+                    (item.get("enabled") and "Not monitored, so nothing was changed" in (r["detail"] or "")):
+                continue
+            elif v and v.get("mark"):
+                try:
+                    if v["mark"] == {"how": how, "of": self.inputs(local, code, original)}:
+                        out.add(code)
+                        sure = True
+                except OSError:
+                    continue
+            elif not v and r["sig"] == sig:
+                (out if r["status"] == "fixed" else plain).add(code)        # you shifted it; or there was nothing to measure
+        return out | plain if sure else out
+
+    def keep(self, app, f, item, code, local, manual, fix, whole):
+        """Use the result that's known instead of measuring again, and remember what the others are compared with. manual: something
+        in this file is to be corrected; fix: this very language. The correction is confirmed by listening at new spots, as always.
+        False: it has to be measured."""
+        file_id, r = f["file_id"], results.rows(app, f["file_id"])[code]
+        v, src, sig = db.jload(r["verdict"], None), db.jload(r["source"], None), local_sig(local)
+        if r["status"] in self.HANDS_OFF or not v or not src or src.get("kind") == "image":
+            if not whole or r["status"] == "fixed":
+                return False
+            return True
+        ref, fixed = v.get("ref"), r["status"] == "fixed"
+        alone = v.get("firm") and not ref and "around" not in v and r["status"] in ("in_sync", "out_of_sync", "fixed")
+        if not alone and not whole:         # what it was compared with may be another one now
+            return False
+        off = r["status"] == "out_of_sync" and v["kind"] in sync.FIXABLE
+        if manual and v.get("refused"):         # you want it tried again: from the beginning
+            return False
+        no_good = bool(ref and v.get("mode") == "same" and (self.told.get(ref) or {}).get("refused"))      # the other one's fix, just now
+        if off and fix and ref and ref not in self.in_sync and not no_good:
+            return False
+        with languages.using(code):
+            ch, err = self.choose(local, self.dub_info(app, f), self.original_language(item))
+            there = (ch or {}).get("source") or {}
+            if err or there.get("path") != (src.get("written") or src.get("path")) or (not there.get("path") and there.get("n") != src.get("n")):
+                return False
+            try:
+                sub = self.load_sub(local, there)
+            except (subs.Unsure, OSError, RuntimeError):
+                return False
+            said = v
+            if fixed:
+                if not v.get("confirmed"):
+                    return False
+                said = {**{k: x for k, x in v.items() if k != "confirmed"}, **v["confirmed"], "kind": "in_sync", "slope": None, "segments": None}
+            self.asis[code] = sub
+            self.remember(code, sub, said)
+            if v.get("refused"):
+                self.in_sync.pop(code, None)
+                self.strong.discard(code)
+            if v.get("firm") and code == self.original_language(item) and not src.get("audio_lang") and "audio_n" in src:
+                self.voice = (local, src["audio_n"], code)
+            if off and (fix or no_good):
+                name = f"{item.get('title', '?')} {f['label'] if app == 'sonarr' else ''}".strip()
+                self.apply_verdict(app, results.file(app, file_id), item, name, local, sig, src, sub, {**v, "refused": True} if no_good else v,
+                                   ch["info"]["duration"], True)
+            elif r["sig"] != sig:
+                self._set(app, file_id, sig=sig)
+        return True
+
+    def hear_original(self, app, f, item, local, original):
+        """Subtitles in the original language tell to a few hundredths of a second when each line is said, because their words can be
+        compared. When that language isn't on your list, but the subtitles are there, they're listened to all the same, once,
+        to compare the others with. They get no result and are never changed."""
+        if self.heard_original or not original or original in languages.wanted():
+            return
+        self.heard_original = True
+        if self.is_anime(item):
+            return
+        with languages.using(original):
+            ch, err = self.choose(local, self.dub_info(app, f), original)
+            src = None if err else ch["source"]
+            if not src or src["kind"] == "image" or not ch["audio"] or not media.readable_name(src.get("path") or ""):
+                return
+            try:
+                sub = self.load_sub(local, src)
+            except Exception as e:  # noqa: BLE001 - only a help: without it the others are measured as before
+                log.warning("can't use the subtitles in the original language of %s: %s", local, e)
+                return
+            v, track = self.run_check(local, sub, src, ch, ch["info"]["duration"])
+            if v.get("firm"):
+                self.asis[original] = sub
+                self.remember(original, sub, v)
+                self.silent[original] = {**src, "audio_n": track["n"], "audio_lang": track["lang"], "check_kw": track["kw"]}
 
     # ------------------------------------------------------------- closed captions in the picture
     def look_for_cc(self, app, f):
@@ -1503,7 +1659,7 @@ class Engine:
             db.log("failed", say("CC not cut out: {name}", name=name), say("The video stays as it is. {why}", why=why), *at)
             return
         st = os.stat(local)
-        results.resign(app, file_id, sig, local_sig(local))       # the subtitles still fit: the times didn't change
+        self.resign(app, file_id, sig, local)       # the subtitles still fit: the times didn't change
         self.set_cc(app, file_id, 0, f"{st.st_size}:{int(st.st_mtime)}")
         extra = db.jload((db.q1("SELECT extra FROM changes WHERE id=?", (cid,)) or {}).get("extra"), {}) or {}
         db.log("fixed", say("CC cut out: {name}", name=name), say("{detail} Watch the video. The original stays until you delete it.", detail=extra.get('detail', '')), *at)
@@ -1545,6 +1701,8 @@ class Engine:
         self.blamed = {}       # like in_sync: languages that turned out to have a part that is off
         self.place = None      # (app, file id, path, seconds) of the film being measured: where to listen once more
         self.voice = None      # an audio track without a language whose words turned out to be the original language
+        self.heard_original = False
+        self.silent = {}       # language -> its source, of those only listened to for the others' sake: see hear_original
 
     def remember(self, code, sub, v):
         """Words tell exactly when each line is said, so even a subtitle that's off tells when it should have been."""
@@ -1627,7 +1785,7 @@ class Engine:
                 except (subs.Unsure, OSError, RuntimeError):
                     continue
                 w = self.compare_languages(v, sub, code, ch["info"]["duration"])
-                w.update({k: v[k] for k in ("content", "machine") if k in v})
+                w.update({k: v[k] for k in ("content", "machine", "mark") if k in v})
                 if proposed:
                     if w["kind"] == "review" or (w.get("strong") and w.get("ref")):
                         self.apply_verdict(app, results.file(app, file_id), item, name, local, sig, src, sub, w, ch["info"]["duration"],
@@ -1660,6 +1818,10 @@ class Engine:
         if sig is None:
             self._set(app, file_id, status="error", detail=self._missing_file_msg(f["path"]))
             return self.refresh_item(app, f["item_id"])
+        try:
+            mark = {"how": self.how(app, f, item), "of": self.inputs(local, languages.primary(), self.original_language(item))}
+        except OSError:       # going away this very moment: it's measured again next time
+            mark = None
         ch, err = self.choose(local, dub, self.original_language(item))
         if err:
             self.require_library(item)   # gone in the meantime? then it isn't the file's fault
@@ -1688,7 +1850,7 @@ class Engine:
                       source=json.dumps(src), verdict=None, sig=sig, last_check=now())
             return self.refresh_item(app, f["item_id"])
         if src["kind"] == "image":
-            self.check_picture(app, f, name, local, sig, src, ch, manual, report, anime=self.is_anime(item))
+            self.check_picture(app, f, name, local, sig, src, ch, manual, report, anime=self.is_anime(item), mark=mark)
             return self.refresh_item(app, f["item_id"])
         try:
             sub = self.load_sub(local, src)
@@ -1710,6 +1872,7 @@ class Engine:
         self.require_library(item)   # went away while measuring: the result means nothing
         v["content"] = content.notes(sub.speech_cues(), target)
         v["machine"] = self.machine_made(app, f, sub, src, target)
+        v["mark"] = mark
         self.asis[target] = sub
         self.check_others(app, f, local, src, sub, v, ch, duration, anime)
         self.remember(target, sub, v)
@@ -1720,7 +1883,7 @@ class Engine:
         if not report and src.get("kind") == "sidecar":
             self.clean_codes(app, file_id, measured=sub.sha)
 
-    def check_picture(self, app, f, name, local, sig, src, ch, manual, report=False, anime=False):
+    def check_picture(self, app, f, name, local, sig, src, ch, manual, report=False, anime=False, mark=None):
         """Picture subtitles (Blu-ray PGS, DVD VobSub): no words to read, but each picture's on-screen time is
         known, so the timing check (speech vs. subtitle on screen) still works. Usually disc subs are right."""
         file_id = f["file_id"]
@@ -1742,6 +1905,7 @@ class Engine:
                        cfg(), timing_only=True)
         self.require_library(db.q1("SELECT path FROM items WHERE app=? AND item_id=?", (app, f["item_id"])))
         src.update(audio_n=audio["n"], audio_lang=audio["lang"])
+        v["mark"] = mark
         store.update(verdict=json.dumps(v), source=json.dumps(src))
         if v["kind"] == "in_sync":
             self._set(app, file_id, status="in_sync", detail=f"Picture subtitles ({kind}): {v['detail']}", **store)
@@ -1973,7 +2137,7 @@ class Engine:
         if not self.place:
             return out
         app, file_id, local, duration = self.place
-        src = db.jload((results.rows(app, file_id).get(code) or {}).get("source"), {}) or {}
+        src = self.silent.get(code) or db.jload((results.rows(app, file_id).get(code) or {}).get("source"), {}) or {}
         if "audio_n" not in src:
             return out
         sub, gap = self.in_sync[code]
@@ -2018,6 +2182,11 @@ class Engine:
     def blame(self, code, at, off):
         """The language the others were compared with has a part that is off itself. False: you rated it, so it stays as it is."""
         app, file_id, _, _ = self.place
+        if code in self.silent:         # nobody asked about those: they're just no help any more
+            self.told.pop(code, None)
+            self.blamed[code] = self.in_sync.pop(code)
+            self.strong.discard(code)
+            return True
         r = results.rows(app, file_id)[code]
         if results.judged(r):
             return False
@@ -2144,10 +2313,15 @@ class Engine:
         if not done:
             return
         path, cid = done
-        results.resign(app, file_id, (results.file(app, file_id) or {}).get("sig"), local_sig(local))
+        self.resign(app, file_id, (results.file(app, file_id) or {}).get("sig"), local)
         extra = self.strip_if_bad(app, f, local, src, bad=True)
         msg = f"{v['detail']} Re-timed and confirmed: {vv['detail']}{extra}"
-        self._set(app, file_id, status="fixed", detail=msg, sig=local_sig(local),
+        # what was heard after the fix: as good as a new measurement for as long as the file stays as it was written
+        v["confirmed"] = {k: vv.get(k) for k in ("offset", "windows", "mode", "cues")} | {
+            "detail": say("In sync since Napisync's fix, confirmed at {n} other spots.", n=sum(w["status"] == "ok" for w in vv["windows"]))}
+        if v.get("mark"):
+            v["mark"] = {**v["mark"], "of": self.inputs(local, lang, self.original_language(item))}
+        self._set(app, file_id, status="fixed", detail=msg, sig=local_sig(local), verdict=json.dumps(v),
                   source=json.dumps({**src, "written": path, "change": cid}))
         db.log("fixed", f"Re-timed {name}", msg, app, f["item_id"], file_id)
         notify.send("fixed", f"Re-timed {name}", msg)
@@ -2634,7 +2808,7 @@ class Engine:
                     swap = None
                     msg = f"Replaced via Bazarr. {result}" + (f" (Before that: {'; '.join(notes)}.)" if notes else "")
                     msg += self.strip_if_bad(app, f, local, src)
-                    results.resign(app, file_id, sig, local_sig(local))      # the other languages are as they were
+                    self.resign(app, file_id, sig, local)      # the other languages are as they were
                     results.order_failed(app, file_id, target)        # what didn't work before doesn't matter any more
                     self._set(app, file_id, status="replaced", detail=msg, sig=local_sig(local), last_check=now(),
                               verdict=json.dumps(v),
@@ -3359,25 +3533,44 @@ class Engine:
         self.refresh_item(app, f["item_id"])
 
     # ------------------------------------------------------------- buttons
-    def job_survey_now(self, app, item_id):
-        """Check all on one title: right away, with its file list read first."""
-        self.job_survey_item(app, item_id, ("check_now", "check_now"))
+    def job_survey_now(self, app, item_id, season=None, fresh=False):
+        """Check all on one title or season: right away, with its file list read first."""
+        self.job_survey_item(app, item_id, season, fresh, ("check_now", "check_now"))
 
-    def job_survey_item(self, app, item_id, jobs=("check", "check_once")):
-        """Check All: list the item's files and check each once. Unmonitored: report only."""
+    def job_survey_item(self, app, item_id, season=None, fresh=False, jobs=("check", "check_once")):
+        """Check All: list the item's files and check each once. Unmonitored: report only. What hasn't changed since it was
+        measured is left out, unless you want it all from scratch (fresh)."""
         if not db.q1("SELECT 1 FROM items WHERE app=? AND item_id=?", (app, item_id)):
             self.sync_library(app)
         self.sync_files(app, item_id)
-        it = db.q1("SELECT enabled FROM items WHERE app=? AND item_id=?", (app, item_id)) or {}
-        rows = [r["file_id"] for r in db.q("SELECT file_id FROM files WHERE app=? AND item_id=?", (app, item_id))]
-        for fid in rows:
-            if all(x["status"] in self.HANDS_OFF for x in results.rows(app, fid).values()):
+        it = db.q1("SELECT * FROM items WHERE app=? AND item_id=?", (app, item_id)) or {}
+        if fresh:
+            results.forget(app, item_id, season)
+        chosen, same = [], 0
+        for f in db.q("SELECT * FROM files WHERE app=? AND item_id=?", (app, item_id)):
+            if (season is not None and (f["season"] or 0) != season) or all(x["status"] in self.HANDS_OFF for x in results.rows(app, f["file_id"]).values()):
                 continue
-            self.enqueue(jobs[0] if it.get("enabled") else jobs[1], app, fid, many=len(rows) > 1)
+            self.checkpoint()
+            if not fresh and self.nothing_new(app, f, it):
+                same += 1
+            else:
+                chosen.append(f["file_id"])
+        for fid in chosen:
+            self.enqueue(jobs[0] if it.get("enabled") else jobs[1], app, fid, many=len(chosen) > 1)
+        self.surveyed[app, item_id] = {"at": now(), "season": season, "same": same, "of": same + len(chosen)}
         with self.pending_lock:
             hurried = self.hurried.pop((app, item_id), ())
         for season in [None] if None in hurried else hurried:
             self.first(app, item_id, season, split=True)
+
+    def nothing_new(self, app, f, item):
+        """Is everything known about this file, CC in the picture included? Looks at the files, but reads none of them."""
+        local = settings.map_path(f["path"])
+        try:
+            st = os.stat(local)
+            return f["cc_sig"] == f"{st.st_size}:{int(st.st_mtime)}" and self.still_good(app, f, item, local) >= results.rows(app, f["file_id"]).keys()
+        except OSError:
+            return False
 
     def job_check_once(self, app, file_id):
         self.job_check(app, file_id, forced=True)
@@ -3388,7 +3581,7 @@ class Engine:
     sure_only = False
 
     def job_fix_now(self, app, file_id, lang=None, batch=None, sure_only=False):
-        """Fix button: re-check (the file may have changed) and re-time even if auto-fix is off. In dry run the fix is
+        """Fix button: re-check if anything has changed, and re-time even if auto-fix is off. In dry run the fix is
         worked out and confirmed all the same, but it only goes on the list."""
         if not results.file(app, file_id):
             return
@@ -3426,7 +3619,7 @@ class Engine:
         if ch["kind"] == "strip_cc":      # the film is back as it was, its subtitles never changed
             if f:
                 st = os.stat(local)
-                results.resign(at[0], at[2], sig, local_sig(local))
+                self.resign(at[0], at[2], sig, local)
                 self.set_cc(at[0], at[2], 1, f"{st.st_size}:{int(st.st_mtime)}")
                 self.media_changed(at[0], f)
             db.log("info", say("The original video was brought back"), say("{basename}: the CC are in the picture again.", basename=os.path.basename(ch['path'])), *at)
@@ -3435,7 +3628,7 @@ class Engine:
         again = ch["kind"] in ("undo", "remove_sidecar")
         if f:
             lang = ch["lang"] or (db.jload(ch["extra"], {}) or {}).get("lang")
-            results.resign(at[0], at[2], sig, local_sig(local))       # the other language isn't touched by this
+            self.resign(at[0], at[2], sig, local)       # the other language isn't touched by this
             results.change(at[0], at[2], lang if lang in languages.wanted() else None, status="unchecked" if again else "ignored",
                            sig=local_sig(local), updated_at=now(), verdict="{}",
                            detail=say("The file was brought back and waits to be checked.") if again else

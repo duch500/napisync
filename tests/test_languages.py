@@ -229,7 +229,7 @@ with TestClient(app, base_url="http://localhost") as c:
     check(page.count('name="languages"') == 2 and 'name="accept_early"' in page, "the settings are on the page")
     # B26: a result that writes nothing to Activity (in sync) still has to reach an open page
     was = c.get("/api/status").json()
-    engine.enqueue("check_now", "radarr", 1)
+    c.post("/api/files/check", headers=H, json={"app": "radarr", "ids": [1]})        # the button: an unchanged file is measured, too
     T.Speech(EN).install()
     T.drain()
     now = c.get("/api/status").json()

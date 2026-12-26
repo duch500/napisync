@@ -631,7 +631,7 @@ def item_page(request: Request, app_name: str, item_id: int):
                 "gen": [f["file_id"] for f in fs if any(r["status"] in NEEDS_NEW for r in f["results"])],
                 "good": [f["file_id"] for f in fs if f["status"] in GOODS and f.get("extras") != 0],
                 "extras": sum(f.get("extras") or 0 for f in fs if f["status"] in GOODS)}
-    bulk = {k: groups(v) for k, v in seasons.items()}
+    bulk = {k: {**groups(v), "season": k or 0} for k, v in seasons.items()}
     bulk["show"] = groups(files)
     log = db.q("SELECT * FROM activity WHERE app=? AND item_id=? ORDER BY id DESC LIMIT 30", (app_name, item_id))
     item["anime_why"] = engine.anime_reason(item)
@@ -640,7 +640,10 @@ def item_page(request: Request, app_name: str, item_id: int):
     drawn = {str(g).lower() for g in item["m"].get("genres") or []} & {"animation", "anime"}
     item["anime_ask"] = bool(item["anime"] is not None or item["anime_auto"] or drawn or
                              str(item["m"].get("original_language") or "").lower() == "japanese")     # elsewhere it only takes up room
-    return render(request, "item.html", keep_sdh=settings.get("keep_sdh_forced"), item=item, app_name=app_name, seasons=seasons, log=log, bulk=bulk,
+    looked = engine.surveyed.get((app_name, item_id))
+    if looked and time.time() - looked["at"] > 3600:
+        looked = None
+    return render(request, "item.html", looked=looked, keep_sdh=settings.get("keep_sdh_forced"), item=item, app_name=app_name, seasons=seasons, log=log, bulk=bulk,
                   dubbarr_link=peer.link(f"/item/{app_name}/{item_id}") if peer.configured() else "",
                   s=item["s"] if "s" in item else db.jload(item["summary"], {}) or {})
 
@@ -1013,12 +1016,16 @@ async def api_items(request: Request, action: str):
             for i in ids:
                 engine.enqueue("sync_item", app_name, i)
         return {"ok": True}
-    if action == "check":  # check every file of these items once (unmonitored: report only)
+    if action == "check":  # check every file of these items once, or of one season (unmonitored: report only)
+        season, fresh = data.get("season"), data.get("fresh") is True
+        if season is not None and (type(season) is not int or len(ids) > 1):
+            return JSONResponse({"error": i18n.t("Nothing was chosen.")}, 400)
         for i in ids:
-            for r in db.q("SELECT file_id FROM files WHERE app=? AND item_id=?", (app_name, i)):
+            for r in db.q("SELECT file_id FROM files WHERE app=? AND item_id=?" + (" AND COALESCE(season, 0)=?" if season is not None else ""),
+                          (app_name, i, *([season] if season is not None else []))):
                 results.change(app_name, r["file_id"], when=("ignored",), status="unchecked")
             # a click on a title runs now; a big selection is a library check and keeps to the working hours
-            engine.enqueue("survey_now" if len(ids) <= NOW_MAX else "survey_item", app_name, i)
+            engine.enqueue("survey_now" if len(ids) <= NOW_MAX else "survey_item", app_name, i, *([season, fresh] if fresh or season is not None else []))
         return {"ok": True, "queued": len(ids)}
     if action == "cc":
         for i in ids:
@@ -1243,6 +1250,7 @@ async def api_files(request: Request, action: str):
     for fid in ids:
         if action == "check":
             results.change(app_name, fid, lang, ("ignored",), status="unchecked")
+            results.forget(app_name, file_ids=[fid])       # you want it measured, whatever is known
             engine.enqueue("check_now", app_name, fid, many=many)
         elif action == "fix":
             engine.enqueue("fix_now", app_name, fid, lang, batch)
@@ -1427,6 +1435,7 @@ async def api_rate(request: Request, action: str):
         history.unplan(app_name, fid, lang)
         engine.refresh_item(app_name, db.q1("SELECT item_id FROM files WHERE app=? AND file_id=?", (app_name, fid))["item_id"])
         if "around" in (db.jload(r["verdict"], {}) or {}):         # then the other language must be wrong there: measured again, against this one
+            results.forget(app_name, file_ids=[fid])
             engine.enqueue("check_now", app_name, fid)
         elif any(x["status"] in engine.UNSETTLED for x in results.rows(app_name, fid).values()):
             engine.enqueue("compare_judged", app_name, fid)
@@ -1435,6 +1444,7 @@ async def api_rate(request: Request, action: str):
         if not results.judged(results.rows(app_name, fid)[lang]):
             return JSONResponse({"error": i18n.t("These subtitles haven't been rated.")}, 400)
         results.put(app_name, fid, lang, status="unchecked", detail="", updated_at=time.time())
+        results.forget(app_name, file_ids=[fid])
         engine.enqueue("check_now", app_name, fid)
         return {"ok": True}
     if action != "shift":

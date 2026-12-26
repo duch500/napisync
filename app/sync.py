@@ -32,6 +32,11 @@ log = logging.getLogger("subarr.sync")
 HZ = 100
 
 
+# The number of the way subtitles are measured. A result measured in an older way isn't taken for a present one: raise this with
+# every change that could give another result (tests/test_unchanged.py notices when the code changes and this doesn't).
+MEASURE = 1
+
+
 class Config:
     def __init__(self, clips=5, min_clips=3, clip_seconds=30, tolerance=0.35, skip_edges=120,
                  model="small", timing_seconds=120, text_search=90, timing_search=120, max_tries=3,

@@ -9,7 +9,7 @@ import threading
 import time
 from datetime import datetime
 
-from . import db, i18n, settings
+from . import db, i18n, results, settings
 
 log = logging.getLogger("subarr.eta")
 
@@ -99,11 +99,16 @@ class Forecast:
     def _spread(self, lanes, current):
         """Checking a whole title is one job that turns into one per file: count them from the start, where they'll be put."""
         jobs = {name: [job for _, job in jobs] for name, jobs, _ in lanes}
+        looks = 0
         there = {job[:3] for queued in jobs.values() for job in queued} | ({current[:3]} if current else set())
         for lane, job in [("now", current)] * bool(current) + [(n, j) for n in jobs for j in list(jobs[n])]:
             if job[0] not in ("survey_item", "survey_now"):
                 continue
             rows = db.q("SELECT file_id, season FROM files WHERE app=? AND item_id=? ORDER BY file_id", job[1:3])
+            season, fresh = job[3:5] if len(job) > 4 else (None, False)
+            looks += 1
+            same = results.marked(*job[1:3]) if not fresh and looks <= 20 else ()        # these will most likely be left out
+            rows = [r for r in rows if season in (None, r["season"] or 0) and r["file_id"] not in same]
             to, name = ("many" if len(rows) > 1 else "urgent", "check_now") if job[0] == "survey_now" else ("light", "check")
             hurried, ahead = self.engine.hurried.get(job[1:3], ()), []
             for r in rows:
