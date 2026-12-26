@@ -86,7 +86,7 @@
 {% if seasons|length > 1 %}<div><button type="button" class="btn sm" data-toggle-all="details.srow">{{ _('Expand all') }}</button></div>{% endif %}
 {% for season, files in seasons.items() %}
 {% set sname = _('Specials') if season == 0 else _('Season ') ~ season %}
-{% if tv %}<details class="srow" data-key="season-{{ season }}" {{ 'open' if loop.first }}><summary><h2>{{ sname }}</h2><small>{{ plural(files|length, 'episode') }}{% if bulk[season].fix %}{{ _(', out of sync: {fix}', fix=(bulk[season].fix|length)) }}{% endif %}</small><small class="eta" data-eta="s{{ season }}" hidden></small></summary>
+{% if tv %}<details class="srow" data-key="season-{{ season }}" {{ 'open' if loop.first }}><summary><h2>{{ sname }}</h2><small>{{ plural(files|length, 'episode') }}{% if bulk[season].off %}{{ _(', out of sync: {fix}', fix=bulk[season].off) }}{% endif %}</small><small class="eta" data-eta="s{{ season }}" hidden></small></summary>
 <div class="row sacts">{{ bulkbtns(bulk[season], sname|lower, False) }}</div>{% endif %}
 <div class="card">{% for file in files %}
 <article class="ep" style="--i:{{ [loop.index0, 14]|min }}"><h2>{{ file.label if tv else _('Movie file') }}</h2>

@@ -9,6 +9,10 @@ Queue:
 - “First” next to a title or a season on Tasks, and on the title's page, puts it before the other big orders
 - Checks that were waiting go on after a restart. Fixes, downloads, translations and cutting CC don't start again on their own
 
+Title pages:
+
+- “Out of sync” next to a season counts all episodes with subtitles out of sync in a language you check. Until now it left out those that “Fix the certain ones” doesn't take, so it could disappear while some were still off
+
 Other:
 
 - A link to GitHub Sponsors in Settings, next to the author. Nothing in the program asks for money or is paid

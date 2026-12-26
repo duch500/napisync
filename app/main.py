@@ -622,7 +622,7 @@ def item_page(request: Request, app_name: str, item_id: int):
 
     def groups(fs):
         return {"cc": [f["file_id"] for f in fs if f["cc"] == 1], "regen": [f["file_id"] for f in fs if f.get("ours") and f["status"] in ("generated", "fixed")],
-                "all": [f["file_id"] for f in fs],
+                "all": [f["file_id"] for f in fs], "off": sum(any(r["status"] in RESYNC for r in f["results"]) for f in fs),
                 "fix": [f["file_id"] for f in fs if any(r["status"] in RESYNC and sync.sure(r["v"]) for r in f["results"])],
                 "look": sum(r["status"] in RESYNC and not sync.sure(r["v"]) for f in fs for r in f["results"]),
                 "english": [f["label"] for f in fs if any(content.untranslated(r["v"].get("content")) for r in f["results"])],
