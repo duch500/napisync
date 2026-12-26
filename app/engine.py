@@ -16,7 +16,7 @@ import threading
 import time
 
 from . import (arr, asr, awaiting, bazarr, cc, clips, content, db, eta, features, generate, history, i18n, kept, languages, library, media, notify, pathfind, peer, plex, report, results, settings, subs,
-               sync, vocab, writer)
+               sync, unfinished, vocab, writer)
 from .words import say
 
 log = logging.getLogger("subarr.engine")
@@ -122,7 +122,8 @@ class OutOfHours(BaseException):
 
 
 class Engine:
-    LANES = ("urgent", "sync", "light", "heavy")
+    LANES = ("urgent", "many", "sync", "light", "heavy")
+    CLICKED = ("urgent", "many")        # what you asked for: whatever the schedule and the pause. One file first, then the big orders
 
     def __init__(self):
         self.lanes = {n: collections.deque() for n in self.LANES}   # of (id, job)
@@ -146,6 +147,10 @@ class Engine:
         self.offers = {}    # (app, file id, language) -> what Bazarr offered last: see job_offers
         self.batch = None   # changes made now belong together: "Fix all"
         self.eta = eta.Forecast(self)
+        self.hurried = {}   # (app, item id) -> {season, or None: all}: "First" was pressed before the title was split into files
+        self.returned = set()       # checks from before the restart: you asked for them once, not again after every crash
+        self.noted = (0.0, None)     # when the waiting checks were last looked at to be written down, and what was
+        self.keeping = threading.Lock()
         self.nodub = {}   # app -> {file_id}: Dubbarr found no audio in your language: subtitles matter most here
 
     # ------------------------------------------------------------- queue
@@ -153,6 +158,7 @@ class Engine:
         if self.started:
             return
         self.started = True
+        self.take_up_again()
         threading.Thread(target=self._worker, daemon=True, name="subarr-worker").start()
         threading.Thread(target=self._scheduler, daemon=True, name="subarr-scheduler").start()
         threading.Thread(target=self._backfill_extras, daemon=True, name="subarr-extras").start()
@@ -169,13 +175,46 @@ class Engine:
 
     ORDERS = ("pick", "translate", "human_now")
 
-    def enqueue(self, *job):
+    def enqueue(self, *job, many=False):
+        """many: one of a big order, so it lets single clicks go first."""
+        lane = self.lane_of(job)
+        lane = "many" if many and lane == "urgent" else lane
         with self.pending_lock:
-            if job in self.pending or (job[0] in self.ORDERS and job == self.current):      # clicked twice: it would be done twice
+            if job[0] in self.ORDERS and job == self.current:       # clicked twice: it would be done twice
                 return False
+            if job in self.pending:
+                return lane == "urgent" and self._hurry(job, ("many",))       # it waits in a big order: now it's a click of its own
+            if job[0] in ("check", "check_once") and ("check_now", *job[1:]) in self.pending:
+                return False
+            if job[0] == "check_now":       # the same check, only sooner: once is enough
+                for same in (("check", *job[1:]), ("check_once", *job[1:])):
+                    if same in self.pending:
+                        self._pull(same, self.LANES)
+                        self.pending.discard(same)
+            self.returned.discard(job)
             self.pending.add(job)
-            self.lanes[self.lane_of(job)].append((next(self._ids), job))
+            self.lanes[lane].append((next(self._ids), job))
         return True
+
+    def _pull(self, job, lanes):
+        """Take a waiting job out of these lanes. Only with pending_lock held."""
+        for name in lanes:
+            for entry in self.lanes[name]:
+                if entry[1] == job:
+                    self.lanes[name].remove(entry)
+                    return entry
+        return None
+
+    def _hurry(self, job, lanes):
+        entry = self._pull(job, lanes)
+        if entry:
+            self.lanes["urgent"].append(entry)
+        return bool(entry)
+
+    def hurry(self, *job):
+        """This one job, if it waits somewhere further back: among your single clicks."""
+        with self.pending_lock:
+            return job in self.pending and self._hurry(job, [n for n in self.LANES if n != "urgent"])
 
     def queue_size(self):
         return sum(len(d) for d in self.lanes.values())
@@ -185,21 +224,21 @@ class Engine:
         t, n = settings.local_now(), {name: len(jobs) for name, jobs in self.lanes.items()}
         checks, heavy = n["sync"] + n["light"], n["heavy"]
         now_ok, gen_ok = not self.paused and settings.checks_allowed(t), not self.paused and settings.generation_allowed(t)
-        return n["urgent"] + checks * now_ok + heavy * gen_ok, checks * (not now_ok), heavy * (not gen_ok)
+        return n["urgent"] + n["many"] + checks * now_ok + heavy * gen_ok, checks * (not now_ok), heavy * (not gen_ok)
 
     def waiting_for_schedule(self):
         """Work is queued but the schedule says not now."""
         t = settings.local_now()
         L = self.lanes
         waiting = bool(L["sync"] or L["light"])
-        return (not self.paused and not L["urgent"] and
+        return (not self.paused and not any(L[n] for n in self.CLICKED) and
                 ((waiting and not settings.checks_allowed(t)) or
                  (not waiting and bool(L["heavy"]) and not settings.generation_allowed(t))))
 
     def take(self, gates=None):
-        """The next job whose lane may run now (None if none). Your clicks first, then syncs, checks, generation."""
+        """The next job whose lane may run now (None if none). Your clicks first, then your big orders, syncs, checks, generation."""
         t = settings.local_now()
-        gates = gates or {"urgent": True, "sync": not self.paused and settings.checks_allowed(t),
+        gates = gates or {"urgent": True, "many": True, "sync": not self.paused and settings.checks_allowed(t),
                           "light": not self.paused and settings.checks_allowed(t),
                           "heavy": not self.paused and settings.generation_allowed(t)}
         with self.pending_lock:
@@ -241,6 +280,8 @@ class Engine:
             self.not_wanted(job)
         if not ids and any(job[0] in self.HUMAN for _, job in dropped):      # the whole group: then the next ones don't move up, either
             awaiting.clear("human")
+        if dropped:
+            self.keep_checks(force=True)
         return len(dropped)
 
     def forget_human(self, app=None, file_ids=(), lang=None):
@@ -266,6 +307,73 @@ class Engine:
                         return True
         return False
 
+    def first(self, app, item_id, season=None, split=False):
+        """Everything that waits for this title (or one season of it) goes before the other big orders, whatever the schedule or
+        pause. Only single clicks still go ahead of it. split: its files are all in the queue by now. Returns how many jobs were moved."""
+        at = (app, item_id)
+        rows = db.q("SELECT file_id FROM files WHERE app=? AND item_id=?" + (" AND season=?" if season is not None else ""),
+                    (*at, *([season] if season is not None else [])))
+        files = {r["file_id"] for r in rows}
+
+        def its(job):
+            if job[0] in unfinished.TITLE:
+                return job[1:3] == at
+            if job[0] in eta.ITEM:
+                return season is None and job[1:3] == at
+            return job[0] not in eta.OTHER and len(job) > 2 and job[1] == app and job[2] in files
+
+        moved = []
+        with self.pending_lock:
+            if not split and any(job and job[0] in unfinished.TITLE and job[1:3] == at for job in (*self.pending, self.current)):
+                self.hurried.setdefault(at, set()).add(season)       # its files aren't in the queue yet: see job_survey_item
+            for name in ("many", "sync", "light"):
+                mine = [e for e in self.lanes[name] if its(e[1])]
+                if mine:
+                    ids = {jid for jid, _ in mine}
+                    self.lanes[name] = collections.deque(e for e in self.lanes[name] if e[0] not in ids)
+                    moved += mine
+            self.lanes["many"].extendleft(reversed(moved))
+        return len(moved)
+
+    # ------------------------------------------------------------- the checks survive a restart
+    KEEP_EVERY = 5        # seconds: small jobs come by the hundred
+
+    def keep_checks(self, force=False):
+        """Write down which checks wait, and the one that's running. Never stands in the way of the work."""
+        if not force and time.monotonic() - self.noted[0] < self.KEEP_EVERY:
+            return
+        try:
+            with self.keeping:
+                with self.pending_lock:
+                    lanes = {n: [job for _, job in self.lanes[n] if job[0] in unfinished.KINDS] for n in self.LANES}
+                    for _, job in list(self.parked):
+                        if job[0] in unfinished.KINDS:
+                            lanes["many" if self.lane_of(job) == "urgent" else self.lane_of(job)].append(job)
+                    if self.current and self.current[0] in unfinished.KINDS:
+                        lanes[self.lane].insert(0, self.current)
+                if lanes != self.noted[1]:
+                    unfinished.save(lanes)
+                self.noted = (time.monotonic(), lanes)
+        except sqlite3.Error as e:
+            log.warning("couldn't write down the waiting checks: %s", e)
+
+    def take_up_again(self):
+        """The checks that waited when the program stopped, in the same order. Before the worker starts."""
+        n = 0
+        try:
+            for lane, job in unfinished.load():
+                with self.pending_lock:
+                    if job in self.pending:
+                        continue
+                    self.pending.add(job)
+                    self.returned.add(job)
+                    self.lanes[lane if lane in self.LANES else self.lane_of(job)].append((next(self._ids), job))
+                    n += 1
+            if n:
+                db.log("info", say("Checks go on after a restart"), say("Waiting in the queue: {n}. Fixes, downloads and other changes don't start again on their own.", n=n))
+        except Exception:  # noqa: BLE001 - whatever was noted there, the program has to start
+            log.exception("couldn't take up the checks from before the restart")
+
     def set_model(self, jid, model):
         """Change the Whisper model of a waiting generation."""
         with self.pending_lock:
@@ -288,13 +396,14 @@ class Engine:
                     return True
         return False
 
-    @staticmethod
-    def not_wanted(job):
+    def not_wanted(self, job):
         """You took this job off the queue, or stopped it: then it doesn't come back tomorrow, either."""
-        if job[0] in Engine.HUMAN:
+        if job[0] in self.HUMAN:
             awaiting.drop(*job[1:4])
-        elif job[0] in Engine.SEARCH:
+        elif job[0] in self.SEARCH:
             awaiting.drop(*job[1:3], kind="search")
+        elif job[0] in unfinished.TITLE:
+            self.hurried.pop(job[1:3], None)
 
     CANCELLED = "Cancelled by you on the Tasks page."
 
@@ -346,7 +455,7 @@ class Engine:
     def checkpoint(self):
         if self.stopping:
             raise Cancelled()
-        if self.lane != "urgent":
+        if self.lane not in self.CLICKED:
             allowed = settings.generation_allowed if self.lane == "heavy" else settings.checks_allowed
             if not allowed(settings.local_now()):
                 raise OutOfHours()
@@ -371,7 +480,10 @@ class Engine:
             return
         jobs, self.parked = [j for r, j in self.parked if r == root], [(r, j) for r, j in self.parked if r != root]
         for job in jobs:
-            self.enqueue(*job)
+            again = job in self.returned
+            self.enqueue(*job, many=True)
+            if again:
+                self.returned.add(job)
         db.log("info", say("Library available again"), say("The folder {root} answers. Jobs go back to the queue: {jobs}.", root=root, jobs=len(jobs)))
 
     def retry_offline(self):
@@ -415,12 +527,14 @@ class Engine:
                 settings.set("_checking", {})
         except sqlite3.Error as e:
             log.warning("couldn't tidy up before stopping: %s", e)
+        self.keep_checks(force=True)
 
     def _worker(self):
         while True:
             job = None
             try:
                 job = self._next_job()
+                lane = self.taken
                 self.run_job(job)
                 self.trouble = None
             except Exception as e:  # noqa: BLE001 - the database itself didn't answer: nothing can be noted, but the work goes on
@@ -428,7 +542,7 @@ class Engine:
                 if job and job[0] == "restore" and not self.halfway:
                     self.halfway = (job[1], self.before)
                 if job and job[0] in self.AGAIN and isinstance(e, sqlite3.Error):
-                    self.put_first(job, self.lane_of(job))
+                    self.put_first(job, lane)
                 log.error("the queue has to wait: %s: %s", e.__class__.__name__, e)
                 time.sleep(self.REST)
 
@@ -436,6 +550,7 @@ class Engine:
         self.current, self.current_since, self.stopping = job, time.time(), False
         self.thread = threading.get_ident()
         self.lane, self.taken = self.taken, "urgent"
+        self.keep_checks()
         began = time.monotonic()
         through = None
         try:
@@ -450,7 +565,7 @@ class Engine:
             db.log("info", say("End of the working hours"), say("{job_text}: interrupted, it finishes in the next window.", job_text=job_text(job)))
         except library.LibraryOffline as e:
             self.went_offline(e.root)
-            if self.lane == "urgent":
+            if self.lane in self.CLICKED and job not in self.returned:
                 self.undo_queued_status(job, say("The library is unavailable, nothing was changed."))
                 db.log("info", say("Library unavailable"), say("{job_text}: try again when it's back.", job_text=job_text(job)))
             elif (e.root, job) not in self.parked:
@@ -467,6 +582,7 @@ class Engine:
             db.log("error", "Internal error", f"{job[0]}: {e.__class__.__name__}: {e}")
         finally:
             self.current, self.progress, self.stopping, self.lane = None, None, False, "urgent"
+            self.keep_checks(force=not self.pending)      # the last one: nothing is left to come back
             if through is not None:
                 self.eta.learn(job, through)
 
@@ -488,6 +604,7 @@ class Engine:
                     self.next_full_scan = now() + interval
                     self.enqueue("full_scan")
                 self.look_after_copy()
+                self.keep_checks()
                 report.tick()
                 if self.offline and settings.checks_allowed(settings.local_now()):
                     self.retry_offline()
@@ -540,8 +657,9 @@ class Engine:
                 awaiting.drop(e["app"], e["file_id"], e["lang"])
             elif e["after"] <= now() and (e["app"], e["file_id"]) not in busy:
                 ready.append((not content.untranslated(v.get("content")), langs.index(e["lang"]), len(ready), e))
-        for *_, e in sorted(ready, key=lambda x: x[:3])[:left]:
-            self.enqueue("human_now" if awaiting.clicked_today(e) else "human", e["app"], e["file_id"], e["lang"])
+        chosen = sorted(ready, key=lambda x: x[:3])[:left]
+        for *_, e in chosen:
+            self.enqueue("human_now" if awaiting.clicked_today(e) else "human", e["app"], e["file_id"], e["lang"], many=len(chosen) > 1)
 
     def see_to_orders(self):
         """Orders to Bazarr that nobody waits for any longer: once Bazarr is done, there may be a file to account for.
@@ -1263,7 +1381,7 @@ class Engine:
             if (r["detail"] or "").endswith(self.CANCELLED):       # an old message next to a check that is running would only confuse
                 results.put(app, file_id, code, detail="")
         item = db.q1("SELECT * FROM items WHERE app=? AND item_id=?", (app, f["item_id"])) or {}
-        if not self.begun(app, f, manual or forced or self.lane == "urgent"):
+        if not self.begun(app, f, (manual or forced or self.lane in self.CLICKED) and self.current not in self.returned):
             return
         try:
             self.measure_file(app, file_id, f, item, langs, manual, forced, lang)
@@ -2574,7 +2692,7 @@ class Engine:
         swap.protect(there())
         before, order = there(), b.about_to_order(names)
         if order:
-            order["clicked"] = self.lane == "urgent"
+            order["clicked"] = self.lane in self.CLICKED
             swap.ordered(order)
         failed = None
         try:
@@ -3251,10 +3369,15 @@ class Engine:
             self.sync_library(app)
         self.sync_files(app, item_id)
         it = db.q1("SELECT enabled FROM items WHERE app=? AND item_id=?", (app, item_id)) or {}
-        for r in db.q("SELECT file_id, status FROM files WHERE app=? AND item_id=?", (app, item_id)):
-            if all(x["status"] in self.HANDS_OFF for x in results.rows(app, r["file_id"]).values()):
+        rows = [r["file_id"] for r in db.q("SELECT file_id FROM files WHERE app=? AND item_id=?", (app, item_id))]
+        for fid in rows:
+            if all(x["status"] in self.HANDS_OFF for x in results.rows(app, fid).values()):
                 continue
-            self.enqueue(jobs[0] if it.get("enabled") else jobs[1], app, r["file_id"])
+            self.enqueue(jobs[0] if it.get("enabled") else jobs[1], app, fid, many=len(rows) > 1)
+        with self.pending_lock:
+            hurried = self.hurried.pop((app, item_id), ())
+        for season in [None] if None in hurried else hurried:
+            self.first(app, item_id, season, split=True)
 
     def job_check_once(self, app, file_id):
         self.job_check(app, file_id, forced=True)
@@ -3320,7 +3443,7 @@ class Engine:
             self.refresh_item(at[0], f["item_id"])
             self.media_changed(at[0], f)
             if again:
-                self.enqueue("check_now", at[0], at[2])
+                self.enqueue("check_now", at[0], at[2], many=bool(batch))
         db.log("info", say("File brought back") if again else "Restored original subtitle", ch["path"], *at)
 
 

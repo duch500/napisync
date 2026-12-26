@@ -1,5 +1,14 @@
 # Changelog
 
+## Napisync 1.1.0 (in progress)
+
+Queue:
+
+- A click on one episode or film goes before big orders (a season, a whole title, “Fix the certain ones”). Until now it waited behind all of them. The job that is running isn't interrupted
+- Clicking an episode that already waits in a big order moves it to the front. It isn't measured twice
+- “First” next to a title or a season on Tasks, and on the title's page, puts it before the other big orders
+- Checks that were waiting go on after a restart. Fixes, downloads, translations and cutting CC don't start again on their own
+
 ## Napisync 1.0.1
 
 No change of the database, no new variables in `.env`.

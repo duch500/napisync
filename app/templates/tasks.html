@@ -37,5 +37,5 @@
 </div>
 {% endfor %}
 {% if not t.queued and not parked %}<div class="card"><h2>{{ _('The queue is empty') }}</h2></div>{% endif %}
-<small>{{ _('The queue doesn\'t survive a restart of the program, but scheduled scans and checks come back by themselves.') }}</small>
+<small>{{ _('After a restart the checks go on by themselves. Fixes, downloads, translations and cutting CC don\'t: you have to click them again.') }}</small>
 {% endblock %}

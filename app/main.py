@@ -820,6 +820,7 @@ async def health():
 
 LANE_INFO = {
     "urgent": ("Clicked by you", "They go first, whatever the schedule and the pause say."),
+    "many": ("Many files at once", "They come after single clicks, whatever the schedule and the pause say."),
     "sync": ("Syncing", "Reading titles and files from Sonarr and Radarr and looking for changes on the disk. On schedule."),
     "light": ("Checking and fixing", "Measuring, fixing, Bazarr and tidying up for monitored titles. On schedule."),
     "heavy": ("Generating", "Whisper makes new subtitles. During the generating hours."),
@@ -901,6 +902,11 @@ async def api_tasks_action(request: Request, action: str):
         return {"ok": True, "deleted": engine.forget_human()}
     if action == "next":
         return {"ok": engine.run_next(int(data.get("id") or 0))}
+    if action == "first":       # a title, or one season of it
+        app_name, item_id, season = app_of(data), data.get("item_id"), data.get("season")
+        if not app_name or type(item_id) is not int or not (season is None or type(season) is int):
+            return JSONResponse({"error": i18n.t("Nothing was chosen.")}, 400)
+        return {"ok": True, "moved": engine.first(app_name, item_id, season)}
     if action == "model":
         model = str(data.get("model") or "")
         if model and model not in asr.MODELS:
@@ -1016,7 +1022,7 @@ async def api_items(request: Request, action: str):
         return {"ok": True, "queued": len(ids)}
     if action == "cc":
         for i in ids:
-            engine.enqueue("cc_item_now" if len(ids) <= NOW_MAX else "cc_item", app_name, i)
+            engine.enqueue("cc_item_now" if len(ids) <= NOW_MAX else "cc_item", app_name, i, many=True)      # it takes a while
         return {"ok": True, "queued": len(ids)}
     if action == "cut-cc":
         if settings.get("dry_run"):
@@ -1025,7 +1031,7 @@ async def api_items(request: Request, action: str):
                     (app_name, *ids))
         batch = new_batch(rows)
         for r in rows:
-            engine.enqueue("cut_cc", app_name, r["file_id"], batch)
+            engine.enqueue("cut_cc", app_name, r["file_id"], batch, many=len(rows) > 1)
         return {"ok": True, "queued": len(rows)}
     if action == "sync":
         for i in ids:
@@ -1050,11 +1056,11 @@ async def api_items(request: Request, action: str):
             return fix_sure(app_name, [r["file_id"] for r in rows])
         for r in rows:
             if action == "bazarr":   # Bazarr's subtitles, each checked by listening; nothing good -> stays red
-                look_for(app_name, r["file_id"], None, NEEDS_NEW)
+                look_for(app_name, r["file_id"], None, NEEDS_NEW, many=len(rows) > 1)
             else:                      # Whisper, with the chosen model
                 results.change(app_name, r["file_id"], when=NEEDS_NEW, status="gen_queued",
                                detail="Queued for generation" + (f" with the {model} model." if model else "."))
-                engine.enqueue("generate_now", app_name, r["file_id"], model or None, False)
+                engine.enqueue("generate_now", app_name, r["file_id"], model or None, False, many=len(rows) > 1)
         for i in ids:
             engine.refresh_item(app_name, i)
         return {"ok": True, "queued": len(rows)}
@@ -1225,31 +1231,34 @@ async def api_files(request: Request, action: str):
                                  i18n.t("First connect Bazarr in Settings.")}, 400)
         jobs = [(fid, code) for fid in ids for code, r in results.rows(app_name, fid).items()
                 if lang in (None, code) and (db.jload(r["verdict"], {}) or {}).get("machine") and r["status"] not in results.QUEUED]
+        if len(jobs) == 1:        # maybe it waits already, among many
+            for kind in engine.HUMAN:
+                engine.hurry(kind, app_name, *jobs[0])
         awaiting.add([(app_name, fid, code) for fid, code in jobs], "human")       # as many as the day allows, the rest on the days after
         engine.see_to_awaiting()
         return {"ok": True, "queued": len(jobs)}
     if action == "human-off":
         return {"ok": True, "deleted": engine.forget_human(app_name, ids, lang)}
-    batch = new_batch(ids)
+    batch, many = new_batch(ids), len(ids) > 1
     for fid in ids:
         if action == "check":
             results.change(app_name, fid, lang, ("ignored",), status="unchecked")
-            engine.enqueue("check_now", app_name, fid)
+            engine.enqueue("check_now", app_name, fid, many=many)
         elif action == "fix":
             engine.enqueue("fix_now", app_name, fid, lang, batch)
         elif action == "cut-cc":
-            engine.enqueue("cut_cc", app_name, fid, batch)
+            engine.enqueue("cut_cc", app_name, fid, batch, many=many)
         elif action == "generate":
             if model and model not in asr.MODELS:
                 return JSONResponse({"error": i18n.t("Unknown model.")}, 400)
             results.change(app_name, fid, lang, status="gen_queued",
                            detail="Queued for generation" + (f" with the {model} model." if model else "."))
-            engine.enqueue("generate_now", app_name, fid, model or None, False)
+            engine.enqueue("generate_now", app_name, fid, model or None, False, many=many)
         elif action == "regenerate":
             if model not in asr.MODELS:
                 return JSONResponse({"error": i18n.t("Choose a model.")}, 400)
             results.change(app_name, fid, lang, status="gen_queued", detail=f"Queued: regenerating with the {model} model.")
-            engine.enqueue("generate_now", app_name, fid, model, True)
+            engine.enqueue("generate_now", app_name, fid, model, True, many=many)
         elif action == "replace":
             f = db.q1("SELECT f.status, f.label, i.title FROM files f JOIN items i ON i.app=f.app AND "
                       "i.item_id=f.item_id WHERE f.app=? AND f.file_id=?", (app_name, fid))
@@ -1261,11 +1270,11 @@ async def api_files(request: Request, action: str):
             if not bazarr.Bazarr().configured:
                 return JSONResponse({"error": i18n.t("First connect Bazarr in Settings.")}, 400)
             several = lang is None and len(languages.wanted()) > 1     # then only where there's something to replace
-            look_for(app_name, fid, lang, NEEDS_NEW + RESYNC + ("review",) if several else None)
+            look_for(app_name, fid, lang, NEEDS_NEW + RESYNC + ("review",) if several else None, many)
         elif action == "cleanup":
             if dry:
                 return JSONResponse({"error": i18n.t("Dry run is on, so the files stay as they are. You can switch it off in Settings.")}, 400)
-            engine.enqueue("tidy_now", app_name, fid)
+            engine.enqueue("tidy_now", app_name, fid, many=many)
         elif action == "ignore":
             for code in results.change(app_name, fid, lang, status="ignored", detail="Left alone by you. Press Check to look at it again."):
                 history.unplan(app_name, fid, code)       # a fix worked out in dry run must not come later
@@ -1277,12 +1286,12 @@ async def api_files(request: Request, action: str):
     return {"ok": True, "queued": len(ids)}
 
 
-def look_for(app_name, fid, lang, when):
+def look_for(app_name, fid, lang, when, many=False):
     """You asked for other subtitles from Bazarr. Noted down: when the day's downloads are used up, it's still your click tomorrow."""
     with db.together():         # the scheduler mustn't see the one without the other
         results.change(app_name, fid, lang, when, status="bazarr_queued", detail=ASKING)
         awaiting.add([(app_name, fid, code) for code, r in results.rows(app_name, fid).items() if r["status"] in ("bazarr_queued", "bazarr_wait")], "search")
-    engine.enqueue("bazarr_now", app_name, fid, False)
+    engine.enqueue("bazarr_now", app_name, fid, False, many=many)
 
 
 def fix_sure(app_name, ids):
@@ -1291,7 +1300,7 @@ def fix_sure(app_name, ids):
     files = list(dict.fromkeys(fid for fid, ok in found if ok))
     batch = new_batch(files)
     for fid in files:
-        engine.enqueue("fix_now", app_name, fid, None, batch, True)
+        engine.enqueue("fix_now", app_name, fid, None, batch, True, many=len(files) > 1)
     return {"ok": True, "queued": len(files), "left": sum(not ok for _, ok in found)}
 
 
@@ -1355,9 +1364,9 @@ async def api_planned(request: Request, action: str):
     batch = new_batch(rows)
     for r in rows:
         if action == "apply" and r["args"]:      # a shift you set by hand
-            engine.enqueue("adjust", r["app"], r["file_id"], r["lang"], *db.jload(r["args"]), batch)
+            engine.enqueue("adjust", r["app"], r["file_id"], r["lang"], *db.jload(r["args"]), batch, many=len(rows) > 1)
         elif action == "apply":
-            engine.enqueue("fix_now", r["app"], r["file_id"], r["lang"], batch)
+            engine.enqueue("fix_now", r["app"], r["file_id"], r["lang"], batch, many=len(rows) > 1)
         else:
             history.unplan(r["app"], r["file_id"], r["lang"])
     return {"ok": True, "queued": len(rows)}

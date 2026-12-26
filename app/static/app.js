@@ -169,7 +169,7 @@
     b.disabled = true;
     try {
       const j = await api(path, data);
-      toast(j.queued != null ? (j.queued ? tx("Added to the queue: {n}", { n: j.queued }) : tx("There was nothing to do")) + (j.left ? ". " + tx("To look at one by one: {n}", { n: j.left }) : "") : j.deleted != null ? tx("Removed: {n}", { n: j.deleted }) : b.dataset.done || tx("Done"));
+      toast(j.queued != null ? (j.queued ? tx("Added to the queue: {n}", { n: j.queued }) : tx("There was nothing to do")) + (j.left ? ". " + tx("To look at one by one: {n}", { n: j.left }) : "") : j.deleted != null ? tx("Removed: {n}", { n: j.deleted }) : j.moved ? tx("Goes first, jobs moved: {n}", { n: j.moved }) : b.dataset.done || tx("Done"));
       if (b.dataset.then) { setTimeout(() => { location.href = b.dataset.then; }, 700); return; }
       const d = b.closest("details.tbmenu"); if (d) d.open = false;
       if (b.dataset.bulk) { body.classList.remove("selecting"); mark(false); selUpdate(); }
@@ -459,6 +459,17 @@
     });
   }
 
+  function firstButton(f, name) {      // "First": this title or season before the other big orders
+    const b = el("button", "btn sm", tx("First"));
+    b.type = "button";
+    b.title = tx("Do this before the other big orders");
+    b.setAttribute("aria-label", tx("First") + ": " + name);
+    b.dataset.post = "/api/tasks/first";
+    b.dataset.body = JSON.stringify(f.body);
+    if (f.ask) b.dataset.confirm = f.ask;
+    return b;
+  }
+
   function planned(p) {      // the whole title, its seasons and episodes in one place
     plan = p || [];
     $$("[data-plan]").forEach((card) => {
@@ -466,12 +477,14 @@
       card.hidden = !plan.length && !(eta.all && onTasks);
       if (box.dataset.is === now) return;
       box.dataset.is = now;
-      const focus = document.activeElement && box.contains(document.activeElement) ? document.activeElement.parentElement.dataset.key : null;
+      const at = document.activeElement && box.contains(document.activeElement) ? document.activeElement : null;
+      const focus = at && at.parentElement.dataset.key, pressed = at && at.dataset.body;
       box.replaceChildren(...plan.map((t) => {
         const whole = el("div", "plan"), head = el("p");
         const name = onTasks ? el("a", null, t.name) : el("b", null, t.name);
         if (onTasks) name.href = t.url;
         head.append(name, el("span", "eta", t.text));
+        if (t.first) head.append(firstButton(t.first, t.name));
         whole.append(head);
         t.seasons.forEach((s) => {
           const d = el("details"), sum = el("summary");
@@ -484,10 +497,14 @@
           s.files.forEach((f) => { const li = el("li", f.now ? "now-on" : null); li.append(el("b", null, f.name), el("span", "eta", f.text)); ul.append(li); });
           if (s.more) ul.append(el("li", "mut", tx("And {n} more.", { n: s.more })));
           d.append(ul);
-          whole.append(d);
+          const row = el("div", "season");
+          row.append(d);
+          if (s.first) row.append(firstButton(s.first, t.name + ", " + s.name));
+          whole.append(row);
         });
         return whole;
       }));
+      if (pressed) { const b = $$("[data-body]", box).find((x) => x.dataset.body === pressed); if (b) b.focus({ preventScroll: true }); }
       if (focus) { const d = $$("details", box).find((x) => x.dataset.key === focus); if (d) d.firstElementChild.focus({ preventScroll: true }); }
     });
   }

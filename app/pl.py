@@ -728,8 +728,8 @@ TEXTS = {
     "(chosen)": "(wybrany)",
     "And {jobs} more.": "I jeszcze {jobs}.",
     "The queue is empty": "Kolejka jest pusta",
-    "The queue doesn't survive a restart of the program, but scheduled scans and checks come back by themselves.":
-        "Kolejka nie przetrwa restartu programu, a skany i sprawdzenia z harmonogramu wrócą same.",
+    "After a restart the checks go on by themselves. Fixes, downloads, translations and cutting CC don't: you have to click them again.":
+        "Po restarcie sprawdzenia ruszą dalej same. Napraw, pobrań, tłumaczeń i wycinania CC program nie wznawia: trzeba je kliknąć jeszcze raz.",
     "First steps": "Pierwsze kroki",
     "Skip": "Pomiń",
     "Steps": "Kroki",
@@ -929,6 +929,12 @@ TEXTS = {
     "undone": "cofnięte",
     "backup deleted": "kopia usunięta",
     "Clicked by you": "Kliknięte przez Ciebie",
+    "Many files at once": "Dużo plików naraz",
+    "They come after single clicks, whatever the schedule and the pause say.": "Idą po pojedynczych kliknięciach, bez względu na harmonogram i wstrzymanie.",
+    "First": "Najpierw",
+    "Do this before the other big orders": "Zrób to przed innymi dużymi zleceniami",
+    "Part of it waits for the working hours. It will start now, and the disks will wake up. Go on?": "Część czeka na godziny pracy. Ruszy od razu i obudzi dyski. Kontynuować?",
+    "Goes first, jobs moved: {n}": "Idzie najpierw, przesunięte zadania: {n}",
     "They go first, whatever the schedule and the pause say.": "Idą pierwsze, bez względu na harmonogram i wstrzymanie.",
     "Reading titles and files from Sonarr and Radarr and looking for changes on the disk. On schedule.":
         "Odczyt tytułów i plików z Sonarra i Radarra oraz szukanie zmian na dysku. Według harmonogramu.",
@@ -1117,6 +1123,8 @@ TEXTS = {
 
 # Sentences kept in the database in English (say() in the code)
 MESSAGES = {
+    "Checks go on after a restart": "Sprawdzenia idą dalej po restarcie",
+    "Waiting in the queue: {n}. Fixes, downloads and other changes don't start again on their own.": "Czeka w kolejce: {n}. Naprawy, pobrania i inne zmiany nie ruszają ponownie same.",
     "Nothing was changed. Listen to these subtitles: a small difference may not bother you.": "Nic nie zmieniono. Posłuchaj tych napisów: mała różnica może Ci nie przeszkadzać.",
     "The correction of those subtitles didn't check out, so nothing was changed here, either.": "Poprawka tamtych napisów się nie sprawdziła, więc tu też nic nie zmieniono.",
     "Bazarr can't ask some subtitle providers at the moment ({names}). Napisync tries again tomorrow.": "Bazarr nie może teraz pytać części dostawców napisów ({names}). Napisync spróbuje jutro.",

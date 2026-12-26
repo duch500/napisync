@@ -947,7 +947,7 @@ with TestClient(app, base_url="http://localhost") as c:
     engine.enqueue("check", "sonarr", 104)
     st = c.get("/api/tasks", headers=H).json()
     lanes = {l["lane"]: l for l in st["lanes"]}
-    gens = [j for j in lanes["urgent"]["jobs"] if j["gen"]]
+    gens = [j for j in lanes["many"]["jobs"] if j["gen"]]      # two at once: a big order
     check(st["queued"] == 3 and len(gens) == 2 and "Test Show S01E02" in gens[0]["label"],
           f"Tasks lists what's queued -> {[j['label'] for l in st['lanes'] for j in l['jobs']]}")
     page = c.get("/tasks").text
@@ -959,7 +959,7 @@ with TestClient(app, base_url="http://localhost") as c:
     chk = lanes["light"]["jobs"][0]
     c.post("/api/tasks/next", headers=H, json={"id": chk["id"]})
     st = c.get("/api/tasks", headers=H).json()
-    check(st["lanes"][0]["jobs"][0]["id"] == chk["id"], "Run next puts a check at the front")
+    check(st["lanes"][0]["lane"] == "urgent" and st["lanes"][0]["jobs"][0]["id"] == chk["id"], "Run next puts a check at the front")
     c.post("/api/tasks/cancel", headers=H, json={"ids": [gens[0]["id"]]})
     f2 = fstat(2)
     check(engine.queue_size() == 2 and f2["status"] == before[2],

@@ -132,7 +132,7 @@ with TestClient(app, base_url="http://localhost") as c:
     films = [film() for _ in range(4)]
     b.offers = [offer("a")]
     post("/api/files/human", app="radarr", ids=films)
-    check([q[0] for q in queued()] == ["urgent"] * 2, f"what you click goes first, whatever the hour -> {queued()}")
+    check([q[0] for q in queued()] == ["many"] * 2, f"several at once are a big order: whatever the hour, but after single clicks -> {queued()}")
     T.drain()
     check(sum("Ludzki przekład" in text(i) for i in films) == 2 and waiting() == films[2:], "two today, two stay on the list")
     settings.set("bazarr_daily_limit", 20)
@@ -156,12 +156,14 @@ with TestClient(app, base_url="http://localhost") as c:
     post("/api/files/human", app="radarr", ids=films)
     r = post("/api/files/human-off", app="radarr", ids=films[:1], lang="pol").json()
     check(r["deleted"] == 1 and waiting() == films[1:] and len(queued()) == 2, f"one removed: from the list and the queue -> {waiting()}, {queued()}")
-    jid = engine.snapshot()[0][1][0][0]
+    post("/api/files/human", app="radarr", ids=films[2:], lang="pol")
+    check([q[0] for q in queued()] == ["urgent", "many"] and queued()[0][3] == films[2], f"one of them clicked alone goes first -> {queued()}")
+    jid = engine.snapshot()[1][1][0][0]
     post("/api/tasks/cancel", ids=[jid])
     check(waiting() == films[2:], "removed on Tasks: it doesn't come back tomorrow")
     settings.set("bazarr_daily_limit", 1)
     post("/api/files/human", app="radarr", ids=films)
-    post("/api/tasks/cancel", lane="urgent")
+    post("/api/tasks/cancel", lane="many" if queued()[0][0] == "many" else "urgent")
     engine.see_to_awaiting()
     check(not waiting() and not queued(), "the whole group removed: the others don't move up")
     post("/api/files/human", app="radarr", ids=films)

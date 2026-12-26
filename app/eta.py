@@ -75,7 +75,7 @@ class Forecast:
         with self._lock:
             lanes = e.snapshot(None)
             now = (e.current, e.current_since)
-            sign = (now, e.paused, tuple(e.offline), len(e.parked), tuple((n, total, jobs[0][0] if jobs else 0, jobs[-1][0] if jobs else 0) for n, jobs, total in lanes))
+            sign = (now, e.paused, tuple(e.offline), len(e.parked), tuple((at, len(which)) for at, which in list(e.hurried.items())), tuple((n, total, jobs[0][0] if jobs else 0, jobs[-1][0] if jobs else 0) for n, jobs, total in lanes))
             if not fresh and sign == self._seen and time.monotonic() - self._at < FRESH:
                 return self._told
             self._told = self._count(lanes, now)
@@ -97,18 +97,21 @@ class Forecast:
         return self._files
 
     def _spread(self, lanes, current):
-        """Checking a whole title is one job that turns into one per file: count them from the start."""
+        """Checking a whole title is one job that turns into one per file: count them from the start, where they'll be put."""
         jobs = {name: [job for _, job in jobs] for name, jobs, _ in lanes}
         there = {job[:3] for queued in jobs.values() for job in queued} | ({current[:3]} if current else set())
         for lane, job in [("now", current)] * bool(current) + [(n, j) for n in jobs for j in list(jobs[n])]:
             if job[0] not in ("survey_item", "survey_now"):
                 continue
-            to, name = ("urgent", "check_now") if job[0] == "survey_now" else ("light", "check")
-            for r in db.q("SELECT file_id FROM files WHERE app=? AND item_id=? ORDER BY file_id", job[1:3]):
+            rows = db.q("SELECT file_id, season FROM files WHERE app=? AND item_id=? ORDER BY file_id", job[1:3])
+            to, name = ("many" if len(rows) > 1 else "urgent", "check_now") if job[0] == "survey_now" else ("light", "check")
+            hurried, ahead = self.engine.hurried.get(job[1:3], ()), []
+            for r in rows:
                 one = (name, job[1], r["file_id"])
                 if one not in there:
                     there.add(one)
-                    jobs[to].append(one)
+                    (ahead if None in hurried or r["season"] in hurried else jobs[to]).append(one)
+            jobs["many"][:0] = ahead
         return jobs
 
     def _count(self, lanes, now):
@@ -146,9 +149,11 @@ class Forecast:
                 yield ("item", job[1], item)
                 yield ("season", job[1], item, season)
 
-        def tell(job, stuck=None):
+        def tell(job, stuck=None, lane="urgent"):
             for s in scopes(job):
-                o = out.setdefault(s, {"files": set(), "now": False})
+                o = out.setdefault(s, {"files": set(), "now": False, "back": False, "hours": False})
+                o["back"] |= lane in ("many", "sync", "light")        # it could go sooner
+                o["hours"] |= lane in ("sync", "light")
                 o.update(clock, stuck=stuck or clock["stuck"], now=o["now"] or job is current)
                 if kind(job) in LONG and job[0] not in ITEM + OTHER:        # clips and the like don't make a file undone
                     o["files"].add(tuple(job[1:3]))
@@ -182,7 +187,7 @@ class Forecast:
                     clock["stuck"] = "paused" if e.paused else "never"
                     for n in e.LANES:
                         for job in ahead[n]:
-                            tell(job)
+                            tell(job, lane=n)
                     break
                 clock["closed"], clock["at"] = True, (clock["at"] // STEP + 1) * STEP
                 continue
@@ -196,7 +201,7 @@ class Forecast:
                 rest[lane] = t - part
                 continue
             ahead[lane].popleft()
-            tell(job)
+            tell(job, lane=lane)
         for job in parked:
             tell(job, "away")
 
@@ -224,10 +229,20 @@ class Forecast:
     PLAN = 100       # episodes named at most
 
     def plan(self, only=None):
-        """[{key, name, url, text, seasons: [{key, name, text, files: [{name, text, now}], more}]}]: the titles in the queue, the one
-        that's done first at the top. only: (app, item id)."""
+        """[{key, name, url, text, first, seasons: [{key, name, text, first, files: [{name, text, now}], more}]}]: the titles in the
+        queue, the one that's done first at the top. only: (app, item id). first: what the button "First" sends, None: no button."""
         told, now, room, out = self.look(), settings.local_now(), self.PLAN, []
-        titles = sorted((s for s in told if s[0] == "item" and only in (None, s[1:])), key=lambda s: (not told[s]["now"], told[s]["at"]))
+        titles = sorted((s for s in told if s[0] == "item"), key=lambda s: (not told[s]["now"], told[s]["at"]))
+        front = titles[:1]
+        titles = [s for s in titles if only in (None, s[1:])]
+        shut = self.engine.paused or not settings.checks_allowed(now)
+
+        def first(o, app, item, season=None):
+            if not o["back"]:
+                return None
+            ask = i18n.t("Part of it waits for the working hours. It will start now, and the disks will wake up. Go on?") if o["hours"] and shut else ""
+            return {"body": {"app": app, "item_id": item, "season": season}, "ask": ask}
+
         places = dict(self._files)
         files = {}
         for s in told:
@@ -235,17 +250,19 @@ class Forecast:
                 files.setdefault((s[1], *places[s[1:]]), []).append(s)
         for _, app, item in titles[:30]:
             r = db.q1("SELECT title FROM items WHERE app=? AND item_id=?", (app, item)) or {}
-            t = {"key": f"{app}-{item}", "name": r.get("title") or "?", "url": f"/item/{app}/{item}", "text": self._text(("item", app, item), told["item", app, item], now), "seasons": []}
+            t = {"key": f"{app}-{item}", "name": r.get("title") or "?", "url": f"/item/{app}/{item}", "text": self._text(("item", app, item), told["item", app, item], now),
+                 "first": None if ("item", app, item) in front else first(told["item", app, item], app, item), "seasons": []}
             out.append(t)
             if app != "sonarr":
                 continue
             mine = {s[3]: told[s] for s in told if s[:3] == ("season", app, item)}
-            for season, o in sorted(mine.items(), key=lambda x: (not x[1]["now"], x[1]["at"])):
+            for i, (season, o) in enumerate(sorted(mine.items(), key=lambda x: (not x[1]["now"], x[1]["at"]))):
                 fs = sorted(files.get((app, item, season), []), key=lambda s: (not told[s]["now"], told[s]["at"]))
                 shown, room = fs[:max(0, room)], room - len(fs)
                 labels = {x["file_id"]: x["label"] for x in db.q(
                     f"SELECT file_id, label FROM files WHERE app=? AND file_id IN ({','.join('?' * len(shown))})", (app, *(s[2] for s in shown)))} if shown else {}
                 t["seasons"].append({"key": f"{app}-{item}-{season}", "name": i18n.t("Season ") + str(season) if season else i18n.t("Specials"), "text": self._text(("season",), o, now),
+                                     "first": first(o, app, item, season) if len(mine) > 1 and (i or ("item", app, item) not in front) else None,
                                      "files": [{"name": labels.get(s[2]) or "?", "text": self._text(s, told[s], now), "now": told[s]["now"]} for s in shown],
                                      "more": len(fs) - len(shown)})
         return out
