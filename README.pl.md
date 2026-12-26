@@ -4,6 +4,8 @@
 
 [English](README.md) | **Polski**
 
+**[Instrukcja: co robi każdy przycisk](docs/INSTRUKCJA.md)** | [Instalacja](docs/INSTALACJA.md) | [Co nowego (po angielsku)](CHANGELOG.md)
+
 Napisync sprawdza, czy napisy w bibliotece Sonarra i Radarra pasują do dźwięku. Pokazuje, co się nie zgadza, poprawia czasy po kliknięciu, a gdy nie ma pewności, daje Ci do oceny krótkie klipy. To aplikacja w przeglądarce, którą uruchamiasz u siebie, w jednym kontenerze Dockera.
 
 > [!CAUTION]
@@ -113,9 +115,24 @@ docker compose up -d
 
 To, co klikniesz, rusza od razu. Praca w tle odbywa się tylko od 10:00 do 19:00, chyba że wybierzesz inne godziny.
 
-[Instrukcja obsługi](docs/INSTRUKCJA.md) wyjaśnia każdy przycisk i każde ustawienie. Ten sam tekst jest w programie, pod „Pomoc”.
-
 [Instrukcja instalacji](docs/INSTALACJA.md) opisuje zapis w bibliotece, webhooki, reverse proxy, Bazarra, Jellyfina, aktualizacje i [typowe problemy](docs/INSTALACJA.md#typowe-problemy).
+
+## Instrukcja: każdy przycisk i każda funkcja
+
+**[Instrukcja](docs/INSTRUKCJA.md)** opisuje przy każdym przycisku, co robi, kiedy się pojawia, czy zmienia pliki, czy budzi dyski i jak to cofnąć, a przy każdym ustawieniu, co zmienia i jaką wartość wybrać. Ten sam tekst jest w programie, pod „Pomoc”, razem z wyszukiwarką.
+
+| Chcę wiedzieć | Rozdział |
+|---|---|
+| od czego zacząć i czym jest dry run | [Od czego zacząć](docs/INSTRUKCJA.md#ch-start) |
+| co znaczy „Rozjechane” albo „Do oceny” | [Co znaczą stany](docs/INSTRUKCJA.md#ch-states) |
+| co robią przyciski biblioteki | [Lista seriali i filmów](docs/INSTRUKCJA.md#ch-library) |
+| co robią „Sprawdź”, „Napraw” i „Więcej” | [Strona tytułu](docs/INSTRUKCJA.md#ch-title) |
+| jak ocenić i przesunąć napisy ze słuchu | [Ocena na klipach](docs/INSTRUKCJA.md#ch-review) |
+| jak cofnąć zmianę | [Historia i cofanie](docs/INSTRUKCJA.md#ch-history) |
+| dlaczego coś czeka | [Zadania](docs/INSTRUKCJA.md#ch-tasks) |
+| jak zdobyć inne napisy albo tłumaczenie | [Bazarr](docs/INSTRUKCJA.md#ch-bazarr) |
+| co zrobić z CC w obrazie | [CC w obrazie](docs/INSTRUKCJA.md#ch-cc) |
+| co zmienia dane ustawienie | [Ustawienia, dział po dziale](docs/INSTRUKCJA.md#ch-settings) |
 
 ## Pomoc i zgłoszenia
 

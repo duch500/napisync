@@ -2,7 +2,17 @@
 
 ## Napisync 1.1.0 (in progress)
 
-The database gets two new columns, after a copy of it is made. Version 1.0 can't open the new one: to go back, put the copy from `backups` back as well. No new variables in `.env`.
+In short, compared with 1.0.1:
+
+- Much less waiting: files that haven't changed aren't measured again, and a single click goes before big orders
+- Choose episodes and seasons, then check or fix only those; or fix one language only
+- A manual of every button and setting, in the program and [on GitHub](docs/MANUAL.md)
+- The language of CC in the picture, and “Ignore the CC”
+- Clearer about Bazarr: who translates, what is missing there, and when it has changed a file meanwhile
+
+[All changes in the code since 1.0.1](https://github.com/duch500/napisync/compare/v1.0.1...v1.1.0)
+
+**Before the update:** make a copy of the data folder. The database gets two new columns, after a copy of it is made. Version 1.0 can't open the new one: to go back, put the copy from `backups` back as well. No new variables in `.env`.
 
 Queue:
 
@@ -20,7 +30,6 @@ Checking and fixing:
 - When the original language isn't on your list, but its subtitles are there, Napisync listens to them all the same and compares the others with them. That makes results certain that weren't before. Those subtitles get no result and are never changed
 - “Fix the certain ones” can do one language only. When more than one has certain ones, the button of a season, of a title and of a selection in the library opens a list: all languages, or one of them, each with its number of files. The other languages stay as they are, also when automatic fixing is on
 - When subtitles have the same times as those in another language and only they are fixed, the sound is asked about the correction. Until now, “Fix” at such a file compared the two languages with each other, which always agreed
-
 - “Select” on the page of a series: choose single episodes or whole seasons, then “Check the selected” or “Fix the selected”. Checking leaves out what hasn't changed. Fixing measures the episodes that haven't been measured yet, corrects what is certainly out of sync and leaves the doubtful ones for you
 
 CC in the picture:
@@ -31,7 +40,6 @@ CC in the picture:
 Bazarr:
 
 - “Translate from English” says who will translate: Google Translate, Gemini or Lingarr, whichever is chosen in Bazarr. When Gemini has no key there, or Lingarr no address, a window says where to set it and nothing is ordered. Napisync doesn't keep the key, or ask for it
-
 - When another program changes the subtitles while Napisync is replacing them (Bazarr correcting the times by itself, for example), the page says so and the file waits to be checked. Until now it said that the subtitles stayed as they were
 - “Last attempt” goes away once the subtitles have been fixed
 - When Bazarr has nothing better, subtitles that were only out of sync or in doubt go back to that state and can still be fixed. Until now they became “Can't be fixed”

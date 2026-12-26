@@ -4,6 +4,8 @@
 
 **English** | [Polski](README.pl.md)
 
+**[Manual: what every button does](docs/MANUAL.md)** | [Installation](docs/INSTALL.md) | [What's new](CHANGELOG.md)
+
 Napisync checks whether the subtitles in your Sonarr and Radarr library are in sync with the audio. It shows what is off, fixes the timing when you click, and gives you short clips to judge when it isn't sure. It is a web app that you run yourself, in one Docker container.
 
 > [!CAUTION]
@@ -111,9 +113,24 @@ docker compose up -d
 
 What you click runs right away. Work in the background runs only from 10:00 to 19:00, unless you choose other hours.
 
-The [manual](docs/MANUAL.md) explains every button and every setting. The same text is in the program, under “Help”.
-
 The [installation guide](docs/INSTALL.md) covers writing to the library, webhooks, a reverse proxy, Bazarr, Jellyfin, updates and [common problems](docs/INSTALL.md#common-problems).
+
+## Manual: every button and function
+
+The **[manual](docs/MANUAL.md)** says about every button what it does, when it shows, whether it changes files, whether it wakes the disks and how to undo it, and about every setting what it changes and which value to choose. The same text is in the program, under “Help”, with a search box.
+
+| I want to know | Chapter |
+|---|---|
+| where to begin, and what dry run is | [Where to begin](docs/MANUAL.md#ch-start) |
+| what “Out of sync” or “Needs review” means | [What the states mean](docs/MANUAL.md#ch-states) |
+| what the buttons of the library do | [The list of series and movies](docs/MANUAL.md#ch-library) |
+| what “Check”, “Fix” and “More” do | [The page of a title](docs/MANUAL.md#ch-title) |
+| how to judge and shift subtitles by ear | [Reviewing with clips](docs/MANUAL.md#ch-review) |
+| how to undo a change | [History and undoing](docs/MANUAL.md#ch-history) |
+| why something waits | [Tasks](docs/MANUAL.md#ch-tasks) |
+| how to get other subtitles or a translation | [Bazarr](docs/MANUAL.md#ch-bazarr) |
+| what to do about CC in the picture | [CC in the picture](docs/MANUAL.md#ch-cc) |
+| what a setting changes | [Settings, section by section](docs/MANUAL.md#ch-settings) |
 
 ## Help and reports
 
