@@ -33,6 +33,7 @@
       {{ nav('/activity', _('Activity'), 'act', 0, path.startswith('/activity')) }}
       {{ nav('/settings', _('Settings'), 'set', 0, path.startswith('/settings')) }}
       {{ nav('/logs', _('Logs'), 'log', 0, path.startswith('/logs')) }}
+      {{ nav('/help', _('Help'), 'help', 0, path.startswith('/help')) }}
     </div>
     <div class="stat" data-live="stat">
       {% macro conn(name, on) %}<div><span>{{ name }}</span>{% if on %}<span class="g">{{ _('● Connected') }}</span>{% else %}<a href="/settings#con">{{ _('Set up') }}</a>{% endif %}</div>{% endmacro %}

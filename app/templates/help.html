@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}{{ _('Help') }}{% endblock %}
+{% block content %}
+<h1>{{ _('Help') }}</h1>
+<p class="mut">{{ _('What every button and every setting does.') }}</p>
+<div class="hfind" role="search"><input type="search" id="hfind" placeholder="{{ _('Search the manual') }}" aria-label="{{ _('Search the manual') }}" autocomplete="off" aria-controls="hfound"></div>
+<div class="card" id="hfound" hidden><p role="status" id="hcount"></p><ol></ol></div>
+<div class="manual" id="manual">
+<div class="card toc" role="navigation" aria-label="{{ _('Contents') }}"><h2>{{ _('Contents') }}</h2><ol>{% for c in chapters %}<li><a href="#{{ c.anchor }}">{{ c.title }}</a></li>{% endfor %}</ol>
+<button type="button" class="btn sm" data-toggle-all="details.entry">{{ _('Expand all') }}</button></div>
+{% for c in chapters %}<section class="card" aria-labelledby="{{ c.anchor }}"><h2 id="{{ c.anchor }}" tabindex="-1">{{ c.n }}. {{ c.title }}</h2>
+{{ c.intro|safe }}
+{% for g in c.groups %}<h3{% if g.anchor %} id="{{ g.anchor }}"{% endif %}>{{ g.title }}</h3>
+{{ g.intro|safe }}
+{% for e in g.entries %}<details class="entry" id="{{ e.anchor }}"><summary>{{ e.title }}</summary><div class="said">{{ e.text|safe }}</div></details>
+{% endfor %}{% endfor %}
+<p class="up"><a href="#manual">{{ _('To the contents') }}</a></p></section>
+{% endfor %}</div>
+{% endblock %}
+{% block script %}<script src="/static/help.js?v={{ version }}"></script>{% endblock %}

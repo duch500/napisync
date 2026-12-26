@@ -1,10 +1,11 @@
-{% extends "base.html" %}{% from "_macros.html" import ic %}{% from "_fields.html" import lab, tog, inp, sel, area with context %}
+{% extends "base.html" %}{% from "_macros.html" import ic %}{% from "_fields.html" import hlp, lab, tog, inp, sel, area with context %}
 {% block title %}{{ _('Settings') }}{% endblock %}
-{% macro act(name, help='') %}<div class="f"><div><b>{{ name }}</b>{% if help %}<small>{{ help }}</small>{% endif %}</div><div class="row">{{ caller() }}</div></div>{% endmacro %}
+{% macro act(name, help='', key='') %}<div class="f"><div><b>{{ name }}</b>{% if key %}{{ hlp(key, name) }}{% endif %}{% if help %}<small>{{ help }}</small>{% endif %}</div><div class="row">{{ caller() }}</div></div>{% endmacro %}
 {% macro copyfield(name, value) %}{% call act(name) %}<div class="row" style="flex-wrap:nowrap;width:100%"><input readonly value="{{ value }}" aria-label="{{ name }}"><button type="button" class="btn" data-copy>{{ _('Copy') }}</button></div>{% endcall %}{% endmacro %}
 {% set SECS = [('look',_('Appearance and language')),('pol',_('Fixing')),('lang',_('Subtitle languages')),('con',_('Connections')),('time',_('Schedule')),('meas',_('Measuring and clips')),('back',_('Backups')),('not',_('Notifications')),('sec',_('Security')),('diag',_('Diagnostics')),('about',_('About'))] %}
 {% block content %}
 <div class="row"><h1>{{ _('Settings') }}</h1><button class="btn pri push" type="button" id="save-settings">{{ _('Save') }}</button></div>
+<p class="asks"><a href="/help#ch-settings">{{ _('What do these buttons do?') }}</a></p>
 <input type="search" id="find" placeholder="{{ _('Search settings') }}" aria-label="{{ _('Search settings') }}" style="width:100%;max-width:420px">
 <form id="settings" class="sets">
 <div class="menu" role="navigation" aria-label="{{ _('Settings sections') }}">{% for k, n in SECS %}<a href="#{{ k }}">{{ n }}</a>{% endfor %}</div>
@@ -14,8 +15,8 @@
 <div class="card" data-sec="look"><h2>{{ _('Appearance and language') }}</h2>
   <p class="mut">{{ _('The theme and animations are remembered in this browser and work right away.') }}</p>
   {{ sel('ui_language', _('Language of the pages'), UI.items(), _('Also of notifications and the weekly report. Changes after you save.')) }}
-  <div class="f"><div><label for="theme">{{ _('Theme') }}</label></div><select id="theme">{% for v, n in (('',_('System')),('light',_('Light')),('dark',_('Dark'))) %}<option value="{{ v }}" {{ 'selected' if v == theme }}>{{ n }}</option>{% endfor %}</select></div>
-  <div class="f t"><div><label for="moves">{{ _('Animations') }}</label><small>{{ _('Smooth transitions, sliding menu and moving buttons. Your system\'s “reduce motion” setting always switches them off.') }}</small></div><span class="sw"><input type="checkbox" id="moves" {{ 'checked' if not still }}><i></i></span></div></div>
+  <div class="f"><div><label for="theme">{{ _('Theme') }}</label>{{ hlp('theme', _('Theme')) }}</div><select id="theme">{% for v, n in (('',_('System')),('light',_('Light')),('dark',_('Dark'))) %}<option value="{{ v }}" {{ 'selected' if v == theme }}>{{ n }}</option>{% endfor %}</select></div>
+  <div class="f t"><div><label for="moves">{{ _('Animations') }}</label>{{ hlp('moves', _('Animations')) }}<small>{{ _('Smooth transitions, sliding menu and moving buttons. Your system\'s “reduce motion” setting always switches them off.') }}</small></div><span class="sw"><input type="checkbox" id="moves" {{ 'checked' if not still }}><i></i></span></div></div>
 
 <div class="card" data-sec="pol"><h2>{{ _('Writing') }}</h2>
   {{ tog('dry_run', 'Dry run', _('Only checks and shows what it would change. Nothing is written until you switch this off.')) }}
@@ -35,7 +36,7 @@
   {{ inp('bazarr_candidates', _('How many subtitles to try per file'), 'number') }}
   {{ inp('bazarr_daily_limit', _('Downloads per day'), 'number', _('Subtitle providers have limits, OpenSubtitles about 20 a day.')) }}</div>
 
-<div class="card" data-sec="lang"><h2>{{ _('Checked languages') }}</h2>
+<div class="card" data-sec="lang"><h2>{{ _('Checked languages') }}{{ hlp('languages', _('Checked languages')) }}</h2>
   <p class="mut">{{ _('As many as you like. Each language has its own result. The first two are always measured against the audio, further ones are first compared with those already checked.') }}</p>
   {% if s.subtitle_language_from_env %}<p class="y">{{ _('The first language is set in the .env file.') }}</p>{% endif %}
   <div id="langs">{% for c in wanted %}<div class="set" data-lang="{{ c }}"><input type="hidden" name="languages" value="{{ c }}"><div><b>{{ c|langname|capitalize }}</b></div><button class="btn" type="button" data-up aria-label="{{ _('Move up: {x}', x=(c|langname)) }}">{{ ic('up') }}</button><button class="btn" type="button" data-del aria-label="{{ _('Remove: {x}', x=(c|langname)) }}">{{ ic('x') }}{{ _('Remove') }}</button></div>{% endfor %}</div>
@@ -68,12 +69,12 @@
 <div class="card" data-sec="con"><h2>{{ _('Webhooks') }}</h2><p class="mut">{{ _('New files join the queue without waiting for a scan. In Sonarr and Radarr: Settings → Connect → Webhook, tick On File Import and On File Upgrade.') }}</p>
   {{ copyfield(_('Address for Sonarr'), base_url ~ '/api/webhook/sonarr') }}
   {{ copyfield(_('Address for Radarr'), base_url ~ '/api/webhook/radarr') }}
-  {% call act(_('Webhook token'), _('Switch on Show Advanced and add an X-Webhook-Token header with this value under Headers. The token is shown only once. ') ~ (_('A token is set.') if s.webhook_token else _('There is no token yet, so webhooks are refused.'))) %}
+  {% call act(_('Webhook token'), _('Switch on Show Advanced and add an X-Webhook-Token header with this value under Headers. The token is shown only once. ') ~ (_('A token is set.') if s.webhook_token else _('There is no token yet, so webhooks are refused.')), 'hook-token') %}
     <div class="row" id="hook-row" style="flex-wrap:nowrap;width:100%" hidden><input class="mono" id="hook-token" readonly aria-label="{{ _('Webhook token') }}"><button type="button" class="btn" data-copy="#hook-token">{{ _('Copy') }}</button></div>
     <button type="button" class="btn" id="new-hook" data-again="{{ 1 if s.webhook_token else 0 }}">{{ _('Create a new token') if s.webhook_token else _('Create a token') }}</button>{% endcall %}</div>
 
 <div class="card" data-sec="time"><h2>{{ _('When to work in the background') }}</h2><p class="mut">{{ _('Scans, new files and the queue. A job that can\'t finish in time stops and waits. The buttons of a single title always work.') }}</p>
-  <div class="f"><div><b>{{ _('Days') }}</b></div><div class="days">{% for d in (_('Mon'),_('Tue'),_('Wed'),_('Thu'),_('Fri'),_('Sat'),_('Sun')) %}<label><input type="checkbox" name="check_days" value="{{ loop.index0 }}" aria-label="{{ d }}" {{ 'checked' if not s.check_days or loop.index0 in s.check_days }}><span>{{ d }}</span></label>{% endfor %}</div></div>
+  <div class="f"><div><b>{{ _('Days') }}</b>{{ hlp('check_days', _('Days')) }}</div><div class="days">{% for d in (_('Mon'),_('Tue'),_('Wed'),_('Thu'),_('Fri'),_('Sat'),_('Sun')) %}<label><input type="checkbox" name="check_days" value="{{ loop.index0 }}" aria-label="{{ d }}" {{ 'checked' if not s.check_days or loop.index0 in s.check_days }}><span>{{ d }}</span></label>{% endfor %}</div></div>
   {{ inp('check_hours', _('Hours'), help=_('For example 10-19 or 22-6. Empty: all day.'), ph=_('all day')) }}
   {% if features.GENERATE %}{{ inp('quiet_hours', _('Hours for generating subtitles'), help=_('For example 1-7. Empty: all day.'), ph=_('all day')) }}{% endif %}
   {{ sel('time_zone', _('Time zone'), zones(), _('The server\'s time now: {time}.', time=clock)) }}
@@ -115,19 +116,19 @@
 <div class="card" data-sec="not"><h2>{{ _('Weekly report') }}</h2>
   {{ tog('weekly_report', _('Send the report'), _('On Saturday at 19:00: what was fixed, what waits for review, what is missing. If the server was off then, the report comes once it starts, on Sunday at the latest.')) }}
   {% call act(_('Report right now'), _('Sends the current state to the saved addresses.')) %}<button type="button" class="btn" data-post="/api/settings/send-report">{{ _('Send the report now') }}</button>{% endcall %}</div>
-<div class="card" data-sec="not"><h2>{{ _('Messages about single files') }}</h2><p class="mut">{{ _('They come right away, after each such event. The weekly report doesn\'t depend on them.') }}</p>{% for k, n in events.items() if k != 'digest' and (k != 'generated' or features.GENERATE) %}
+<div class="card" data-sec="not"><h2>{{ _('Messages about single files') }}{{ hlp('notify_events', _('Messages about single files')) }}</h2><p class="mut">{{ _('They come right away, after each such event. The weekly report doesn\'t depend on them.') }}</p>{% for k, n in events.items() if k != 'digest' and (k != 'generated' or features.GENERATE) %}
   <div class="f t"><div><label for="ev-{{ k }}">{{ n }}</label></div><span class="sw"><input type="checkbox" id="ev-{{ k }}" name="notify_events" value="{{ k }}" {{ 'checked' if k in s.notify_events }}><i></i></span></div>{% endfor %}</div>
 
 <div class="card" data-sec="sec"><h2>{{ _('Login') }}</h2>
   {{ sel('auth_method', _('Login method'), (('forms',_('Form')),('basic',_('Browser window (Basic)')),('external',_('External (reverse proxy)'))), _('“External” switches off Napisync\'s own login: whoever reaches its port gets in. Only for a proxy that checks the user itself, with the port closed to everybody else.')) }}
   {{ sel('auth_required', _('Require login'), (('enabled',_('Always')),('disabled_for_local',_('Outside the local network'))), _('Without a login, every device in your network can change your files and settings.')) }}
   {{ inp('local_names', _('Names of the server'), help=_('Your own names Napisync is opened under, separated by commas. Without a login it opens only under an IP address, a local name such as nas or nas.lan, and the names given here.'), ph='napisync.example.com') }}</div>
-<div class="card" data-sec="sec"><h2>{{ _('Change the account') }}</h2>
+<div class="card" data-sec="sec"><h2>{{ _('Change the account') }}{{ hlp('cred-user', _('Change the account')) }}</h2>
   <div class="f"><div><label for="cred-user">{{ _('Username') }}</label></div><input id="cred-user" value="{{ username }}" autocomplete="username"></div>
   <div class="f"><div><label for="cred-current">{{ _('Present password') }}</label></div><input id="cred-current" type="password" autocomplete="current-password"></div>
   <div class="f"><div><label for="cred-pass">{{ _('New password') }}</label><small>{{ _('At least 8 characters. Other browsers will have to log in again.') }}</small></div><input id="cred-pass" type="password" autocomplete="new-password"></div>
   <div class="row"><button type="button" class="btn push" id="save-cred">{{ _('Change account') }}</button></div></div>
-<div class="card" data-sec="sec"><h2>{{ _('API key') }}</h2><p class="mut">{{ _('For scripts, in the X-Api-Key header. The full key is shown only once, right after you create a new one.') }}{% if s.api_key_from_env %} {{ _('Set by SUBARR_API_KEY.') }}{% endif %}</p>
+<div class="card" data-sec="sec"><h2>{{ _('API key') }}{{ hlp('api-key', _('API key')) }}</h2><p class="mut">{{ _('For scripts, in the X-Api-Key header. The full key is shown only once, right after you create a new one.') }}{% if s.api_key_from_env %} {{ _('Set by SUBARR_API_KEY.') }}{% endif %}</p>
   <div class="f" style="display:block"><div class="row" style="justify-content:flex-start"><input class="mono" id="api-key" readonly value="{{ s.api_key }}" aria-label="{{ _('API key') }}" style="max-width:360px">
   <button type="button" class="btn" id="copy-key" data-copy="#api-key" hidden>{{ _('Copy') }}</button>{% if not s.api_key_from_env %}<button type="button" class="btn" id="regen-key">{{ _('Create a new one') }}</button>{% endif %}</div></div></div>
 
@@ -142,3 +143,4 @@
 <p class="card" id="nothing" hidden>{{ _('There is no such setting.') }}</p>
 </div></form>
 {% endblock %}
+{% block script %}<script src="/static/help.js?v={{ version }}"></script>{% endblock %}

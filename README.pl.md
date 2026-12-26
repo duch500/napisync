@@ -113,6 +113,8 @@ docker compose up -d
 
 To, co klikniesz, rusza od razu. Praca w tle odbywa się tylko od 10:00 do 19:00, chyba że wybierzesz inne godziny.
 
+[Instrukcja obsługi](docs/INSTRUKCJA.md) wyjaśnia każdy przycisk i każde ustawienie. Ten sam tekst jest w programie, pod „Pomoc”.
+
 [Instrukcja instalacji](docs/INSTALACJA.md) opisuje zapis w bibliotece, webhooki, reverse proxy, Bazarra, Jellyfina, aktualizacje i [typowe problemy](docs/INSTALACJA.md#typowe-problemy).
 
 ## Pomoc i zgłoszenia

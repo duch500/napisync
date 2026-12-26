@@ -9,6 +9,12 @@ Queue:
 - “First” next to a title or a season on Tasks, and on the title's page, puts it before the other big orders
 - Checks that were waiting go on after a restart. Fixes, downloads, translations and cutting CC don't start again on their own
 
+Help:
+
+- A manual in the program, under “Help” in the menu: every button and every setting in plain words, in English and Polish, with a search box. It needs no internet
+- A small “?” next to every setting opens its description. “What do these buttons do?” on the pages of titles, reviews, tasks, history and settings leads to the right chapter
+- The same manual to read on GitHub: `docs/MANUAL.md` and `docs/INSTRUKCJA.md`
+
 Other:
 
 - A link to GitHub Sponsors in Settings, next to the author. Nothing in the program asks for money or is paid

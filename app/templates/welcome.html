@@ -32,4 +32,4 @@
   <div class="row">{% if before %}<a class="btn" href="?step={{ before }}">{{ _('Back') }}</a>{% endif %}<button class="btn pri push" id="next">{{ _('step|Next') }}</button></div>{% endif %}
 </form>
 {% endblock %}
-{% block script %}<script src="/static/welcome.js?v={{ version }}"></script>{% endblock %}
+{% block script %}<script src="/static/welcome.js?v={{ version }}"></script><script src="/static/help.js?v={{ version }}"></script>{% endblock %}

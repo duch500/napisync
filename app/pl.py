@@ -17,6 +17,17 @@ def _langs(m):
 
 # Pages, buttons, answers to a click
 TEXTS = {
+    "Help": "Pomoc",
+    "Help: {x}": "Pomoc: {x}",
+    "What do these buttons do?": "Co robią te przyciski?",
+    "What every button and every setting does.": "Co robi każdy przycisk i każde ustawienie.",
+    "Search the manual": "Szukaj w instrukcji",
+    "Contents": "Spis treści",
+    "To the contents": "Do spisu treści",
+    "Found: {n}": "Znaleziono: {n}",
+    "Nothing found. Try another word, or only its beginning.": "Nic nie znaleziono. Spróbuj innego słowa albo samego początku.",
+    "Open in the manual": "Otwórz w instrukcji",
+    "Close": "Zamknij",
     "The list is on the Tasks page.": "Lista jest na stronie Zadania.",
     "Human translations waiting their turn: {n}": "Ludzkie tłumaczenia na liście: {n}",
     "A human translation will be looked for. These subtitles stay until one fits.": "Napisync poszuka ludzkiego tłumaczenia. Te napisy zostają, dopóki nie znajdzie się pasujące.",
