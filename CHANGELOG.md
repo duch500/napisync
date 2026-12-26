@@ -1,6 +1,6 @@
 # Changelog
 
-## Napisync 1.1.0 (in progress)
+## Napisync 1.1.0a2
 
 In short, compared with 1.0.1:
 
@@ -10,7 +10,7 @@ In short, compared with 1.0.1:
 - The language of CC in the picture, and “Ignore the CC”
 - Clearer about Bazarr: who translates, what is missing there, and when it has changed a file meanwhile
 
-[All changes in the code since 1.0.1](https://github.com/duch500/napisync/compare/v1.0.1...v1.1.0)
+[All changes in the code since 1.0.1](https://github.com/duch500/napisync/compare/v1.0.1...v1.1.0a2)
 
 **Before the update:** make a copy of the data folder. The database gets two new columns, after a copy of it is made. Version 1.0 can't open the new one: to go back, put the copy from `backups` back as well. No new variables in `.env`.
 
