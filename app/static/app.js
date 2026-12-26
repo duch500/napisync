@@ -37,18 +37,19 @@
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 
   // ---------------------------------------------------------- "are you sure?" in our own window: resolves to true or false
+  // label null: nothing to decide, it only says something
   const BANG = "M12 8v5M12 16.5h.01M12 3a9 9 0 100 18 9 9 0 000-18", BIN = "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5";
   function ask(text, label, danger, more) {
     return new Promise((done) => {
-      const cut = text.search(/\?(\s|$)/) + 1, d = el("dialog", "dlg" + (danger ? " danger" : ""));
+      const tells = label === null, cut = text.search(tells ? /\.(\s|$)/ : /\?(\s|$)/) + 1, d = el("dialog", "dlg" + (danger ? " danger" : ""));
       const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), path = document.createElementNS(svg.namespaceURI, "path");
       svg.setAttribute("class", "i"); svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("aria-hidden", "true");
       path.setAttribute("d", danger ? BIN : BANG); svg.append(path);
       const mark = el("span", "mark"), h = el("h2", "", cut ? text.slice(0, cut) : text), rest = cut ? text.slice(cut).trim() : "";
-      const no = el("button", "btn", tx("Cancel")), yes = el("button", "btn pri", label || "OK"), acts = el("div", "acts");
+      const no = el("button", "btn", tells ? tx("Close") : tx("Cancel")), yes = el("button", "btn pri", label || "OK"), acts = el("div", "acts");
       mark.append(svg); h.id = "dlg-h"; no.type = yes.type = "button";
       d.setAttribute("role", "alertdialog"); d.setAttribute("aria-labelledby", "dlg-h");
-      acts.append(no, yes); d.append(mark, h);
+      acts.append(no, ...(tells ? [] : [yes])); d.append(mark, h);
       if (rest) { const p = el("p", "", rest); p.id = "dlg-p"; d.setAttribute("aria-describedby", "dlg-p"); d.append(p); }
       if (more) { d.classList.add("wide"); d.append(more); }
       d.append(acts);
@@ -62,7 +63,7 @@
       d.addEventListener("close", () => { done(sure); setTimeout(() => d.remove(), 400); });
       body.append(d);
       d.showModal();
-      (danger ? no : yes).focus();
+      (danger || tells ? no : yes).focus();
     });
   }
   // undoing: from which version to which
@@ -155,7 +156,16 @@
     const b = e.target.closest("[data-post],[data-bulk]");
     if (!b) return;
     e.preventDefault();
-    if (b.dataset.confirm && !(await ask(b.dataset.confirm, labelOf(b), "danger" in b.dataset))) return;
+    let question = b.dataset.confirm;
+    if (b.dataset.ask) {      // what the question should say, or why there's nothing to ask; no answer: the usual one
+      b.disabled = true;
+      let known = {};
+      try { known = await (await fetch(b.dataset.ask, { credentials: "same-origin", signal: AbortSignal.timeout(12000) })).json(); } catch (err) { /* the usual one */ }
+      b.disabled = false;
+      if (known.missing) { await ask(known.missing, null); return; }
+      question = known.confirm || question;
+    }
+    if (question && !(await ask(question, labelOf(b), "danger" in b.dataset))) return;
     if (b.dataset.back) {
       try { if (!(await askBack(b.dataset.back))) return; } catch (err) { toast(err.message, true); return; }
     }
@@ -391,7 +401,13 @@
   let saveTimer = null;
   const saveSoon = () => { clearTimeout(saveTimer); saveTimer = setTimeout(saveView, 150); };
   window.addEventListener("scroll", saveSoon, { passive: true });
-  document.addEventListener("toggle", (e) => { if (!e.target.classList.contains("tbmenu")) { saveSoon(); toggleLabels(); } }, true);
+  document.addEventListener("toggle", (e) => {
+    if (!e.target.classList.contains("tbmenu")) { saveSoon(); toggleLabels(); return; }
+    const box = $("div", e.target);       // it hangs from the button's right edge: near the left edge of a phone it would stick out
+    box.style.right = "";
+    const left = e.target.open ? box.getBoundingClientRect().left : 8;
+    if (left < 8) box.style.right = left - 8 + "px";
+  }, true);
   window.addEventListener("pagehide", saveView);
 
   function toggleLabels() {

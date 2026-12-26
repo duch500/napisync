@@ -9,6 +9,7 @@ Subarr uses Bazarr to replace a bad subtitle with a better human-made one before
   - translation: PATCH /api/subtitles                       (one subtitle file, or a track inside the video)
   - its queue:   GET  /api/system/jobs
   - providers:   GET  /api/providers                        (which of them rest, because a limit is used up)
+  - translator:  GET  /api/system/settings                  (which one is chosen; the answer has all its passwords in it, see translator())
 
 A download, the search after a blacklisting and a translation only join Bazarr's queue: the answer comes at once, the file
 later. So whoever orders one of them has to wait() for it.
@@ -334,6 +335,25 @@ class Bazarr:
         kind, key = self._kind(app)
         rows = (self._req("GET", kind, params={f"{key}[]": media_id}) or {}).get("data") or []
         return [s for s in (rows[0].get("subtitles") if rows else None) or [] if isinstance(s, dict)]
+
+    TRANSLATORS = {"google_translate": "Google Translate", "gemini": "Gemini", "lingarr": "Lingarr"}
+    NEEDS = {"gemini": ("gemini_keys", "gemini_key"), "lingarr": ("lingarr_url",)}     # any one of them; gemini_key: before 1.6
+
+    def translator(self):
+        """(which translator Bazarr is set to use, does it have what it needs), or None when that can't be told.
+        The answer holds every key and password Bazarr has. Only these two things ever leave this function: no part of the answer may
+        get into an exception, a log or the database. That something is filled in doesn't mean that it works."""
+        try:
+            said = self._req("GET", "system/settings", timeout=8)
+            section = {str(k).lower(): v for k, v in said["translator"].items()}
+            kind = section["translator_type"]
+            if kind not in self.TRANSLATORS:
+                return None
+            there = [section[k] for k in self.NEEDS.get(kind, ()) if k in section]
+            return kind, not there or any(str(x or "").strip() for v in there for x in (v if isinstance(v, list) else [v]))
+        except Exception as e:  # noqa: BLE001 - whatever it is, its message may quote the answer
+            log.info("couldn't ask Bazarr which translator it uses (%s)", e.__class__.__name__)
+            return None
 
     def translate(self, app, media_id, sub, code2):
         """Have one of subtitles() translated. The result is saved under the usual name, over whatever is there."""

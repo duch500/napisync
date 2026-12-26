@@ -228,6 +228,12 @@ TEXTS = {
     "A list from Bazarr, you choose": "Lista z Bazarra, wybierasz sam",
     "Translate the English subtitles in Bazarr? This is a machine translation, so the text may have mistakes. The current subtitles go to the backup and can be brought back. It may take a few minutes or longer.":
         "Przetłumaczyć angielskie napisy w Bazarrze? To tłumaczenie automatyczne, więc tekst może mieć błędy. Obecne napisy trafią do kopii i można je przywrócić. Może to potrwać kilka minut albo dłużej.",
+    "Translate the English subtitles in Bazarr with {translator}? This is a machine translation, so the text may have mistakes. The current subtitles go to the backup and can be brought back. It may take a few minutes or longer.":
+        "Przetłumaczyć angielskie napisy w Bazarrze przez {translator}? To tłumaczenie automatyczne, więc tekst może mieć błędy. Obecne napisy trafią do kopii i można je przywrócić. Może to potrwać kilka minut albo dłużej.",
+    "Bazarr has no key for Gemini. It is set to translate with Gemini, which needs an API key. In Bazarr open Settings, Providers, Translation and fill in “Gemini API keys”, or choose another translator there. In versions before 1.6.1 it's in Settings, Subtitles, under “Translating”.":
+        "W Bazarrze brakuje klucza do Gemini. Bazarr ma ustawione tłumaczenie przez Gemini, które wymaga klucza API. W Bazarrze otwórz Settings, Providers, Translation i uzupełnij pole „Gemini API keys” albo wybierz tam inny translator. W wersjach przed 1.6.1 jest to w Settings, Subtitles, w części „Translating”.",
+    "Bazarr has no address of Lingarr. It is set to translate with Lingarr, a program of its own. In Bazarr open Settings, Providers, Translation and fill in “Lingarr endpoint”, or choose another translator there. In versions before 1.6.1 it's in Settings, Subtitles, under “Translating”.":
+        "W Bazarrze brakuje adresu Lingarra. Bazarr ma ustawione tłumaczenie przez Lingarra, czyli osobny program. W Bazarrze otwórz Settings, Providers, Translation i uzupełnij pole „Lingarr endpoint” albo wybierz tam inny translator. W wersjach przed 1.6.1 jest to w Settings, Subtitles, w części „Translating”.",
     "Translate from English": "Przetłumacz z angielskiego",
     "Machine translation, through Bazarr": "Automatycznie, przez Bazarra",
     "The English ones have to be in sync first": "Najpierw angielskie muszą być zgodne",
@@ -781,6 +787,7 @@ TEXTS = {
     "Fix these fields: {fields}": "Popraw te pola: {fields}",
     "It didn't work (error {n})": "Nie udało się (błąd {n})",
     "Cancel": "Anuluj",
+    "Close": "Zamknij",
     "Now": "Teraz",
     "Comes back": "Wróci",
     "Bring back the undone version of the subtitles?": "Przywrócić cofniętą wersję napisów?",

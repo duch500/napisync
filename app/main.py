@@ -1184,6 +1184,24 @@ async def api_set_aside(request: Request):
     return {"ok": True}
 
 
+def translating():
+    """{"confirm": the question before a translation, "missing": what Bazarr lacks for it}, each only when it's known."""
+    kind, ready = bazarr.Bazarr().translator() or ("", True)
+    if not kind:
+        return {}
+    if ready:
+        return {"confirm": i18n.t("Translate the English subtitles in Bazarr with {translator}? This is a machine translation, so the text may have mistakes. The current subtitles go to the backup and can be brought back. It may take a few minutes or longer.", translator=bazarr.Bazarr.TRANSLATORS[kind])}
+    if kind == "gemini":
+        return {"missing": i18n.t("Bazarr has no key for Gemini. It is set to translate with Gemini, which needs an API key. In Bazarr open Settings, Providers, Translation and fill in “Gemini API keys”, or choose another translator there. In versions before 1.6.1 it's in Settings, Subtitles, under “Translating”.")}
+    return {"missing": i18n.t("Bazarr has no address of Lingarr. It is set to translate with Lingarr, a program of its own. In Bazarr open Settings, Providers, Translation and fill in “Lingarr endpoint”, or choose another translator there. In versions before 1.6.1 it's in Settings, Subtitles, under “Translating”.")}
+
+
+@app.get("/api/bazarr/translator")
+def api_translator():
+    """For the window that asks before a translation. Only reads, so in dry run, too."""
+    return translating() if bazarr.Bazarr().configured else {}
+
+
 @app.post("/api/bazarr/{action}")
 async def api_bazarr(request: Request, action: str):
     """For one subtitle: the list of what Bazarr has, one from that list (by its number: what it is stays here), a translation."""
@@ -1206,6 +1224,8 @@ async def api_bazarr(request: Request, action: str):
     if action == "translate":
         if at[2] == "eng":
             return JSONResponse({"error": i18n.t("Only translating from English into another language is possible.")}, 400)
+        if lacks := (await asyncio.to_thread(translating)).get("missing"):
+            return JSONResponse({"error": lacks}, 400)
         engine.enqueue("translate", *at)
         return {"ok": True}
     listed, n = engine.offers.get(at) or {"rows": []}, data.get("n")
