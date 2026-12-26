@@ -6,7 +6,10 @@
 
 Napisync checks whether the subtitles in your Sonarr and Radarr library are in sync with the audio. It shows what is off, fixes the timing when you click, and gives you short clips to judge when it isn't sure. It is a web app that you run yourself, in one Docker container.
 
-> **Start with dry run.** It is on by default: Napisync only checks and reports until you switch it off. Keep it off the open internet. Before 1.0 the project audited itself, with the help of AI; nobody from outside has audited it. More in [SECURITY.md](SECURITY.md).
+> [!CAUTION]
+> **Unaudited, your risk.** Code, tests and docs were written mostly by AI, the rest by the author, and tried on one home server. Before 1.0 the project audited itself, also with the help of AI; nobody from outside has audited it. Napisync changes files in your library: a mistake could damage subtitles, and “Cut CC” rewrites the video. Keep a backup of your own, and keep Napisync off the open internet. Read what you run. No warranty. More in [SECURITY.md](SECURITY.md).
+
+> **Start with dry run.** It is on by default: Napisync only checks and reports until you switch it off.
 
 | Library | One movie |
 |---|---|
