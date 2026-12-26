@@ -1503,10 +1503,10 @@ class Engine:
             self.look_for_cc(app, f)
 
     # ------------------------------------------------------------- results that still hold
-    def how(self, app, f, item):
+    def how(self, app, f, item, way=None):
         """Everything besides the files that a result depends on, as one short word."""
         c = cfg()
-        said = [sync.MEASURE, c.clips, c.min_clips, c.clip_seconds, c.tolerance, c.accept_late, c.accept_early, c.skip_edges, c.model,
+        said = [way or sync.MEASURE, c.clips, c.min_clips, c.clip_seconds, c.tolerance, c.accept_late, c.accept_early, c.skip_edges, c.model,
                 self.original_language(item), self.is_anime(item), self.dub_info(app, f).get("audio"),
                 *(settings.get(k) for k in ("home_language", "check_forced", "assume_untagged_sidecar", "trust_disc_subs", "anime_dub_tolerance"))]
         return hashlib.sha1(json.dumps(said).encode()).hexdigest()[:12]
@@ -1564,9 +1564,13 @@ class Engine:
                 continue
             elif v and v.get("mark"):
                 try:
-                    if v["mark"] == {"how": how, "of": self.inputs(local, code, original)}:
+                    if v["mark"].get("of") != self.inputs(local, code, original):
+                        continue
+                    if v["mark"].get("how") == how:
                         out.add(code)
                         sure = True
+                    elif any(v["mark"].get("how") == self.how(app, f, item, way) and sync.still_holds(v, way) for way in range(1, sync.MEASURE)):
+                        out.add(code)
                 except OSError:
                     continue
             elif not v and r["sig"] == sig:
@@ -1873,6 +1877,8 @@ class Engine:
                     if w["kind"] == "review" or (w.get("strong") and w.get("ref")):
                         self.apply_verdict(app, results.file(app, file_id), item, name, local, sig, src, sub, w, ch["info"]["duration"],
                                            False, report=not item.get("enabled"))
+                elif w.get("against") and not v.get("against"):       # still yours to decide, but now it says what speaks against it
+                    self._set(app, file_id, status="review", detail=w["detail"], verdict=json.dumps(w))
                 elif w["kind"] in ("in_sync",) + sync.FIXABLE and results.rows(app, file_id)[code]["status"] == "review":
                     self.apply_verdict(app, results.file(app, file_id), item, name, local, sig, src, sub, w, ch["info"]["duration"],
                                        False, report=not item.get("enabled"))
@@ -2177,6 +2183,11 @@ class Engine:
                 continue
             other = languages.name(code)
             w = sync.compare(ref, gap, sub, target, duration, cfg(), v["windows"])
+            against = sync.words_against(w, v["windows"], lambda gap: -v["accept"][0] <= gap <= v["accept"][1])
+            if against:
+                return {**v, "kind": "review", "firm": False, "against": code,
+                        "detail": say("{detail} The subtitles in another language ({other}) say these should be moved, but the words heard speak against it at {n} of {of} spots. So those may be the ones that are off.",
+                                      detail=v["detail"], other=other, n=against[0], of=against[1])}
             decided = w["kind"] in ("in_sync",) + sync.FIXABLE
             if code in self.strong and v["kind"] != "mismatch" and (w.get("part") or w["kind"] == "cut"):
                 theirs, left = self.whose(code, w)

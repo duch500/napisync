@@ -42,6 +42,22 @@ sync.MEASURE += 1
 check(run("check", n)[0] == heard, "a new version that measures in another way: measured again")
 sync.MEASURE -= 1
 run("check", n)
+
+# an update measures again only what it could see in another way
+now_, asis = sync.MEASURE, {}
+for old in (1, 2):
+    sync.MEASURE = old
+    fine, off = film(en=EN, pl=translated(EN)), film(en=EN, pl=translated(T.shifted(EN, 2.0)))
+    odd = film(en=EN, pl=translated(EN))
+    for k in (fine, off, odd):
+        run("check", k)
+    r = results.rows("radarr", odd)["pol"]
+    results.put("radarr", odd, "pol", status="review", verdict=json.dumps({**json.loads(r["verdict"]), "kind": "review"}))
+    sync.MEASURE = now_
+    asis = found(fine), found(off)
+    check(run("check", fine) == run("check", off) == (0, 0) and (found(fine), found(off)) == asis, f"measured in way {old}, in sync or evenly late: that still holds, nothing is listened to")
+    n_, w = run("check", odd)
+    check((n_ > 0 and w == 0) if old == 1 else n_ == 0, f"...one left to you: {'measured again, the good one beside it is not' if old == 1 else 'nothing new there, either'} -> {n_}, {w}")
 db.x("UPDATE items SET meta=? WHERE item_id=?", (json.dumps({"original_language": "French"}), n))
 was = found(n)
 run("check", n)
@@ -172,7 +188,7 @@ check(engine.take() == ("survey_now", "sonarr", 1, 2, True), "“from scratch”
 E_ = T.engine_mod.Engine
 CODE = [inspect.getsource(x) for x in (sync, content, asr.WhisperBackend.transcribe, E_.choose, E_.reference_audio, E_.not_applicable, E_.check_plan,
                                        E_.quick_check, E_.compare_languages, E_.heard_there, E_.whose, E_.blame, E_.run_check, E_.check_picture, E_.hear_original, E_.settle)]
-NOTED = (2, "b1b48e8f91a9")
+NOTED = (3, "80ef952dbc92")
 now = (sync.MEASURE, hashlib.sha1("".join(CODE).replace("\r\n", "\n").encode()).hexdigest()[:12])
 check(now == NOTED, f"the number of the way of measuring goes with the code -> {now}, noted here: {NOTED}")
 T.done()

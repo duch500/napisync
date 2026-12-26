@@ -1383,6 +1383,8 @@ MESSAGES = {
     "An error stopped this, see the logs.": "Przerwał to błąd, zajrzyj do logów.",
     "{app} gave an answer that makes no sense ({e}). Nothing was changed.": "{app} odpowiada bez sensu ({e}). Nic nie zmieniono.",
     "The picture subtitles couldn't be read from the video ({e}), so nothing is known about them. Napisync tries again with the next scan.": "Nie udało się odczytać napisów obrazkowych z filmu ({e}), więc nic o nich nie wiadomo. Napisync spróbuje przy następnym skanie.",
+    "{detail} The subtitles in another language ({other}) say these should be moved, but the words heard speak against it at {n} of {of} spots. So those may be the ones that are off.":
+        "{detail} Napisy w innym języku ({other}) wskazują, że te trzeba przesunąć. Usłyszane słowa przeczą temu w {n} z {of} miejsc, więc to raczej tamte są rozjechane.",
     "ffmpeg couldn't read the sound ({e}), so nothing is known about these subtitles. Napisync tries again with the next scan.": "ffmpeg nie mógł odczytać dźwięku ({e}), więc o tych napisach nic nie wiadomo. Napisync spróbuje ponownie przy następnym skanie.",
     "ffmpeg couldn't read the sound ({e}), so these subtitles weren't measured. Press “Check” later.": "ffmpeg nie mógł odczytać dźwięku ({e}), więc tych napisów nie zmierzono. Kliknij później „Sprawdź”.",
     "Choose at least one day.": "Wybierz co najmniej jeden dzień.",

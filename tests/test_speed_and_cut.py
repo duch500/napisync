@@ -162,6 +162,28 @@ for n, speed in ((1, PAL), (2, .9975)):
     v = sync.compare(sub_of(EN), 0.0, subs.load(f"{MEDIA}/{n}/F.pl.srt"), "pol", 1800, CFG)
     check(r["status"] in ("in_sync", "fixed") and v["kind"] == "in_sync", f"measured again: in sync -> {r['status']}, {v['detail']}")
 
+# ------------------------------------------------------------------ the good ones mustn't be bent to fit the bad ones you approved
+put(5, translated(EN))
+job(5, "check_now")
+last = json.loads(results.rows("radarr", 5)["eng"]["verdict"])["windows"][-1]["at"]
+at = lambda t: .55 * (last - 5 < t < last + 35)      # noqa: E731
+rough = [(a + at(a), b + at(a), t) for a, b, t in EN]        # heard as good at every spot but one: left to you
+put(4, translated(EN, .9971, ((500, .8), (1260, 2.7), (None, 4.6))), en=rough)
+job(4, "check_now")
+before, r = results.rows("radarr", 4)["eng"], None
+check(before["status"] == "review", f"the English ones fit, but for one place -> {before['status']}: {T.shown(before['detail'])}")
+results.put("radarr", 4, "pol", status="in_sync", detail=results.JUDGED)        # five short clips may well look fine
+job(4, "compare_judged")
+r = results.rows("radarr", 4)["eng"]
+check(r["status"] == "review" and "Usłyszane słowa" in T.shown(r["detail"]), f"compared with those you approved, they'd have to be moved, but their words were heard in place -> {r['status']}: {T.shown(r['detail'])}")
+was = T.sums(f"{MEDIA}/4")
+job(4, "fix_now", "eng")
+check(T.sums(f"{MEDIA}/4") == was, "...and “Fix” leaves them alone")
+results.put("radarr", 4, "pol", status="unchecked", detail="")
+results.put("radarr", 4, "eng", status="in_sync", detail=results.JUDGED)
+r = job(4, "check_now")
+check(r["status"] == "out_of_sync" and "3 części" in T.shown(r["detail"]), f"once the English ones are approved, the Polish ones are found out -> {r['status']}: {T.shown(r['detail'])}")
+
 put(3, translated(EN, PAL, THREE), en=None)
 r = job(3, "check_now")
 check(r["status"] == "review", f"no subtitles in another language to compare with: left to you -> {r['status']}: {T.shown(r['detail'])}")
