@@ -493,7 +493,7 @@ A few minutes is normal. Subtitles you have rated yourself keep your verdict, as
 Corrects the times in this one language. The words stay as they are.
 
 1. Napisync takes the last measurement. If the file or a setting has changed since then, or a correction was refused before, it measures again.
-2. It works out the correction: a shift, a stretch (when the frame rate was wrong), or different shifts for different parts of the film.
+2. It works out the correction: a shift, a stretch (when the frame rate was wrong), or different shifts for different parts of the film. A wrong speed and different parts at once can be corrected only by comparing with subtitles in another language that are in sync.
 3. It listens at other spots to see whether the corrected subtitles fit and are clearly better than before.
 4. Only then does it save them.
 

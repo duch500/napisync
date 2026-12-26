@@ -467,7 +467,7 @@ Kilka minut to normalny czas. Napisy ocenione przez Ciebie zachowują tę ocenę
                ("""Corrects the times in this one language. The words stay as they are.
 
 1. Napisync takes the last measurement. If the file or a setting has changed since then, or a correction was refused before, it measures again.
-2. It works out the correction: a shift, a stretch (when the frame rate was wrong), or different shifts for different parts of the film.
+2. It works out the correction: a shift, a stretch (when the frame rate was wrong), or different shifts for different parts of the film. A wrong speed and different parts at once can be corrected only by comparing with subtitles in another language that are in sync.
 3. It listens at other spots to see whether the corrected subtitles fit and are clearly better than before.
 4. Only then does it save them.
 
@@ -477,7 +477,7 @@ A file next to the video keeps its name. For subtitles inside the video a new fi
                 """Poprawia czasy w tym jednym języku. Słowa zostają bez zmian.
 
 1. Napisync bierze ostatni pomiar. Gdy plik lub ustawienia się od tego czasu zmieniły albo wcześniejsza poprawka się nie sprawdziła, mierzy jeszcze raz.
-2. Wylicza poprawkę: przesunięcie, rozciągnięcie (gdy pomylono liczbę klatek) albo różne przesunięcia dla różnych części filmu.
+2. Wylicza poprawkę: przesunięcie, rozciągnięcie (gdy pomylono liczbę klatek) albo różne przesunięcia dla różnych części filmu. Złą prędkość i różne części naraz da się poprawić tylko przez porównanie ze zgodnymi napisami w innym języku.
 3. Słucha w innych miejscach, czy poprawione napisy pasują i są wyraźnie lepsze niż przedtem.
 4. Dopiero wtedy je zapisuje.
 

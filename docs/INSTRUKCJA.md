@@ -493,7 +493,7 @@ Kilka minut to normalny czas. Napisy ocenione przez Ciebie zachowują tę ocenę
 Poprawia czasy w tym jednym języku. Słowa zostają bez zmian.
 
 1. Napisync bierze ostatni pomiar. Gdy plik lub ustawienia się od tego czasu zmieniły albo wcześniejsza poprawka się nie sprawdziła, mierzy jeszcze raz.
-2. Wylicza poprawkę: przesunięcie, rozciągnięcie (gdy pomylono liczbę klatek) albo różne przesunięcia dla różnych części filmu.
+2. Wylicza poprawkę: przesunięcie, rozciągnięcie (gdy pomylono liczbę klatek) albo różne przesunięcia dla różnych części filmu. Złą prędkość i różne części naraz da się poprawić tylko przez porównanie ze zgodnymi napisami w innym języku.
 3. Słucha w innych miejscach, czy poprawione napisy pasują i są wyraźnie lepsze niż przedtem.
 4. Dopiero wtedy je zapisuje.
 

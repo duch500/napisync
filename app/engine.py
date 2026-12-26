@@ -2197,8 +2197,7 @@ class Engine:
         places, whole = list((w.get("part") or {}).get("places") or ()), (w.get("part") or {}).get("whole") or w
         if whole["kind"] == "cut":
             duration, ends, start = (self.place or (0, 0, 0, 0))[3], [], 0.0
-            for s in whole["segments"]:
-                end = duration if s["until"] is None else s["until"] - s["offset"]
+            for s, end in zip(whole["segments"], [*sync.cut_times(whole), duration]):
                 ends.append((end - start, (start + end) / 2, s["offset"]))
                 start = end
             rest = max(ends)[2]          # the longest stretch is the measure

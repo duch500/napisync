@@ -16,6 +16,7 @@ How a check works
    all the same      -> constant offset   (shift every line)
    growing steadily  -> framerate drift   (stretch)
    jumps once/twice  -> different cut      (shift each part; the jump is located by checking in between)
+   grows and jumps   -> both of these      (only against another subtitle that is in sync: see speed_and_parts)
    words don't match -> wrong subtitle     (generate a new one)
    not enough clips  -> needs review       (nothing is changed)
 """
@@ -34,7 +35,7 @@ HZ = 100
 
 # The number of the way subtitles are measured. A result measured in an older way isn't taken for a present one: raise this with
 # every change that could give another result (tests/test_unchanged.py notices when the code changes and this doesn't).
-MEASURE = 1
+MEASURE = 2
 
 
 class Config:
@@ -541,7 +542,7 @@ class Checker:
         for w in good:
             says = w["offset"] if v["kind"] == "in_sync" else w["offset"] - (moved_at(v, w["t"]) or 0.0)
             if len(w.get("pairs") or ()) >= 3 and w.get("spread", 0) <= .25 and self.plainly_off(says) and \
-                    not (v["kind"] == "cut" and any(s["until"] is not None and abs(w["t"] + s["offset"] - s["until"]) < 120 for s in v["segments"])):
+                    not (v["kind"] == "cut" and any(abs(w["t"] - x) < 120 for x in cut_times(v))):
                 return verdict("review", f"Around {int(w['t'] // 60)}:{int(w['t'] % 60):02d} the gap is {w['offset']:+.2f}s, unlike in the rest "
                                f"of the film ({float(np.median([x['offset'] for x in good])):+.2f}s). That part may come from another cut.", self)
         return v
@@ -664,6 +665,9 @@ class Checker:
                 if np.any(np.abs(os_ - (a + b * ts)) > tol):
                     fps = None
                     a, b = theil_sen(ts, os_)
+            both = None if fps else self.both_at_once(ts, os_, tol)
+            if both:
+                return verdict("review", both, self)
             if not fps and os_.max() - os_.min() <= max(tol, CONTRADICTION):   # may be nothing but rough measuring
                 return verdict("review", f"The gap changes slowly, from {os_[0]:+.2f}s to {os_[-1]:+.2f}s, but no "
                                "framerate mix-up does that.", self)
@@ -684,7 +688,22 @@ class Checker:
             return verdict("review", f"The gap jumps (from {os_.min():+.2f}s to {os_.max():+.2f}s), but a part of the film was "
                            "measured at one spot only, so it isn't certain.", self)
         kind = "unclear" if self.text_ok else "review"
-        return verdict(kind, "The gaps don't follow a pattern that can be fixed by shifting or stretching.", self)
+        return verdict(kind, self.both_at_once(ts, os_, tol) or "The gaps don't follow a pattern that can be fixed by shifting or stretching.", self)
+
+    def both_at_once(self, ts, os_, tol):
+        """Do these few spots look like a known wrong speed and a different cut at once? Too few to correct anything by them, but it can
+        be said. None: no, or not clearly."""
+        if isinstance(self, LineChecker) or len(ts) < AUTO_MIN_SPOTS:
+            return None
+        for name, ratio in FPS:
+            if abs(ratio - 1) * (ts.max() - ts.min()) < 10:       # so slow that rough spots can't tell it from the jumps
+                continue
+            left = os_ - (ratio - 1) * ts
+            runs = np.split(left, np.flatnonzero(np.abs(np.diff(left)) > CONTRADICTION) + 1)
+            if 2 <= len(runs) <= 3 and sum(x.size == 1 for x in runs) <= 1 and all(np.ptp(x) <= tol for x in runs):
+                return (f"It looks like two faults at once: another speed ({name}) and a different cut of the film. That can only be corrected "
+                        "by comparing with subtitles in another language that are in sync.")
+        return None
 
     def all_but_one(self, off, ts, os_):
         """Which spot is beyond the limit, and what the limit is: a difference that is within it is no reason to worry."""
@@ -788,7 +807,7 @@ class Checker:
 
 # ------------------------------------------------------------------ against another subtitle of the same file
 
-def line_gap(ref, mine, t0, length, search):
+def line_gap(ref, mine, t0, length, search, ratios=RATIOS):
     """How far `mine` (line start times) is from `ref` (those of a subtitle known to be in sync) around one spot.
 
     Lines aren't matched one to one: a translation often joins two lines or splits one. The gap is the shift at which
@@ -799,7 +818,7 @@ def line_gap(ref, mine, t0, length, search):
     if a.size < 8:
         return None
     best = None
-    for r in RATIOS:
+    for r in ratios:
         moved = (mine - mid) / r + mid
         near = moved[(moved >= t0 - search) & (moved <= t0 + length + search)]
         if near.size < 8 or near.size * a.size > MOST_PAIRS:
@@ -829,6 +848,10 @@ UNSEEN = 12                 # this many lines in a row that nothing speaks for: 
 STRANGE = 30, .1, .4        # ...and this many, this share of all, with this little in common (0: by chance, 1: like the rest): that part doesn't belong here
 MOST_PAIRS = 4_000_000      # some 100 by 200 lines in a real film; every pair takes memory
 CONTRADICTION = 0.6  # the audio and the other subtitle may differ by this much (seconds): both are measured roughly
+SPEEDS = 1.0, 1.0422, .9595      # one near every known speed: over a stretch the rest is nothing
+REACH = 60.0        # with the speed taken out, a part is at most this far (seconds) from its place
+MIN_LINES = 20      # a part needs this many lines that fall together
+MOST_LINES = 800    # more of them don't make its speed any more exact
 TOGETHER = 0.3      # line starts this close (seconds) count as the same moment
 
 
@@ -883,7 +906,7 @@ class LineChecker(Checker):
         if v["kind"] == "drift":
             return (t - v["offset"]) / (1 + v["slope"])
         if v["kind"] == "cut":
-            return t - np.array([next(x["offset"] for x in v["segments"] if x["until"] is None or s <= x["until"]) for s in t])
+            return (t - np.array([next(x["offset"] for x in v["segments"] if x["until"] is None or s <= x["until"]) for s in t])) / speed_of(v)
         return t - (v["offset"] or 0.0)
 
     def scan(self, stretch):
@@ -901,7 +924,7 @@ class LineChecker(Checker):
         the audio does (heard: its spots) and the lines there don't prove it wrong. The five or eight spots can miss such a part."""
         self.there = np.sort(self.spoken(v))
         self.scans = scans = [(stretch, self.scan(stretch)) for stretch in SCAN]
-        cuts = [s["until"] - s["offset"] for s in v["segments"] or () if s["until"] is not None]
+        cuts = cut_times(v)
         early, late = self.limits
 
         def off(t, rest):
@@ -995,6 +1018,91 @@ class LineChecker(Checker):
             return None
         return float(self.there[a]), float(self.there[b - 1])
 
+    def speed_and_parts(self):
+        """Two faults at once: the subtitles run at another speed and were made for a different cut. A handful of spots can't tell
+        them apart, all lines of the film can: within each part the gap grows evenly, between the parts it jumps.
+        A known speed is taken as it is. One nobody knows (subtitles once stretched over the jumps) only counts when every part shows
+        the same, whichever tenth of the lines is left out. Returns a verdict, or None when it isn't certain."""
+        ref, best = self.ref - self.gap, None
+        for base in SPEEDS:
+            mine, gaps = self.mine / base, []
+            for t in np.arange(0.0, max(1.0, self.duration - SCAN[-1] / 2), SCAN[-1] / 3):
+                res = line_gap(ref, mine, float(t), SCAN[-1], REACH, (1.0,))
+                if res:
+                    gaps.append((float(t) + SCAN[-1] / 2, res[0] * base, res[1]))
+            many = sum(n for _, _, n in gaps)
+            if gaps and (best is None or many > best[0]):
+                best = (many, base, gaps)
+        if best is None:
+            return None
+        _, base, gaps = best
+        runs = [[gaps[0]]]
+        for g in gaps[1:]:
+            if abs(g[1] - runs[-1][-1][1]) <= CONTRADICTION:
+                runs[-1].append(g)
+            else:
+                runs.append([g])
+        runs = [run for run in runs if len(run) > 1]      # a single stretch, right at a jump or by chance
+        if not 2 <= len(runs) <= 3 or min(map(len, runs)) < 3:
+            return None
+        parts = []
+        for run in runs:
+            at, gap = (np.array(x) for x in list(zip(*run))[:2])
+            a, b = theil_sen(at, gap)          # gap of the lines at self.mine / base
+            for _ in range(2):
+                said = (self.mine - a) / (base + b)
+                some = (said >= at[0]) & (said <= at[-1])
+                i = np.clip(np.searchsorted(ref, said[some]), 1, ref.size - 1)
+                i -= np.abs(said[some] - ref[i - 1]) <= np.abs(said[some] - ref[i])
+                near = np.abs(said[some] - ref[i]) <= TOGETHER
+                x, y = ref[i][near], self.mine[some][near] - base * ref[i][near]
+                if x.size < MIN_LINES:
+                    return None
+                b = even_slope([(x, y)])
+                a = float(np.median(y - b * x))
+            parts.append((x, y, b))
+        slope = even_slope([(x, y) for x, y, _ in parts])
+        fps = known_fps(base + slope - 1)
+        ratio = fps[1] if fps else base + slope
+        if abs(ratio - 1) <= FPS_TOL:             # the speed is right: what the spots said stays
+            return None
+        lasts = [float(np.ptp(x)) for x, _, _ in parts]
+        if any(abs(base + b - ratio) * n > TOGETHER for (_, _, b), n in zip(parts, lasts)):
+            return None
+        if not fps:
+            if sum(abs(b + base - 1) * n >= 2 * TOGETHER for (_, _, b), n in zip(parts, lasts)) < 2:
+                return None
+            every = np.sort(np.concatenate([x for x, _, _ in parts]))
+            for lot in np.array_split(every, 10):
+                rest = [(x[keep], y[keep]) for x, y, _ in parts for keep in ((x < lot[0]) | (x > lot[-1]),)]
+                if abs(even_slope(rest) - slope) > FPS_TOL:
+                    return None
+        offs = [float(np.median(y + (base - ratio) * x)) for x, y, _ in parts]
+        if any(abs(a - b) <= CONTRADICTION for a, b in zip(offs, offs[1:])):
+            return None
+        segs = [{"until": round(self.border(ref, ratio, *offs[i:i + 2], parts[i][0][-1], parts[i + 1][0][0]), 3), "offset": round(offs[i], 3)}
+                for i in range(len(parts) - 1)] + [{"until": None, "offset": round(offs[-1], 3)}]
+        what = fps[0] if fps else fps_hint(ratio - 1)
+        return verdict("cut", f"Subtitles run at another speed ({what}) and were timed for a different cut: {len(segs)} parts "
+                       f"({', '.join('%+.1fs' % s['offset'] for s in segs)}).", self, slope=ratio - 1, segments=segs, fps=fps and fps[0])
+
+    def border(self, ref, ratio, before, after, lo, hi):
+        """Where one part ends, in time of the subtitles: the pause between two lines that leaves the most of them, on both sides,
+        where the other subtitles have theirs. Of equal ones the longest pause."""
+        lo, hi = lo * ratio + before - 60, hi * ratio + after + 60
+        lines = sorted((c.start, c.end) for c in self.sub.cues if lo <= c.start <= hi)
+        if len(lines) < 2:
+            return (lo + hi) / 2
+        starts = np.array([a for a, _ in lines])
+
+        def fits(off):
+            t = (starts - off) / ratio
+            i = np.clip(np.searchsorted(ref, t), 1, ref.size - 1)
+            return np.maximum(0.0, 1 - np.minimum(np.abs(t - ref[i - 1]), np.abs(t - ref[i])) / TOGETHER)
+        left, right = np.cumsum(fits(before)), np.cumsum(fits(after)[::-1])[::-1]
+        k = max(range(1, len(lines)), key=lambda k: (round(left[k - 1] + right[k], 1), lines[k][0] - lines[k - 1][1]))
+        return (max(lines[k - 1][0], min(lines[k - 1][1], lines[k][0])) + lines[k][0]) / 2
+
     def find_cuts(self, *a, **kw):
         self.probing = True
         try:
@@ -1037,7 +1145,22 @@ def independent(windows):
 def compare(ref, ref_gap, sub, sub_lang, duration, cfg, heard=()):
     """Check `sub` against `ref`, another subtitle of the same file that is in sync. heard: what the audio said (its spots)."""
     c = LineChecker(ref, ref_gap, sub, sub_lang, duration, cfg)
-    v = c.run()
+    v = said = c.run()
+    if v["kind"] in ("in_sync",) + FIXABLE:
+        w = c.elsewhere(v, heard)
+        if w["kind"] in FIXABLE and (c.odd or c.unseen()):       # a single stretch that says otherwise is no proof, but it's a doubt
+            w["unseen"] = True
+        if w["kind"] in ("in_sync", "offset", "drift") and not w.get("unseen"):      # a cut may hide a slow drift, too
+            return w
+        said = w
+    both = c.speed_and_parts()
+    if both:
+        w = c.elsewhere(both, heard)
+        if w["kind"] in FIXABLE:
+            if c.odd or c.unseen():
+                w["unseen"] = True
+            if not w.get("unseen") or said["kind"] not in FIXABLE:
+                return w
     if v["kind"] not in ("in_sync",) + FIXABLE:
         # a few spots that stand out may be a part that is off, seen from the rest of the film
         good = [w for w in c.windows if w["status"] == "ok"]
@@ -1048,11 +1171,17 @@ def compare(ref, ref_gap, sub, sub_lang, duration, cfg, heard=()):
             if whole["kind"] in ("in_sync", "offset"):
                 w = c.elsewhere(whole, heard)
                 return w if w.get("part") else v
-        return v
-    w = c.elsewhere(v, heard)
-    if w["kind"] in FIXABLE and (c.odd or c.unseen()):       # a single stretch that says otherwise is no proof, but it's a doubt
-        w["unseen"] = True
-    return w
+    return said
+
+
+def speed_of(v):
+    """Seconds of these subtitles per second of the film, for a verdict that they were made for a different cut."""
+    return 1 + (v.get("slope") or 0.0)
+
+
+def cut_times(v):
+    """When its parts end, in time of the film."""
+    return [(s["until"] - s["offset"]) / speed_of(v) for s in v["segments"] or () if s["until"] is not None]
 
 
 def moved_at(v, t):
@@ -1062,7 +1191,8 @@ def moved_at(v, t):
     if v["kind"] == "drift":
         return v["offset"] + v["slope"] * t
     if v["kind"] == "cut":
-        return next((s["offset"] for s in v["segments"] if s["until"] is None or t + s["offset"] <= s["until"]), None)
+        fast = speed_of(v)
+        return next((s["offset"] + (fast - 1) * t for s in v["segments"] if s["until"] is None or t * fast + s["offset"] <= s["until"]), None)
     return None
 
 
@@ -1091,6 +1221,22 @@ def theil_sen(x, y):
     b = float(np.median(slopes)) if slopes else 0.0
     a = float(np.median(y - b * x))
     return a, b
+
+
+def even_slope(parts):
+    """The slope all these parts [(x, y)] have in common, whatever the jumps between them. Only lines well apart are compared."""
+    slopes = []
+    for x, y in parts:
+        if x.size > MOST_LINES:         # every pair takes memory
+            some = np.linspace(0, x.size - 1, MOST_LINES).astype(int)
+            x, y = x[some], y[some]
+        if x.size > 1:
+            i, j = np.triu_indices(x.size, 1)
+            dx = x[j] - x[i]
+            far = dx > max(1.0, np.ptp(x) / 4)
+            slopes.append((y[j] - y[i])[far] / dx[far])
+    slopes = np.concatenate(slopes) if slopes else np.zeros(0)
+    return float(np.median(slopes)) if slopes.size else 0.0
 
 
 def known_fps(slope):
@@ -1145,11 +1291,11 @@ def apply_fix(sub, v):
         a, b = v["offset"], v["slope"]
         return new.retime(lambda s, e: ((s - a) / (1 + b), (e - a) / (1 + b)))
     if v["kind"] == "cut":
-        segs = v["segments"]
+        segs, fast = v["segments"], speed_of(v)
 
         def fn(s, e):
             o = next(x["offset"] for x in segs if x["until"] is None or s <= x["until"])
-            return s - o, e - o
+            return (s - o) / fast, (e - o) / fast
         return new.retime(fn)
     raise ValueError(f"can't fix a '{v['kind']}' result")
 
