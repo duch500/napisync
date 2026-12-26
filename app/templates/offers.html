@@ -19,9 +19,13 @@
   {% else %}
   {% if offers.error %}<p>{{ offers.error|pl }}</p>
   {% elif not offers.rows %}<p>{{ _('Bazarr found no subtitles in this language.') }}</p>
-  {% else %}<p class="mut">{{ _('After you choose, Napisync measures the new subtitles. The current ones go to the backup and can be brought back. If the measurement gives no answer, the file goes to review.') }}</p>
-  {% for o in offers.rows %}<article class="ep"><div><span class="lang" title="{{ lang|langname }}">{{ lang|langshort }}</span> <b>{{ (o.release_info or [])|first or _('No release name') }}</b>
-    <p class="mut">{{ _('{provider}, score {score}%', provider=o.provider, score=o.score) }}{% if o.hearing_impaired == 'True' %}{{ _(', for the hearing impaired') }}{% endif %}{% if o.uploader %}{{ _(', uploaded by: {uploader}', uploader=o.uploader) }}{% endif %}</p></div>
+  {% else %}<p class="mut">{{ _('After you choose, Napisync measures the new subtitles. The current ones go to the backup and can be brought back. If the measurement gives no answer, the file goes to review.') }}{% if about[0].own %} {{ _('The source of this video, by its name: {source}.', source=about[0].own) }}{% endif %}</p>
+  {% for o in offers.rows %}{% set a = about[loop.index0] %}<article class="ep"><div><span class="lang" title="{{ lang|langname }}">{{ lang|langshort }}</span> <b>{{ (o.release_info or [])|first or _('No release name') }}</b>
+    <p class="mut">{{ _('{provider}, score {score}%', provider=o.provider, score=o.score) }}{% if o.hearing_impaired == 'True' %}{{ _(', for the hearing impaired') }}{% endif %}{% if o.uploader %}{{ _(', uploaded by: {uploader}', uploader=o.uploader) }}{% endif %}</p>
+    {%- set known = [_('Napisync has already tried these ({at})', at=(a.tried|ago)) if a.tried, _('Bazarr has already downloaded these') if a.bazarr and not a.tried,
+        _('The same source as the video: {source}', source=a.source) if a.same else _('Another source: {source}', source=a.source) if a.own and a.source,
+        _('Another version of the film: {cut}', cut=a.cut) if a.cut]|select|list %}
+    {%- if known %}<p>{{ known|join('. ') }}.</p>{% endif %}</div>
     <div class="acts"><button class="btn" type="button" data-post="/api/bazarr/pick" data-body='{{ body(loop.index0) }}' data-confirm="{{ _('Download these subtitles and use them instead of the current ones? The previous ones go to the backup.') }}" {{ 'disabled' if dry_run }} aria-label="{{ _('Choose subtitles {index}: {release_info}', index=loop.index, release_info=((o.release_info or [])|first or o.provider)) }}">{{ _('Choose') }}</button></div></article>{% endfor %}{% endif %}
   <p><button class="btn" type="button" data-post="/api/bazarr/offers" data-body='{{ body() }}'>{{ _('Get the list again') }}</button> <small>{{ _('As of: {at}', at=(offers.at|ago)) }}</small></p>
   {% endif %}</div>

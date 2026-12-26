@@ -885,6 +885,8 @@ Gdy Napisync nie ma pewności, decyzja należy do Ciebie. Na stronie oceny jest 
 
 Pod obrazem są paski: „Mowa” pokazuje, kiedy ktoś mówi, a pozostałe, kiedy linie są na ekranie. Gdy paski leżą jeden pod drugim, napisy pasują. Kliknięcie paska przenosi w to miejsce.
 
+Gdy na ocenę czekają dwa języki, link podpowiada, który ocenić najpierw: ten, w którym nakręcono film, a jeśli go nie ma, angielski. Napisync porówna z nim drugi i często nie trzeba go już oceniać.
+
 Klipy to tylko kopie w danych Napisync. Film zostaje bez zmian, a z tej strony nic nie jest zapisywane, dopóki nie klikniesz zielonego przycisku.
 
 ### Klipy i odtwarzacz
@@ -1310,6 +1312,16 @@ Bazarr to osobny program, który pobiera napisy. Napisync może z niego korzysta
 | Wybrać samodzielnie | „Inne napisy” |
 | Tłumaczenia człowieka zamiast maszyny | „Szukaj ludzkiego tłumaczenia” |
 | Czegokolwiek, gdy nic nie ma | „Przetłumacz z angielskiego” |
+
+### Co mówi lista
+
+Pod nazwą na liście możesz zobaczyć:
+
+- **„Napisync już ich próbował”** albo **„Bazarr już je pobierał”**. Lista z Bazarra rzadko pozwala rozpoznać jego wcześniejsze pobrania, więc brak dopisku nie znaczy, że to coś nowego.
+- **„To samo źródło co film”** albo **„Inne źródło”**: BluRay, WEB, TV lub DVD, według nazw wydań. Napisy do tego samego źródła pasują częściej, bo montaż jest ten sam. Rozdzielczość, 4K i HDR nie zmieniają czasów. To wskazówka, nie gwarancja: dwa wydania WEB też mogą się różnić.
+- **„Inna wersja filmu”**, na przykład Extended. Takie napisy rzadko pasują.
+
+Po pobraniu Napisync porównuje słowa z poprzednimi napisami i mówi, gdy to ten sam tekst. Zmieniły się wtedy tylko czasy albo nawet one nie. Plik i tak jest mierzony.
 
 ### Limity
 

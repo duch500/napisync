@@ -15,7 +15,7 @@ import subprocess
 import threading
 import time
 
-from . import (arr, asr, awaiting, bazarr, cc, clips, content, db, eta, features, generate, guarded, history, i18n, kept, languages, library, media, notify, pathfind, peer, plex, report, results, settings, subs,
+from . import (arr, asr, awaiting, bazarr, cc, clips, content, db, eta, features, generate, guarded, history, i18n, kept, languages, library, media, notify, offers, pathfind, peer, plex, report, results, settings, subs,
                sync, unfinished, vocab, writer)
 from .words import say
 
@@ -1844,6 +1844,18 @@ class Engine:
 
     UNSETTLED = ("review", "out_of_sync")
 
+    def rate_first(self, item, rows):
+        """{language: the one to rate before it}: both wait for you, and your verdict about the other lets this one be compared with it (settle).
+        rows: {language: result}"""
+        first, waits = self.original_language(item), {}
+        first = first if first in rows else "eng"
+        for code, r in rows.items():
+            v, src = db.jload(r["verdict"], None) or {}, db.jload(r["source"], None) or {}
+            waits[code] = r["status"] == "review" and bool(v) and bool(src) and src.get("kind") != "image"
+            if code != first and ("around" in v or (r["detail"] or "").startswith(DISAGREE)):
+                waits[code] = False
+        return {code: first for code in rows if code != first and waits[code] and waits.get(first)}
+
     def settle(self, app, file_id):
         """Compare the languages whose own measurement didn't lead anywhere, or led to a fix that no other language has
         confirmed, with those that are in sync. A proposed fix is only ever questioned here, never carried out."""
@@ -2385,10 +2397,16 @@ class Engine:
                     self.unsure.append(args)
         self.refresh_item(app, f["item_id"])
 
+    @staticmethod
+    def in_lang(name, lang=None):
+        """A title with the language an entry is about: "Loki S01E02 (PL)". Just the title when only one is checked."""
+        return f"{name} ({languages.file_code(lang or languages.primary()).upper()})" if len(languages.wanted()) > 1 else name
+
     def ask_you(self, lang, app, item_id, file_id, name, detail):
         """A result only you can decide about."""
         if settings.get("clips_auto"):
             self.enqueue("clips_later", app, file_id)
+        name = self.in_lang(name, lang)
         db.log("review", f"Needs review: {name}", detail, app, item_id, file_id)
         notify.send("review", f"Needs review: {name}", detail)
 
@@ -2412,8 +2430,8 @@ class Engine:
             v["refused"] = True         # not again by itself or together with others; the words may be fine, so nothing is replaced
             history.unplan(app, file_id, lang)
             self._set(app, file_id, status="out_of_sync", detail=msg, verdict=json.dumps(v))
-            db.log("failed", f"Couldn't re-time {name}", msg, app, f["item_id"], file_id)
-            notify.send("failed", f"Couldn't re-time {name}", msg)
+            db.log("failed", f"Couldn't re-time {self.in_lang(name)}", msg, app, f["item_id"], file_id)
+            notify.send("failed", f"Couldn't re-time {self.in_lang(name)}", msg)
             return
         done = self.write_fixed(app, f, item, name, local, src, sub, new, sig, v["detail"], "retime", v["kind"])
         if not done:
@@ -2430,8 +2448,8 @@ class Engine:
             v["mark"] = {**v["mark"], "of": self.inputs(local, lang, self.original_language(item))}
         self._set(app, file_id, status="fixed", detail=msg, sig=local_sig(local), verdict=json.dumps(v),
                   source=json.dumps({**src, "written": path, "change": cid}))
-        db.log("fixed", f"Re-timed {name}", msg, app, f["item_id"], file_id)
-        notify.send("fixed", f"Re-timed {name}", msg)
+        db.log("fixed", f"Re-timed {self.in_lang(name)}", msg, app, f["item_id"], file_id)
+        notify.send("fixed", f"Re-timed {self.in_lang(name)}", msg)
         self.media_changed(app, f)
 
     def twin_heard(self, app, file_id, local, v, duration):
@@ -2467,7 +2485,7 @@ class Engine:
             writer.same_text(was if was is not None else subs.read(path), new.dumps(), path, src["lang"])
         except writer.TextLost as e:
             self._set(app, file_id, status="review", detail=f"{detail} {e}")
-            db.log("review", say("Not saved: {name}", name=name), str(e), app, f["item_id"], file_id)
+            db.log("review", say("Not saved: {name}", name=self.in_lang(name)), str(e), app, f["item_id"], file_id)
             return None
         if settings.get("dry_run"):
             history.plan(app, file_id, lang, path, detail, sub.sha or sig,
@@ -2494,7 +2512,7 @@ class Engine:
             self.require_library(item)
             msg = say("Couldn't save the fix ({getattr}). The previous subtitles stayed in place.", getattr=getattr(e, 'strerror', None) or e)
             self._set(app, file_id, status="out_of_sync", detail=f"{detail} {msg}")
-            db.log("failed", say("Not saved: {name}", name=name), msg, app, f["item_id"], file_id)
+            db.log("failed", say("Not saved: {name}", name=self.in_lang(name)), msg, app, f["item_id"], file_id)
             return None
         if settings.get("_media_writable") is not True:
             settings.set("_media_writable", True)
@@ -2644,7 +2662,7 @@ class Engine:
                 results.resign(app, file_id, (results.file(app, file_id) or {}).get("sig"), local_sig(local))
                 self._set(app, file_id, status="fixed", detail=detail, sig=local_sig(local), verdict=None, last_check=now(),
                           source=json.dumps({**src, "written": done[0], "change": done[1]}))
-                db.log("fixed", say("Shifted: {name}", name=name), detail, app, f["item_id"], file_id)
+                db.log("fixed", say("Shifted: {name}", name=self.in_lang(name)), detail, app, f["item_id"], file_id)
                 self.media_changed(app, f)
             self.refresh_item(app, f["item_id"])
 
@@ -2710,7 +2728,7 @@ class Engine:
             return
         if film != g["film"]:
             guarded.forget(app, [f["file_id"]], lang)
-            db.log("info", say("Not guarded any more: {name}", name=self.name_of(app, f)), say("There is another video now, so the good version of its subtitles means nothing any more."), app, f["item_id"], f["file_id"])
+            db.log("info", say("Not guarded any more: {name}", name=self.in_lang(self.name_of(app, f), lang)), say("There is another video now, so the good version of its subtitles means nothing any more."), app, f["item_id"], f["file_id"])
             return
         path, seen = g["path"], self.as_seen(g["path"])
         if seen == guarded.GONE:            # renamed together with the video?
@@ -2733,9 +2751,10 @@ class Engine:
             guarded.note(g, seen=seen, swapped=g["swapped"] or now(), other=checksum)
             if own:
                 return
-            name = f"{self.name_of(app, f)} ({languages.name(lang)})"
+            name = self.in_lang(self.name_of(app, f), lang)
             what = say("Another program has changed these subtitles, although you had marked them as good. Napisync has a copy of the good version: “Bring back the good ones” on the page of the title. Often it's Bazarr, which upgrades subtitles and shifts them by itself.") if data else \
                 say("Another program has deleted these subtitles, although you had marked them as good. Napisync has a copy: “Bring back the good ones” on the page of the title.")
+            what += offers.ALIKE[offers.alike(good, path, data, path, lang)]
             db.log("review", say("Good subtitles were swapped: {name}", name=name), what, app, f["item_id"], f["file_id"])
             notify.send("review", say("Good subtitles were swapped: {name}", name=name), what)
         else:
@@ -2823,7 +2842,7 @@ class Engine:
                 self._set(app, file_id, status="unchecked", detail=say("The file was brought back and waits to be checked."), verdict="{}", sig=new)
                 self.enqueue("check_now", app, file_id)
             results.order_failed(app, file_id, lang)
-        db.log("fixed", say("Good subtitles brought back: {name}", name=self.name_of(app, f)), say("What the other program had put there is in the backup. You can undo this in History."), app, f["item_id"], file_id)
+        db.log("fixed", say("Good subtitles brought back: {name}", name=self.in_lang(self.name_of(app, f), lang)), say("What the other program had put there is in the backup. You can undo this in History."), app, f["item_id"], file_id)
         self.media_changed(app, f)
         self.refresh_item(app, f["item_id"])
 
@@ -3000,7 +3019,7 @@ class Engine:
                               (f" Tried: {'; '.join(notes)}." if notes else ""))
                 return self.refresh_item(app, f["item_id"])
             msg = f"Bazarr had nothing better ({reason})." + (f" Tried: {'; '.join(notes)}." if notes else "")
-            db.log("info", f"Bazarr: nothing in sync for {name}", msg, app, f["item_id"], file_id)
+            db.log("info", f"Bazarr: nothing in sync for {self.in_lang(name)}", msg, app, f["item_id"], file_id)
             if gen_after:
                 self._set(app, file_id, status="bad", detail=msg + " Generating one instead.")
                 self.queue_generation(app, file_id, name, "Bazarr had no subtitle in sync", manual, model)
@@ -3057,13 +3076,13 @@ class Engine:
                         raise bazarr.BazarrError(b.explain_search_error(app, f["item_id"], e), e.status) from None
                     cands = [c for c in found
                              if (c.get("language") or "").split(":")[0] == code2 and c.get("forced") != "True"
-                             and f"{c.get('provider')}:{c.get('url') or c.get('release_info')}" not in tried]
+                             and offers.key(c) not in tried]
                     if not cands and someone_rests():
                         return waits
                     if not cands:
                         return give_up("no more candidates" if notes else "Bazarr found no other subtitles")
                     c = cands[0]
-                    key = f"{c.get('provider')}:{c.get('url') or c.get('release_info')}"
+                    key = offers.key(c)
                     tried.add(key)
                     log_try(key, "download")
                     new, why = self.order(b, swap, bazarr.DOWNLOAD, mine, lambda: b.download(app, f["item_id"], media_id, c))
@@ -3089,9 +3108,10 @@ class Engine:
                     notes.append(f"{picked}: {e}")
                     current = path
                     continue
+                alike = offers.alike(swap.before.get(original), original or path, subs.read(path), path, target)
                 if v["kind"] == "in_sync" or text:
                     v["detail"] = after_swap(v["detail"])
-                    result = f"{picked}: {v['detail']}" + (" Re-timed and confirmed." if text else "")
+                    result = f"{picked}: {v['detail']}{offers.ALIKE[alike]}" + (" Re-timed and confirmed." if text else "")
                     cid = swap.finish(path, text, [original] if original else [], {"picked": picked, "lang": target, "origin": origin}, measured)
                     swap = None
                     msg = f"Replaced via Bazarr. {result}" + (f" (Before that: {'; '.join(notes)}.)" if notes else "")
@@ -3102,11 +3122,11 @@ class Engine:
                               verdict=json.dumps(v),
                               source=json.dumps({**cand_src, "written": path, "change": cid, "check_kw": track["kw"],
                                                  "audio_n": track["n"], "audio_lang": track["lang"]}))
-                    db.log("fixed", f"Replaced via Bazarr: {name}", msg, app, f["item_id"], file_id)
-                    notify.send("fixed", f"Replaced via Bazarr: {name}", msg)
+                    db.log("fixed", f"Replaced via Bazarr: {self.in_lang(name)}", msg, app, f["item_id"], file_id)
+                    notify.send("fixed", f"Replaced via Bazarr: {self.in_lang(name)}", msg)
                     self.media_changed(app, f)
                     return self.refresh_item(app, f["item_id"])
-                notes.append(f"{picked} wasn't in sync ({v['kind'].replace('_', ' ')})")
+                notes.append(f"{picked} wasn't in sync ({v['kind'].replace('_', ' ')})" + (say(" (the same text as before)") if alike in ("all", "text") else ""))
                 current = path
             if refused and someone_rests():
                 return waits
@@ -3253,7 +3273,7 @@ class Engine:
         with languages.using(ch["lang"]):
             if came:
                 name = f"{(item or {}).get('title', '?')} {f['label'] if ch['app'] == 'sonarr' else ''}".strip()
-                db.log("info", say("Late subtitles from Bazarr: {name}", name=name), say("Bazarr saved them when Napisync was no longer waiting. The previous ones are in the backup, and you can undo the change in History."), ch["app"], ch["item_id"], ch["file_id"])
+                db.log("info", say("Late subtitles from Bazarr: {name}", name=self.in_lang(name)), say("Bazarr saved them when Napisync was no longer waiting. The previous ones are in the backup, and you can undo the change in History."), ch["app"], ch["item_id"], ch["file_id"])
                 self.media_changed(ch["app"], f)
             else:
                 why = bazarr.Bazarr().outcome(order)
@@ -3322,7 +3342,7 @@ class Engine:
         if not f:
             return
         self.at(app, f, "offers", lang=lang)
-        out = {"at": now(), "rows": [], "error": ""}
+        out = {"at": now(), "rows": [], "error": "", "history": []}
         b, code2 = bazarr.Bazarr(), languages.file_code(lang)
         try:
             media_id = self.bazarr_id(app, f)
@@ -3333,12 +3353,23 @@ class Engine:
             except bazarr.BazarrError as e:
                 raise (bazarr.BazarrError(b.explain_search_error(app, f["item_id"], e)) if (e.status or 0) >= 500 else e) from None
             out["rows"] = [c for c in found if (c.get("language") or "").split(":")[0] == code2 and c.get("forced") != "True"][:self.MOST_OFFERS]
+            try:
+                out["history"] = b.history(app, media_id)
+            except bazarr.BazarrError as e:          # the list is good without it
+                log.info("couldn't read Bazarr's history: %s", e)
         except bazarr.BazarrError as e:
             out["error"] = str(e)
         while len(self.offers) > 50:
             self.offers.pop(next(iter(self.offers)))
         self.offers[app, file_id, lang] = out
         db.x("UPDATE files SET updated_at=? WHERE app=? AND file_id=?", (now(), app, file_id))      # the page looks again
+
+    def about_offers(self, app, file_id, listed, video):
+        """What to say of each subtitle on a list of job_offers (offers.notes)."""
+        if not listed:
+            return []
+        tried = {r["key"]: r["ts"] for r in db.q("SELECT key, MAX(ts) ts FROM bazarr_tried WHERE app=? AND file_id=? AND what!=? GROUP BY key", (app, file_id, self.NOT_BROUGHT))}
+        return offers.notes(listed["rows"], os.path.basename(video or ""), tried, listed.get("history") or [])
 
     def job_pick(self, app, file_id, lang, at, n):
         """You chose offer no. n of the list made at `at`. It stays even when the measurement can't tell: you decide then."""
@@ -3353,7 +3384,7 @@ class Engine:
 
             def call(b, f, media_id):
                 db.x("INSERT INTO bazarr_tried (ts, app, file_id, key, what) VALUES (?,?,?,?,?)",
-                     (now(), app, file_id, f"{c.get('provider')}:{c.get('url') or c.get('release_info')}", "picked"))
+                     (now(), app, file_id, offers.key(c), "picked"))
                 b.download(app, f["item_id"], media_id, c)
             self.bring(app, file_id, "bazarr", say("Chosen by you: {provider} (score {score}%).", provider=c.get('provider'), score=c.get('score')), bazarr.DOWNLOAD, call,
                        origin=self.origin_of(c))
@@ -3400,7 +3431,7 @@ class Engine:
         f = db.q1("SELECT f.item_id, f.label, i.title FROM files f JOIN items i ON i.app=f.app AND i.item_id=f.item_id WHERE f.app=? AND f.file_id=?",
                   (app, file_id)) or {}
         results.order_failed(app, file_id, languages.primary(), why)
-        db.log("failed", say("Subtitles not changed: {title} {x}", title=f.get('title', '?'), x=f.get('label') if app == 'sonarr' else '').strip(), why, app, f.get("item_id"), file_id)
+        db.log("failed", say("Subtitles not changed: {name}", name=self.in_lang(f"{f.get('title', '?')} {f.get('label') if app == 'sonarr' else ''}".strip())), why, app, f.get("item_id"), file_id)
 
     def bring(self, app, file_id, kind, what, names, call, ready=None, limit=None, origin=None):
         """One order to Bazarr that you gave yourself: copies first, then the order, the measurement and a change to undo."""
@@ -3464,7 +3495,8 @@ class Engine:
                 v["machine"] = v.get("machine") or "Bazarr"
             good = v["kind"] == "in_sync" or bool(text)
             v["detail"] = after_swap(v["detail"])
-            detail = f"{what} {v['detail']}" + (" Re-timed and confirmed." if text else "")
+            alike = offers.alike(swap.before.get(used), used, subs.read(path), path, target) if kind == "bazarr" else ""
+            detail = f"{what} {v['detail']}{offers.ALIKE[alike]}" + (" Re-timed and confirmed." if text else "")
             cid = swap.finish(path, text, [used] if used else [], {"picked": what, "detail": detail, "lang": target, "origin": origin}, measured)
         except (bazarr.BazarrError, subs.Unsure, OSError, writer.Changed, writer.TextLost) as e:
             tidy()
@@ -3472,7 +3504,7 @@ class Engine:
                 if swap.another():         # Bazarr correcting the times by itself, for example: what was known is about the old file
                     why = say("While Napisync was at it, another program saved another version of these subtitles, perhaps Bazarr. That version is there now and hasn't been measured. Press “Check”.")
                     name = f"{item.get('title', '?')} {f['label'] if app == 'sonarr' else ''}".strip()
-                    db.log("info", say("The subtitles have been changed by another program: {name}", name=name), why, app, f["item_id"], file_id)
+                    db.log("info", say("The subtitles have been changed by another program: {name}", name=self.in_lang(name)), why, app, f["item_id"], file_id)
                     self._set(app, file_id, status="unchecked", detail=why)
                     return self.refresh_item(app, f["item_id"])
                 why = self.STALE if isinstance(e, writer.Changed) else str(e)
@@ -3487,7 +3519,7 @@ class Engine:
         self._set(app, file_id, status="replaced" if good else "review", detail=detail, sig=local_sig(local), last_check=now(),
                   verdict=json.dumps(v), source=json.dumps({**src, "written": path, "change": cid}))
         name = f"{item.get('title', '?')} {f['label'] if app == 'sonarr' else ''}".strip()
-        db.log("fixed" if good else "review", (KIND_DONE[kind] if good else "Needs review: ") + name, detail, app, f["item_id"], file_id)
+        db.log("fixed" if good else "review", (KIND_DONE[kind] if good else "Needs review: ") + self.in_lang(name), detail, app, f["item_id"], file_id)
         self.media_changed(app, f)
         self.refresh_item(app, f["item_id"])
 

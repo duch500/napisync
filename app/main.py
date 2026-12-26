@@ -24,7 +24,7 @@ from . import guarded as watched
 from .engine import JOB_NAMES, engine, job_text
 from .i18n import say
 
-__version__ = "1.1.1a3"
+__version__ = "1.1.1a4"
 UPSTREAM = "Subarr 0.18.1"
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
@@ -604,6 +604,7 @@ def item_page(request: Request, app_name: str, item_id: int):
         f["model"] = m or ""
         f["ours"] = f["src"].get("kind") in ("generated", "realigned")
         found = results.rows(app_name, f["file_id"])
+        before = engine.rate_first(item, found)
         f["results"] = [f] if len(found) == 1 else [
             {**f, **r, "lang": code, "v": db.jload(r["verdict"], {}) or {}, "src": db.jload(r["source"], {}) or {}}
             for code, r in found.items()]
@@ -623,6 +624,7 @@ def item_page(request: Request, app_name: str, item_id: int):
             r["ask"] = bool(r["waits"] and r["waits"]["after"] > time.time())       # not when it's only the day's limit
         for r in f["results"]:
             r["others"] = others.get(r["lang"], [])
+            r["rate_first"] = before.get(r["lang"])
             r["failed"] = results.why_failed(app_name, f["file_id"], r["lang"])
             r["origin"] = origins.get((f["file_id"], r["lang"]))
             r["guard"] = guards.get((f["file_id"], r["lang"]))
@@ -732,11 +734,12 @@ def rate_page(request: Request, app_name: str, file_id: int, lang: str):
     f = db.q1("SELECT f.*, i.title FROM files f JOIN items i ON i.app=f.app AND i.item_id=f.item_id WHERE f.app=? AND f.file_id=?", (app_name, file_id))
     if not f:
         return RedirectResponse("/queue?tab=review", 303)
-    r = results.rows(app_name, file_id)[lang]
+    rows = results.rows(app_name, file_id)
+    r, item = rows[lang], db.q1("SELECT meta FROM items WHERE app=? AND item_id=?", (app_name, f["item_id"]))
     waiting = [(x["app"], x["file_id"], x["lang"]) for x in results.listed(("review",))]
     here = waiting.index(at) if at in waiting else -1
     rest = [x for x in waiting[here + 1:] + waiting[:max(0, here)] if x != at]
-    return render(request, "rate.html", f=f, r=r, lang=lang, place=here + 1, waiting=len(waiting), next=rest[0] if rest else None,
+    return render(request, "rate.html", f=f, r=r, lang=lang, first=engine.rate_first(item, rows).get(lang), place=here + 1, waiting=len(waiting), next=rest[0] if rest else None,
                   clip=clip_state(app_name, file_id, r["sig"]), max_shift=MAX_SHIFT,
                   other=next((c for c in languages.wanted() if c != lang), ""))
 
@@ -749,7 +752,8 @@ def offers_page(request: Request, app_name: str, file_id: int, lang: str):
     f = db.q1("SELECT f.*, i.title FROM files f JOIN items i ON i.app=f.app AND i.item_id=f.item_id WHERE f.app=? AND f.file_id=?", (app_name, file_id))
     if not f:
         return RedirectResponse("/", 303)
-    return render(request, "offers.html", f=f, r=results.rows(app_name, file_id)[lang], lang=lang, offers=engine.offers.get(at),
+    listed = engine.offers.get(at)
+    return render(request, "offers.html", f=f, r=results.rows(app_name, file_id)[lang], lang=lang, offers=listed, about=engine.about_offers(app_name, file_id, listed, f["path"]),
                   asking=at not in engine.offers and engine.offers_wanted(*at),
                   running=engine.current == ("offers", *at), failed=results.why_failed(*at))
 
@@ -1586,6 +1590,7 @@ async def api_rate(request: Request, action: str):
             return JSONResponse({"error": i18n.t("There is nothing to rate.")}, 400)
         results.put(app_name, fid, lang, status="in_sync", detail=results.JUDGED, updated_at=time.time())
         history.unplan(app_name, fid, lang)
+        results.order_failed(app_name, fid, lang)          # why others didn't come doesn't matter any more
         engine.enqueue("guard", app_name, fid, lang, True)         # good by your word: watched over from now on
         engine.refresh_item(app_name, db.q1("SELECT item_id FROM files WHERE app=? AND file_id=?", (app_name, fid))["item_id"])
         if "around" in (db.jload(r["verdict"], {}) or {}):         # then the other language must be wrong there: measured again, against this one

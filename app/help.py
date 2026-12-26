@@ -654,6 +654,8 @@ REVIEW = Chapter("review", ("Reviewing with clips, and shifting", "Ocena na klip
 
 Under the picture there are bars: “Speech” shows when somebody talks, the others show when the lines are on the screen. When the bars lie under each other, the subtitles fit. Click a bar to jump to that place.
 
+When two languages wait for you, a link says which one to rate first: the one in the film's own language, else English. Napisync then compares the other one with it, and often you needn't rate that one any more.
+
 The clips are only copies in Napisync's own data. The video isn't changed, and nothing on this page is saved until you press the green button.""",
     """Gdy Napisync nie ma pewności, decyzja należy do Ciebie. Na stronie oceny jest do pięciu 10-sekundowych klipów z całego filmu, a napisy są rysowane na obrazie.
 
@@ -663,6 +665,8 @@ The clips are only copies in Napisync's own data. The video isn't changed, and n
 4. Gdy pasuje, kliknij duży zielony przycisk.
 
 Pod obrazem są paski: „Mowa” pokazuje, kiedy ktoś mówi, a pozostałe, kiedy linie są na ekranie. Gdy paski leżą jeden pod drugim, napisy pasują. Kliknięcie paska przenosi w to miejsce.
+
+Gdy na ocenę czekają dwa języki, link podpowiada, który ocenić najpierw: ten, w którym nakręcono film, a jeśli go nie ma, angielski. Napisync porówna z nim drugi i często nie trzeba go już oceniać.
 
 Klipy to tylko kopie w danych Napisync. Film zostaje bez zmian, a z tej strony nic nie jest zapisywane, dopóki nie klikniesz zielonego przycisku."""), (
     Group(("Clips and player", "Klipy i odtwarzacz"), (
@@ -830,6 +834,16 @@ BAZARR = Chapter("bazarr", ("Bazarr: other subtitles, human and machine translat
 | A person's translation in place of a machine's | “Look for a human translation” |
 | Something, when there is nothing | “Translate from English” |
 
+### What the list says
+
+Under a name on the list you may see:
+
+- **“Napisync has already tried these”** or **“Bazarr has already downloaded these”**. Bazarr's list seldom allows recognising its own earlier downloads, so a missing note doesn't mean that they're new.
+- **“The same source as the video”** or **“Another source”**: BluRay, WEB, TV or DVD, by the names of the releases. Subtitles made for the same source fit more often, because the cut is the same. The resolution, 4K and HDR don't change the times. It's a hint, not a promise: two WEB releases can differ, too.
+- **“Another version of the film”**, for example Extended. Such subtitles rarely fit.
+
+After a download Napisync compares the words with those of the previous subtitles and tells you when it's the same text. Then only the times are different, or not even those. The file is measured all the same.
+
 ### Limits
 
 The services Bazarr asks allow only so many downloads a day. Napisync counts its own and stops at [20](#s-bazarr_daily_limit), if you don't change that. Orders for “Look in Bazarr” and for human translations then wait and go on the next day by themselves. A choice from the list has to be clicked again.
@@ -849,6 +863,16 @@ A machine translation is made by a program such as Google Translate. Napisync re
 | Wybrać samodzielnie | „Inne napisy” |
 | Tłumaczenia człowieka zamiast maszyny | „Szukaj ludzkiego tłumaczenia” |
 | Czegokolwiek, gdy nic nie ma | „Przetłumacz z angielskiego” |
+
+### Co mówi lista
+
+Pod nazwą na liście możesz zobaczyć:
+
+- **„Napisync już ich próbował”** albo **„Bazarr już je pobierał”**. Lista z Bazarra rzadko pozwala rozpoznać jego wcześniejsze pobrania, więc brak dopisku nie znaczy, że to coś nowego.
+- **„To samo źródło co film”** albo **„Inne źródło”**: BluRay, WEB, TV lub DVD, według nazw wydań. Napisy do tego samego źródła pasują częściej, bo montaż jest ten sam. Rozdzielczość, 4K i HDR nie zmieniają czasów. To wskazówka, nie gwarancja: dwa wydania WEB też mogą się różnić.
+- **„Inna wersja filmu”**, na przykład Extended. Takie napisy rzadko pasują.
+
+Po pobraniu Napisync porównuje słowa z poprzednimi napisami i mówi, gdy to ten sam tekst. Zmieniły się wtedy tylko czasy albo nawet one nie. Plik i tak jest mierzony.
 
 ### Limity
 

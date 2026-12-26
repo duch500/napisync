@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% from "_macros.html" import ic, badge, player, cliplist, noclips %}
+{% extends "base.html" %}{% from "_macros.html" import ic, badge, player, cliplist, noclips, ratefirst %}
 {% block title %}{{ _('Review: {title}', title=f.title) }}{% endblock %}
 {% set name = f.title ~ (' ' ~ f.label if f.app == 'sonarr' and f.label else '') %}
 {% set short = lang|langshort %}
@@ -10,6 +10,7 @@
 <p class="mut"><a href="/item/{{ f.app }}/{{ f.item_id }}">{{ name }}</a>{{ _(', {short} subtitles.', short=short) }}{% if place %} {{ _('File {place} of {waiting}.', place=place, waiting=waiting) }}{% endif %}</p>
 <p class="asks"><a href="/help#ch-review">{{ _('What do these buttons do?') }}</a></p>
 <div class="row">{{ badge(r.status) }}<span>{{ (r.detail or '')|pl }}</span></div>
+{% if first %}{{ ratefirst(f.app, f.file_id, first) }}{% endif %}
 {% set ready = clip and lang in clip.subs %}
 {% if not ready %}{{ noclips(f.app, f.file_id) }}
 {% else %}

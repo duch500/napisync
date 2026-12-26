@@ -35,3 +35,4 @@
 <p>{{ _('The clips show the previous version of the lines.') if again else _('Napisync will cut a few 10-second pieces out of the video. The video itself doesn\'t change, but this may wake sleeping disks.') }}</p>
 <div class="row"><button class="btn pri" type="button" id="make">{{ _('Refresh the clips') if again else _('Make the clips') }}</button>{{ prog(None, file=app ~ '-' ~ file_id, hide=True) }}</div></div>
 {%- endmacro %}
+{% macro ratefirst(app, file, lang) %}<p><a href="/rate/{{ app }}/{{ file }}/{{ lang }}">{{ _('Rate the {lang} subtitles first.', lang=(lang|langadj)) }}</a> {{ _('Napisync then compares these with them, and that may settle it.') }}</p>{% endmacro %}

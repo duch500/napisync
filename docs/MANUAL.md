@@ -885,6 +885,8 @@ When Napisync isn't sure, you decide. The review page has up to five 10-second c
 
 Under the picture there are bars: “Speech” shows when somebody talks, the others show when the lines are on the screen. When the bars lie under each other, the subtitles fit. Click a bar to jump to that place.
 
+When two languages wait for you, a link says which one to rate first: the one in the film's own language, else English. Napisync then compares the other one with it, and often you needn't rate that one any more.
+
 The clips are only copies in Napisync's own data. The video isn't changed, and nothing on this page is saved until you press the green button.
 
 ### Clips and player
@@ -1310,6 +1312,16 @@ Bazarr is a separate program that downloads subtitles. Napisync can use it, when
 | To choose yourself | “Other subtitles” |
 | A person's translation in place of a machine's | “Look for a human translation” |
 | Something, when there is nothing | “Translate from English” |
+
+### What the list says
+
+Under a name on the list you may see:
+
+- **“Napisync has already tried these”** or **“Bazarr has already downloaded these”**. Bazarr's list seldom allows recognising its own earlier downloads, so a missing note doesn't mean that they're new.
+- **“The same source as the video”** or **“Another source”**: BluRay, WEB, TV or DVD, by the names of the releases. Subtitles made for the same source fit more often, because the cut is the same. The resolution, 4K and HDR don't change the times. It's a hint, not a promise: two WEB releases can differ, too.
+- **“Another version of the film”**, for example Extended. Such subtitles rarely fit.
+
+After a download Napisync compares the words with those of the previous subtitles and tells you when it's the same text. Then only the times are different, or not even those. The file is measured all the same.
 
 ### Limits
 
