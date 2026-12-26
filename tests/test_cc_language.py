@@ -184,6 +184,8 @@ with TestClient(app, base_url="http://localhost") as c:
     look(1)
     check(shown() == [2, 4, 7], "another check changes nothing about it")
     check(post("/api/files/cc-ignore", 3).status_code == 200 and state(3)["cc_ignored"] is None, "where no captions are known there's nothing to ignore")
+    db.x("UPDATE files SET cc_sig=NULL WHERE file_id=2")
+    check(2 in shown() and "ignorowane" not in page(2).split('id="texts"')[0], "nobody clicked: not ignored, whatever else isn't known")
     post("/api/files/cc-heed", 6)
     check(6 in shown(), "“Stop ignoring” brings them back")
     os.replace(TWO, ONE)

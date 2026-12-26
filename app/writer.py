@@ -648,6 +648,10 @@ class Swap:
         self._tell_refused()
         return self.cid
 
+    def another(self):
+        """After cancel(): is a file there now that isn't the one from before? Then somebody else has saved it meanwhile."""
+        return any(_read(p) != data for p, data in self.before.items())
+
     def cancel(self, there):
         """Everything as it was, except for what somebody else has saved meanwhile. there: the files that are there now."""
         with undoing():

@@ -248,6 +248,37 @@ post("pick", i, at=engine.offers["radarr", i, "pol"]["at"], n=0)
 check(len(b.changes()) == calls and raw(path) == was, "the daily limit counts for your choices too")
 settings.set("bazarr_daily_limit", 1000)
 
+# Bazarr corrects the times of what it has just saved, while Napisync is measuring it: that version stays, and nothing claims otherwise
+i, path, b = film(en=EN)
+b.offers = [offer("good", 80, release="Dobre.Wydanie")]
+LATER, weigh = [(x + 1.0, y + 1.0, f"Poprawione {z}") for x, y, z in PL], engine.weigh
+
+
+def meddled(*a, **k):
+    out = weigh(*a, **k)
+    T.write(path, LATER)
+    return out
+
+
+b.write = lambda what: T.write(path, PL)
+engine.weigh = meddled
+post("offers", i)
+post("pick", i, at=engine.offers["radarr", i, "pol"]["at"], n=0)
+engine.weigh = weigh
+check("Poprawione" in raw(path).decode(), "what somebody else saved meanwhile isn't overwritten")
+html = c.get(f"/item/radarr/{i}").text
+check(pol(i)["status"] == "unchecked" and "teraz inna wersja" in html, f"the old result isn't about this file: it waits to be checked -> {say(i)}")
+check("zostają takie, jakie były" not in html and "Ostatnia próba" not in html, "nothing claims that the file is as it was")
+back = [x for x in changes(i) if x["kind"] == "bazarr"]
+check(bool(back), "the version from before can still be brought back")
+
+# an order that failed, and then a fix that worked: the failure is history
+results.order_failed("radarr", i, "pol", "why not")
+check("why not" in c.get(f"/item/radarr/{i}").text, "a failed order is on the page")
+engine.enqueue("fix_now", "radarr", i, "pol", None)
+T.drain()
+check(pol(i)["status"] == "fixed" and "why not" not in c.get(f"/item/radarr/{i}").text, f"...until the subtitles are fixed -> {say(i)}")
+
 # ------------------------------------------------------------------ translation
 i, path, b = film(en=EN)
 was, video = raw(path), path.replace(".pl.srt", ".mkv")

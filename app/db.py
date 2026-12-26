@@ -117,7 +117,7 @@ def _captions_more(c):
         c.execute(f"ALTER TABLE files ADD COLUMN {col} TEXT")
 
 
-CC_SHOWN = "cc>0 AND cc_ignored IS NOT cc_sig"      # captions that are there and that you haven't told Napisync to ignore
+CC_SHOWN = "cc>0 AND (cc_ignored IS NULL OR cc_ignored IS NOT cc_sig)"      # captions that are there and that you haven't told Napisync to ignore
 
 
 # In order; the number of the last one done is kept in the database itself (PRAGMA user_version). Never change or

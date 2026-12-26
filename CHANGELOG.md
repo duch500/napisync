@@ -32,6 +32,8 @@ Bazarr:
 
 - “Translate from English” says who will translate: Google Translate, Gemini or Lingarr, whichever is chosen in Bazarr. When Gemini has no key there, or Lingarr no address, a window says where to set it and nothing is ordered. Napisync doesn't keep the key, or ask for it
 
+- When another program changes the subtitles while Napisync is replacing them (Bazarr correcting the times by itself, for example), the page says so and the file waits to be checked. Until now it said that the subtitles stayed as they were
+- “Last attempt” goes away once the subtitles have been fixed
 - When Bazarr has nothing better, subtitles that were only out of sync or in doubt go back to that state and can still be fixed. Until now they became “Can't be fixed”
 - “Look in Bazarr” for a season takes only the languages that have no subtitles or can't be fixed. Until now it replaced those that were only out of sync as well
 

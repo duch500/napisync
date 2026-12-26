@@ -1674,7 +1674,7 @@ class Engine:
         if f["cc"] != 1:
             db.log("info", say("CC not cut out: {name}", name=name), f["cc_note"] or say("No CC was found in this file."), *at)
             return
-        if f["cc_ignored"] == f["cc_sig"]:      # you changed your mind while it waited
+        if f["cc_ignored"] and f["cc_ignored"] == f["cc_sig"]:      # you changed your mind while it waited
             return
         local = settings.map_path(f["path"])
         sig = local_sig(local)
@@ -2429,6 +2429,7 @@ class Engine:
             return None
         if settings.get("_media_writable") is not True:
             settings.set("_media_writable", True)
+        results.order_failed(app, file_id, lang)        # an order that came to nothing before was about the file as it was then
         return path, cid
 
     # ------------------------------------------------------------- judged by you: clips, a shift by hand
@@ -3237,6 +3238,12 @@ class Engine:
         except (bazarr.BazarrError, subs.Unsure, OSError, writer.Changed, writer.TextLost) as e:
             tidy()
             if self.let_go(b, swap, all_there):
+                if swap.another():         # Bazarr correcting the times by itself, for example: what was known is about the old file
+                    why = say("While Napisync was at it, another program saved another version of these subtitles, perhaps Bazarr. That version is there now and hasn't been measured. Press “Check”.")
+                    name = f"{item.get('title', '?')} {f['label'] if app == 'sonarr' else ''}".strip()
+                    db.log("info", say("The subtitles have been changed by another program: {name}", name=name), why, app, f["item_id"], file_id)
+                    self._set(app, file_id, status="unchecked", detail=why)
+                    return self.refresh_item(app, f["item_id"])
                 why = self.STALE if isinstance(e, writer.Changed) else str(e)
                 return self.not_done(app, file_id, say("{rstrip}. The subtitles stay as they were.", rstrip=why.rstrip('. ')))
             self._set(app, file_id, status="review", detail=self.AT_IT)

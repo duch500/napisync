@@ -1303,6 +1303,9 @@ MESSAGES = {
     "Late subtitles from Bazarr: {name}": "Spóźnione napisy z Bazarra: {name}",
     "Bazarr saved them when Napisync was no longer waiting. The previous ones are in the backup, and you can undo the change in History.":
         "Bazarr zapisał je, gdy Napisync już nie czekał. Poprzednie są w kopii, a zmianę cofniesz w Historii.",
+    "While Napisync was at it, another program saved another version of these subtitles, perhaps Bazarr. That version is there now and hasn't been measured. Press “Check”.":
+        "Gdy Napisync nad tym pracował, inny program, być może Bazarr, zapisał inną wersję tych napisów. W bibliotece jest teraz inna wersja, jeszcze niezmierzona. Kliknij „Sprawdź”.",
+    "The subtitles have been changed by another program: {name}": "Napisy zmienił inny program: {name}",
     "{rstrip}. The subtitles stay as they were.": "{rstrip}. Napisy zostają takie, jakie były.",
     "Waits to be checked after Bazarr's answer.": "Czeka na sprawdzenie po odpowiedzi Bazarra.",
     "The list of subtitles is out of date. Get it again.": "Lista napisów jest nieaktualna. Pobierz ją jeszcze raz.",

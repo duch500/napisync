@@ -588,7 +588,7 @@ def item_page(request: Request, app_name: str, item_id: int):
         f["src"] = db.jload(f["source"], {}) or {}
         f["change"] = changes.get(f["file_id"])
         f["cut"] = cuts.get(f["file_id"])
-        f["cc_off"] = bool(f["cc"]) and f["cc_ignored"] == f["cc_sig"]
+        f["cc_off"] = bool(f["cc"] and f["cc_ignored"]) and f["cc_ignored"] == f["cc_sig"]
         said = db.jload(f["cc_langs"], []) or []
         f["cc_said"] = ", ".join(i18n.langname(c) if c else i18n.t("unknown") for c in said) or i18n.t("unknown")
         seasons.setdefault(f["season"] if app_name == "sonarr" else 0, []).append(f)
