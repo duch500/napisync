@@ -40,6 +40,51 @@ def judged(r, sig=None):
     return r["status"] == "in_sync" and r["detail"] == JUDGED and (sig is None or r["sig"] == sig)
 
 
+def gap(v):
+    """How far off these subtitles are at the worst place, in seconds, or None when that isn't known well enough to go by."""
+    v = v or {}
+    deep = v.get("deep") or {}
+    if deep.get("trusted"):
+        return deep.get("gap")
+    spots = [abs(w["offset"]) for w in v.get("windows") or [] if w.get("status") == "ok" and w.get("offset") is not None]
+    return round(max(spots), 2) if len(spots) >= 4 and v.get("kind") != "mismatch" else None
+
+
+def tolerable(statuses, limit=1000):
+    """listed(), each with its "gap"."""
+    rows_ = listed(statuses, limit)
+    for r in rows_:
+        r["gap"] = gap(db.jload((rows(r["app"], r["file_id"]).get(r["lang"]) or {}).get("verdict"), None)) if r["status"] in ("review", "out_of_sync") else None
+    return rows_
+
+
+def accept(app, file_id, lang, most):
+    """Good enough for you. What was measured stays, and so does the way back."""
+    r = rows(app, file_id).get(lang) or {}
+    v = db.jload(r.get("verdict"), None)
+    off = gap(v)
+    if r.get("status") not in ("review", "out_of_sync") or off is None or off > most:
+        return False
+    put(app, file_id, lang, status="in_sync", detail=say("Accepted by you together with others: at most {x}s off.", x=f"{off:.2f}"), updated_at=time.time(),
+        verdict=json.dumps({**v, "accepted": {"status": r["status"], "detail": r["detail"]}}))
+    return True
+
+
+def accepted():
+    """[(app, file id, item id, language)] of those, as long as they are"""
+    return [(r["app"], r["file_id"], r["item_id"], r["lang"]) for r in db.q(
+        "SELECT r.app, r.file_id, r.lang, f.item_id FROM results r JOIN files f ON f.app=r.app AND f.file_id=r.file_id "
+        "WHERE r.status='in_sync' AND r.verdict LIKE '%\"accepted\"%'")]
+
+
+def take_back(app, file_id, lang):
+    r = rows(app, file_id).get(lang) or {}
+    v = db.jload(r.get("verdict"), {}) or {}
+    was = v.pop("accepted", None)
+    if was and r["status"] == "in_sync":
+        put(app, file_id, lang, status=was["status"], detail=was["detail"], updated_at=time.time(), verdict=json.dumps(v))
+
+
 def put(app, file_id, lang=None, **kw):
     """Store part of a result, for one language (default: the one being worked on)."""
     lang = lang or languages.primary()

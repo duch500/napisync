@@ -581,6 +581,34 @@ Otwiera tę samą stronę co „Oceń”. Możesz sprawdzić napisy na słuch i 
 
 **Jak cofnąć:** Nie ma czego cofać.
 
+<a id="b-accept"></a>
+
+#### Zaakceptuj te z listy
+
+Suwakiem wybierasz, o ile napisy mogą się różnić. Lista pokazuje tylko te, które się mieszczą, a przycisk oznacza je wszystkie jako zgodne. Pliki się nie zmieniają.
+
+**Kiedy go widać:** Na listach „Do oceny” i „Rozjechane”, gdy jest z czego wybierać.
+
+**Zmienia pliki:** Nie.
+
+**Budzi dyski:** Nie.
+
+**Jak cofnąć:** „Wycofaj akceptację”.
+
+<a id="b-accept-back"></a>
+
+#### Wycofaj akceptację
+
+Wszystko, co zostało zaakceptowane suwakiem, wraca tam, gdzie było.
+
+**Kiedy go widać:** Na tych samych listach, gdy coś w ten sposób zaakceptowano.
+
+**Zmienia pliki:** Nie.
+
+**Budzi dyski:** Nie.
+
+**Jak cofnąć:** Zaakceptuj je ponownie.
+
 <a id="b-forget"></a>
 
 #### Cofnij ocenę
@@ -1625,6 +1653,60 @@ Cała reszta dostaje stan „Rozjechane” i czeka na Ciebie. Oryginał zostaje 
 
 **Kiedy zaczyna działać:** Od następnego sprawdzenia po kliknięciu „Zapisz”. Wyniki, które już są, zostają, dopóki plik nie zostanie sprawdzony ponownie.
 
+<a id="s-listen_whole"></a>
+
+#### Przy wątpliwościach słuchaj całego filmu
+
+Gdy sprawdzenie w monitorowanym tytule kończy się stanem „Do oceny”, „Rozjechane” lub „Nie do naprawienia”, Napisync słucha całego filmu i porównuje każdą linię, a nie kilka krótkich fragmentów.
+
+**Jak działa:** Znajduje to, czego nie widać po kilku fragmentach:
+
+- dowolną liczbę części, gdy napisy są do innego montażu
+- inną prędkość i inny montaż naraz
+- napisy, w których każda linia jest przesunięta inaczej
+- przesunięcia w tłumaczeniach, na podstawie poprawionych napisów w języku filmu albo rytmu mowy
+
+Poprawkę liczy z co drugiej linii i sprawdza na pozostałych. Liczy się tylko wtedy, gdy dość wiele z nich trafia na miejsce. Dobrych wyników nigdy nie rusza i nic nie jest przez to mierzone ponownie.
+
+**Domyślnie:** włączone.
+
+**Zalecane:** Włączone.
+
+**Włączone:** Wątpliwe pliki dostają jeszcze jedno zadanie, po wszystkich sprawdzeniach. Film jest czytany z dysku raz, jednym ciągiem. To, co program usłyszał, zostaje, więc kolejne napisy do tego filmu nie wymagają czytania.
+
+**Wyłączone:** Wątpliwe pliki czekają na Ciebie po zwykłym sprawdzeniu.
+
+**Od czego zależy:** Godziny pracy. Anime jest pomijane.
+
+**Kiedy zaczyna działać:** W ciągu minuty po „Zapisz”, gdy kolejka sprawdzeń będzie pusta.
+
+<a id="s-autopilot"></a>
+
+#### Rozstrzygaj wątpliwe bez pytania
+
+Zapisuje bez kliknięcia to, co znalazło „Przy wątpliwościach słuchaj całego filmu”.
+
+**Jak działa:** Dla każdego wątpliwego pliku, w tej kolejności:
+
+1. przesunięcie albo inna prędkość
+2. dowolna liczba części
+3. każda linia osobno
+4. inne napisy z Bazarra, gdy włączone jest „Szukaj lepszych napisów w Bazarrze”
+
+Wszystkie poprawki są najpierw liczone, a zapisywana jest tylko ta, która przejdzie kontrolę. Reszta trafia „Do oceny” z podanym powodem. Ta sama próba nie powtarza się, dopóki pliki się nie zmienią.
+
+**Domyślnie:** wyłączone.
+
+**Zalecane:** Wyłączone, dopóki kilku takich napraw nie sprawdzisz ręcznie. Potem włączone.
+
+**Włączone:** Zapisywane są też poprawki, które już są gotowe, bez ponownego słuchania.
+
+**Wyłączone:** Poprawka czeka: klikasz „Napraw”.
+
+**Od czego zależy:** Wyłączony dry run, monitorowany tytuł.
+
+**Kiedy zaczyna działać:** W ciągu minuty po „Zapisz”, gdy kolejka sprawdzeń będzie pusta.
+
 <a id="s-monitor_new"></a>
 
 #### Monitoruj nowe seriale i filmy
@@ -1653,7 +1735,7 @@ Tytuły, które od teraz dodasz do Sonarra lub Radarra, są od początku monitor
 
 Gdy sprawdzenie monitorowanego tytułu kończy się wynikiem „Nie do naprawienia”, Napisync sam prosi Bazarra o inne napisy.
 
-**Jak działa:** Mierzy to, co przyniesie Bazarr, i zostawia pierwsze, które pasują. W przeciwnym razie zostają stare. Nigdy nie używa czarnej listy. Nie dotyczy to plików w stanie „Brak napisów”: ich Bazarr szuka sam albo klikasz „Poszukaj w Bazarrze”. Nie dotyczy też stanu „Rozjechane”.
+**Jak działa:** Mierzy to, co przyniesie Bazarr, i zostawia pierwsze, które pasują. W przeciwnym razie zostają stare. Nigdy nie używa czarnej listy. Nie dotyczy to plików w stanie „Brak napisów”: ich Bazarr szuka sam albo klikasz „Poszukaj w Bazarrze”. Nie dotyczy też stanu „Rozjechane”, chyba że włączone jest „Rozstrzygaj wątpliwe bez pytania”.
 
 **Domyślnie:** wyłączone.
 

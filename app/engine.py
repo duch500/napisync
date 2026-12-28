@@ -15,8 +15,8 @@ import subprocess
 import threading
 import time
 
-from . import (arr, asr, awaiting, bazarr, cc, clips, content, db, eta, features, generate, guarded, history, i18n, kept, languages, library, media, notify, offers, pathfind, peer, plex, report, results, settings, subs,
-               sync, unfinished, vocab, writer)
+from . import (arr, asr, awaiting, bazarr, cc, clips, content, db, dense, eta, features, generate, guarded, heard, history, i18n, kept, languages, library, media, notify, offers, pathfind, peer, plex, report, results, settings, subs,
+               sync, unfinished, vocab, whole, writer)
 from .words import say
 
 log = logging.getLogger("subarr.engine")
@@ -71,7 +71,7 @@ def ep_label(eps):
 JOB_NAMES = {"full_scan": say("Library sync"), "list_library": say("List of titles"), "list_item": say("List of files"),
              "hook_item": say("Syncing"), "survey_now": say("Checking"), "cleanup": say("Deleting old backups"),
              "confirm_removal": say("Removing missing titles"), "sync_item": say("Syncing"), "survey_item": say("Checking"),
-             "check": say("Checking"), "check_once": say("Checking"), "check_now": say("Checking"), "fix_now": say("Fixing the timing"),
+             "check": say("Checking"), "deep": say("Listening to the whole film"), "check_once": say("Checking"), "check_now": say("Checking"), "fix_now": say("Fixing the timing"),
              "generate": say("Generating"), "generate_now": say("Generating"), "bazarr_now": say("Subtitles from Bazarr"), "bazarr": say("Subtitles from Bazarr"),
              "restore": say("Bringing back"), "clips": say("Clips"), "clips_later": say("Clips"), "adjust": say("Shifting"),
              "offers": say("List of subtitles from Bazarr"), "pick": say("Chosen subtitles from Bazarr"), "translate": say("Translation"), "human_now": say("Human translation from Bazarr"), "human": say("Human translation from Bazarr"), "late": say("Late subtitles from Bazarr"), "late_now": say("Late subtitles from Bazarr"),
@@ -121,7 +121,7 @@ class OutOfHours(BaseException):
     """The working hours ended while a background task was running: it stops at its next step and waits."""
 
 
-class Engine:
+class Engine(whole.WholeFilm):
     LANES = ("urgent", "many", "sync", "light", "heavy")
     CLICKED = ("urgent", "many")        # what you asked for: whatever the schedule and the pause. One file first, then the big orders
 
@@ -399,6 +399,8 @@ class Engine:
 
     def not_wanted(self, job):
         """You took this job off the queue, or stopped it: then it doesn't come back tomorrow, either."""
+        if job[0] == "deep":
+            self.resting[job[1:3]] = now() + self.REST
         if job[0] in self.HUMAN:
             awaiting.drop(*job[1:4])
         elif job[0] in self.SEARCH:
@@ -527,6 +529,8 @@ class Engine:
         try:
             if settings.get("_checking"):
                 settings.set("_checking", {})
+            if settings.get("_deep_tries") and self.current and self.current[0] == "deep":
+                self._tried(*self.current[1:3], False)
         except sqlite3.Error as e:
             log.warning("couldn't tidy up before stopping: %s", e)
         self.keep_checks(force=True)
@@ -601,6 +605,7 @@ class Engine:
                 self.see_to_searches()
                 self.see_to_awaiting()
                 self.see_to_orders()
+                self.see_to_doubtful()
                 interval = max(15, int(settings.get("scan_interval_min") or 360)) * 60
                 self.next_full_scan = min(self.next_full_scan, now() + interval)       # it may have been made shorter
                 if now() >= self.next_full_scan:
@@ -752,6 +757,7 @@ class Engine:
         db.prune()
         clips.prune()
         guarded.prune()
+        heard.prune()
 
     def job_list_library(self):
         """Sync Library button: read the titles from Sonarr/Radarr without touching the disks."""
@@ -1547,6 +1553,8 @@ class Engine:
         """Would a check do more here than measure, by the settings as they are now?"""
         if not item.get("enabled") or settings.get("dry_run"):
             return False
+        if whole.trusted(v):       # looked at with the whole film: writing it down is that job's business (whole.py)
+            return False
         if r["status"] == "out_of_sync":
             return bool(settings.get("auto_fix") and v and sync.auto_ok(v) and not v.get("refused"))
         return (r["status"] == "bad" and self.will_replace(self.is_anime(item))) or (r["status"] == "missing" and bool(settings.get("auto_generate_missing")))
@@ -1609,8 +1617,12 @@ class Engine:
             if not whole or r["status"] == "fixed":
                 return False
             return True
+        if v.get("accepted") and not fix:         # good enough for you, whatever became of the other languages
+            if r["sig"] != sig:
+                self._set(app, file_id, sig=sig)
+            return True
         ref, fixed = v.get("ref"), r["status"] == "fixed"
-        if not self.alone(r, v) and not whole:         # what it was compared with may be another one now
+        if not self.alone(r, v) and not whole and not dense.sure(v):         # what it was compared with may be another one now
             return False
         off = r["status"] == "out_of_sync" and v["kind"] in sync.FIXABLE
         if manual and v.get("refused"):         # you want it tried again: from the beginning
@@ -2360,8 +2372,9 @@ class Engine:
             self._set(app, file_id, status="out_of_sync", detail=f"{v['detail']} " + say("The correction of those subtitles didn't check out, so nothing was changed here, either."), **store)
         elif kind in sync.FIXABLE:
             automatic = settings.get("auto_fix") and not self.left_alone()
-            may = automatic and sync.auto_ok(v)
-            if manual and self.sure_only and not sync.sure(v):      # one of many: only what's beyond doubt
+            deep = whole.trusted(v)
+            may = bool(settings.get("autopilot") and not self.left_alone() and dense.sure(v)) if deep else automatic and sync.auto_ok(v)
+            if manual and self.sure_only and not dense.sure(v):      # one of many: only what's beyond doubt
                 self._set(app, file_id, status="out_of_sync", detail=f"{v['detail']} " + say("Left out when many are fixed at once: look at this one yourself, then press “Fix”."), **store)
                 return self.refresh_item(app, f["item_id"])
             history.unplan(app, file_id, languages.primary(), unless=sub.sha or sig)
@@ -2369,7 +2382,8 @@ class Engine:
                 self._set(app, file_id, status="out_of_sync", **store)
                 self.fix(app, f, item, name, local, src, sub, v, duration, manual, sig)
             elif dry or not (may or manual or force_fix):
-                why = (say("Not certain enough to be fixed automatically, but you can press “Fix”.") if automatic and
+                why = (say("The correction is ready: press “Fix” to save it.") if deep and not dry else
+                       say("Not certain enough to be fixed automatically, but you can press “Fix”.") if automatic and
                        not may and not dry else"Not monitored, so nothing was changed: press Fix to re-time it." if report else
                        "Dry run: would re-time it." if dry and (may or manual) else
                        say("Dry run: nothing was changed.") if dry else "Re-time it with the Fix button.")
@@ -2417,8 +2431,11 @@ class Engine:
         """Work out the corrected subtitle, confirm it, then write it (dry run: put it on the list instead)."""
         file_id = f["file_id"]
         lang = languages.primary()
-        new = sync.apply_fix(sub, v)
-        vv = self.twin_heard(app, file_id, local, v, duration) or \
+        deep = whole.trusted(v)
+        new = dense.apply(sub, v) if deep else sync.apply_fix(sub, v)
+        # worked out from every other line and tried on the rest, all over the film: a few more clips couldn't add anything
+        vv = {"kind": "in_sync", "offset": 0.0, "windows": [], "mode": v.get("mode"), "cues": v.get("cues"), "detail": say("Tried on lines all over the film.")} if deep else \
+            self.twin_heard(app, file_id, local, v, duration) or \
             sync.verify(self.clip_fn(local, src["audio_n"]), new, src["lang"], src.get("audio_lang"), duration, cfg(),
                         before=sub, make=self.by_lines(v, src["lang"], duration), **(src.get("check_kw") or {}))
         if vv["kind"] == "in_sync":
@@ -2433,7 +2450,7 @@ class Engine:
             db.log("failed", f"Couldn't re-time {self.in_lang(name)}", msg, app, f["item_id"], file_id)
             notify.send("failed", f"Couldn't re-time {self.in_lang(name)}", msg)
             return
-        done = self.write_fixed(app, f, item, name, local, src, sub, new, sig, v["detail"], "retime", v["kind"])
+        done = self.write_fixed(app, f, item, name, local, src, sub, new, sig, v["detail"], "realign" if (v.get("deep") or {}).get("each") else "retime", v["kind"])
         if not done:
             return
         path, cid = done
@@ -2443,7 +2460,7 @@ class Engine:
         msg = f"{v['detail']} Re-timed and confirmed: {vv['detail']}{extra}"
         # what was heard after the fix: as good as a new measurement for as long as the file stays as it was written
         v["confirmed"] = {k: vv.get(k) for k in ("offset", "windows", "mode", "cues")} | {
-            "detail": say("In sync since Napisync's fix, confirmed at {n} other spots.", n=sum(w["status"] == "ok" for w in vv["windows"]))}
+            "detail": say("In sync since Napisync's fix, which was tried on lines all over the film.") if deep else say("In sync since Napisync's fix, confirmed at {n} other spots.", n=sum(w["status"] == "ok" for w in vv["windows"]))}
         if v.get("mark"):
             v["mark"] = {**v["mark"], "of": self.inputs(local, lang, self.original_language(item))}
         self._set(app, file_id, status="fixed", detail=msg, sig=local_sig(local), verdict=json.dumps(v),
@@ -3103,7 +3120,7 @@ class Engine:
                         notes.append(say("{picked} is a machine translation, too", picked=picked))
                         current = path
                         continue
-                    v, track, cand_src, text = self.weigh(local, path, ch, duration, anime)
+                    v, track, cand_src, text = self.weigh(local, path, ch, duration, anime, (app, file_id, item))
                 except subs.Unsure as e:
                     notes.append(f"{picked}: {e}")
                     current = path
@@ -3310,12 +3327,18 @@ class Engine:
                 except (subs.Unsure, OSError, RuntimeError) as e:
                     log.warning("can't compare with the %s subtitle of %s: %s", code, local, e)
 
-    def weigh(self, local, path, ch, duration, anime):
+    def weigh(self, local, path, ch, duration, anime, at=None):
         """Measure a file that Bazarr brought, by ear and against the other languages:
-        (verdict, audio track, its source, the corrected text if it needed and stood a correction)."""
+        (verdict, audio track, its source, the corrected text if it needed and stood a correction).
+        at: (app, file id, item), to go by what was heard in the whole film, if it was listened to."""
         target = languages.primary()
         src = {"kind": "sidecar", "path": path, "fmt": "ass" if path.lower().endswith((".ass", ".ssa")) else "srt", "lang": target}
         sub = self.load_sub(local, src)
+        known = self.weigh_whole(*at[:2], local, at[2], ch, sub, target) if at else None
+        if known:
+            track, kw = self.check_plan(ch, anime)[0]
+            known["content"], known["machine"] = content.notes(sub.speech_cues(), target), content.machine(sub.cues)
+            return known, {**track, "kw": kw}, src, dense.apply(sub, known).dumps() if known["kind"] in sync.FIXABLE else None
         v, track = self.run_check(local, sub, src, ch, duration, anime=anime)
         v = self.compare_languages(v, sub, target, duration)
         v["content"], v["machine"] = content.notes(sub.speech_cues(), target), content.machine(sub.cues)
@@ -3485,7 +3508,7 @@ class Engine:
             src = {"kind": "sidecar", "path": path, "fmt": "ass" if path.lower().endswith((".ass", ".ssa")) else "srt", "lang": target}
             if self.check_plan(ch, anime):
                 try:
-                    v, track, src, text = self.weigh(local, path, ch, duration, anime)
+                    v, track, src, text = self.weigh(local, path, ch, duration, anime, (app, file_id, item))
                     src |= {"check_kw": track["kw"], "audio_n": track["n"], "audio_lang": track["lang"]}
                 except media.CantRead as e:       # you asked for these subtitles: they stay, only nobody could measure them
                     v = unmeasured(say("ffmpeg couldn't read the sound ({e}), so these subtitles weren't measured. Press “Check” later.", e=e))

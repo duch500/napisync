@@ -581,6 +581,34 @@ Opens the same page as “Review”. You can check subtitles by ear and shift th
 
 **How to undo it:** There is nothing to undo.
 
+<a id="b-accept"></a>
+
+#### Accept those on the list
+
+Choose with the slider how far off subtitles may be. The list shows only those that fit, and this button marks all of them as in sync. The files don't change.
+
+**When you see it:** On the lists “Needs review” and “Out of sync”, when there is something to choose from.
+
+**Changes files:** No.
+
+**Wakes the disks:** No.
+
+**How to undo it:** “Take them back”.
+
+<a id="b-accept-back"></a>
+
+#### Take them back
+
+Everything you accepted with the slider goes back to where it was.
+
+**When you see it:** On the same lists, when something was accepted that way.
+
+**Changes files:** No.
+
+**Wakes the disks:** No.
+
+**How to undo it:** Accept them again.
+
 <a id="b-forget"></a>
 
 #### Withdraw your verdict
@@ -1625,6 +1653,60 @@ Everything else gets “Out of sync” and waits for you. The original is kept, 
 
 **Takes effect:** From the next check after you press “Save”. Results that are already there stay until the file is checked again.
 
+<a id="s-listen_whole"></a>
+
+#### Listen to the whole video when in doubt
+
+When a check ends with “Needs review”, “Out of sync” or “Can't be fixed” in a monitored title, Napisync listens to the whole film and compares every line, instead of a few short clips.
+
+**How it works:** It finds things a few clips can't tell:
+
+- any number of parts, when the subtitles were made for another cut
+- a different speed and a different cut at the same time
+- subtitles in which every line is off by its own amount
+- translations, by the corrected subtitles in the language of the film or by the rhythm of speech
+
+The correction is worked out from every other line and tried on the rest. It counts only when enough of those land in their place. Good results are never touched, and nothing is measured again because of it.
+
+**Default:** on.
+
+**Recommended:** On.
+
+**On:** Doubtful files get one more job, after all checks. The film is read from the disk once, in one go. What was heard is kept, so other subtitles for the same film cost no more reading.
+
+**Off:** Doubtful files wait for you after the usual check.
+
+**Depends on:** The working hours. Anime is left out.
+
+**Takes effect:** Within a minute after “Save”, once the queue of checks is empty.
+
+<a id="s-autopilot"></a>
+
+#### Settle doubtful ones without asking
+
+Saves what “Listen to the whole video when in doubt” has found, without a click.
+
+**How it works:** For every doubtful file, in this order:
+
+1. a shift or another speed
+2. any number of parts
+3. every line on its own
+4. other subtitles from Bazarr, when “Look for better subtitles in Bazarr” is on
+
+All corrections are worked out first, and only the one that passes the test is written. What is left goes to “Needs review” with the reason. The same attempt isn't repeated until the files change.
+
+**Default:** off.
+
+**Recommended:** Off, until you have fixed a few of these by hand and liked them. Then on.
+
+**On:** Corrections that are ready already are saved, too, without listening again.
+
+**Off:** The correction waits: you press “Fix”.
+
+**Depends on:** Dry run off, a monitored title.
+
+**Takes effect:** Within a minute after “Save”, once the queue of checks is empty.
+
 <a id="s-monitor_new"></a>
 
 #### Monitor new series and movies
@@ -1653,7 +1735,7 @@ Titles that you add to Sonarr or Radarr from now on are monitored from the begin
 
 When a check of a monitored title ends with “Can't be fixed”, Napisync asks Bazarr for other subtitles by itself.
 
-**How it works:** It measures what Bazarr brings and keeps the first ones that fit. Otherwise the old ones stay. It never uses the blacklist. Files with “No subtitles” aren't part of this: Bazarr looks for those itself, or you press “Look in Bazarr”. “Out of sync” isn't, either.
+**How it works:** It measures what Bazarr brings and keeps the first ones that fit. Otherwise the old ones stay. It never uses the blacklist. Files with “No subtitles” aren't part of this: Bazarr looks for those itself, or you press “Look in Bazarr”. “Out of sync” isn't, either, unless “Settle doubtful ones without asking” is on.
 
 **Default:** off.
 

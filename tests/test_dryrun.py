@@ -14,7 +14,7 @@ from app import bazarr, features, generate, history, peer, subs, writer
 cues = T.talk(600)
 
 # ------------------------------------------------------------------ defaults
-off = ("subs_only_mine", "clean_codes", "auto_generate_bad", "auto_generate_missing", "auto_fix", "bazarr_replace",
+off = ("subs_only_mine", "clean_codes", "auto_generate_bad", "auto_generate_missing", "auto_fix", "autopilot", "bazarr_replace",
        "remove_bad_embedded")
 check(not any(settings.DEFAULTS[k] for k in off), "nothing that changes files on its own is on by default")
 check(settings.DEFAULTS["dry_run"] is True and settings.get("dry_run") is True, "dry run is on by default")
@@ -25,8 +25,8 @@ here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 risky = re.compile(r"os\.(remove|unlink|rename|renames|replace|rmdir|removedirs|link|symlink|truncate|utime|chmod|chown)\(|"
                    r"shutil\.(move|copy\w*|rmtree)|(?<!\w)open\([^)\n]*,\s*[\"'][rwxab+]*[wxa+]|\.write_(text|bytes)\(|\.unlink\(")
 # not library files: old database copies and the rights of the data folder, cached posters (kept.py forgets those of a renumbered title), the Whisper process's own socket, clips made for judging
-# (clips.py, kept.py and guarded.py work only in their own folders under /config: see below)
-allowed = {"db.py": 5, "asr.py": 2, "main.py": 2, "clips.py": 6, "kept.py": 4, "guarded.py": 3}
+# (clips.py, kept.py, guarded.py and heard.py work only in their own folders under /config: see below)
+allowed = {"db.py": 5, "asr.py": 2, "main.py": 2, "clips.py": 6, "kept.py": 4, "guarded.py": 3, "heard.py": 6}
 stray = {}
 for name in sorted(os.listdir(os.path.join(here, "app"))):
     if not name.endswith(".py") or name == "writer.py":
@@ -36,6 +36,7 @@ for name in sorted(os.listdir(os.path.join(here, "app"))):
     if len(hits) != allowed.get(name, 0):
         stray[name] = hits
 check(not stray, f"only writer.py changes library files -> {stray}")
+check(T.engine_mod.heard.root().startswith(T.CFG), "what was heard is kept in the app's own folder")
 from app import clips, guarded, kept  # noqa: E402
 check(guarded.root().startswith(T.CFG + os.sep) and guarded._place("a" * 64).startswith(guarded.root() + os.sep), "copies of guarded subtitles are kept under the config folder")
 check(kept.root().startswith(T.CFG + os.sep), "the texts of embedded subtitles are kept under the config folder")

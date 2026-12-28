@@ -19,12 +19,12 @@ from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
 
 from . import help as manual
-from . import arr, asr, auth, awaiting, bazarr, clips, content, db, features, history, i18n, kept, languages, logs, net, notify, pathfind, peer, plex, redact, report, results, settings, sync, vocab, writer
+from . import arr, asr, auth, awaiting, bazarr, clips, content, db, dense, features, history, i18n, kept, languages, logs, net, notify, pathfind, peer, plex, redact, report, results, settings, sync, vocab, writer
 from . import guarded as watched
 from .engine import JOB_NAMES, engine, job_text
 from .i18n import say
 
-__version__ = "1.1.1a4"
+__version__ = "1.2.0a1"
 UPSTREAM = "Subarr 0.18.1"
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
@@ -633,7 +633,7 @@ def item_page(request: Request, app_name: str, item_id: int):
             r["translate"] = r["lang"] != "eng" and any(x["lang"] == "eng" and x["status"] in ("in_sync", "fixed", "replaced") for x in f["results"])
             r["untranslated"] = content.untranslated(r["v"].get("content"))
             r["watch"] = bool(r["change"] and r["change"]["kind"] in history.TIMES)
-        fixable = [r["lang"] for r in f["results"] if r["status"] in UNMEASURED or r["status"] in RESYNC and sync.sure(r["v"])]
+        fixable = [r["lang"] for r in f["results"] if r["status"] in UNMEASURED or r["status"] in RESYNC and dense.sure(r["v"])]
         f["sure"] = {k: 1 for k in ("all", *fixable)} if fixable and len(languages.wanted()) > 1 else None     # for a selection
         many = len(f["results"]) > 3
         f["shown"] = [r for n, r in enumerate(f["results"]) if not many or n < 2 or not r["good"] or r["watch"] or (r["guard"] or {}).get("swapped")]
@@ -642,10 +642,10 @@ def item_page(request: Request, app_name: str, item_id: int):
     def groups(fs):
         return {"cc": [f["file_id"] for f in fs if f["cc"] == 1 and not f["cc_off"]], "regen": [f["file_id"] for f in fs if f.get("ours") and f["status"] in ("generated", "fixed")],
                 "all": [f["file_id"] for f in fs], "off": sum(any(r["status"] in RESYNC for r in f["results"]) for f in fs),
-                "fix": [f["file_id"] for f in fs if any(r["status"] in RESYNC and sync.sure(r["v"]) for r in f["results"])],
+                "fix": [f["file_id"] for f in fs if any(r["status"] in RESYNC and dense.sure(r["v"]) for r in f["results"])],
                 "fix_in": {code: found for code in languages.wanted() if (found := [
-                    f["file_id"] for f in fs if any(r["lang"] == code and r["status"] in RESYNC and sync.sure(r["v"]) for r in f["results"])])},
-                "look": sum(r["status"] in RESYNC and not sync.sure(r["v"]) for f in fs for r in f["results"]),
+                    f["file_id"] for f in fs if any(r["lang"] == code and r["status"] in RESYNC and dense.sure(r["v"]) for r in f["results"])])},
+                "look": sum(r["status"] in RESYNC and not dense.sure(r["v"]) for f in fs for r in f["results"]),
                 "waits": [f["file_id"] for f in fs if any(r["ask"] for r in f["results"])],
                 "english": [f["label"] for f in fs if any(content.untranslated(r["v"].get("content")) for r in f["results"])],
                 "machine": [f["file_id"] for f in fs if any(r["v"].get("machine") and not r["awaits"] for r in f["results"])],
@@ -675,13 +675,15 @@ def queue_page(request: Request):
     tab = request.query_params.get("tab") or "out_of_sync"
     if tab not in TABS:
         tab = "out_of_sync"
-    rows = results.listed(TABS[tab][1])
+    tolerance = tab in ("review", "out_of_sync")
+    rows = (results.tolerable if tolerance else results.listed)(TABS[tab][1])
     fixes = {}
     for u in reversed(db.q("SELECT id, app, file_id, lang, seen FROM changes WHERE status='active' AND kind NOT IN ('undo', 'strip_cc') ORDER BY id DESC LIMIT 5000")):
         fixes[u["app"], u["file_id"], u["lang"]] = u
     for r in rows:
         r["change"] = fixes.get((r["app"], r["file_id"], r["lang"]))
-    return render(request, "queue.html", tab=tab, rows=rows)
+    return render(request, "queue.html", tab=tab, rows=rows, accepted=len(results.accepted()) if tolerance else 0,
+                  gaps=sorted(r["gap"] for r in rows if r["gap"] is not None and r["gap"] <= MOST_TOLERATED) if tolerance else [], most=MOST_TOLERATED)
 
 
 @app.get("/activity", response_class=HTMLResponse)
@@ -982,6 +984,10 @@ def progress():
         text = i18n.t("Bazarr is translating") + share + spent
     elif p["what"] == "offers":
         text = i18n.t("Bazarr is asking the subtitle providers") + spent
+    elif p["what"] == "listen":
+        text = i18n.t("Listening to the whole film, minute {x} of {of}", x=p["n"], of=p["of"]) if p["of"] else i18n.t("Listening to the whole film")
+    elif p["what"] == "match":
+        text = i18n.t("Lining up the subtitles with what was heard") + spent
     elif p["what"] == "cc":
         text = i18n.t("Looking for CC in the picture now")
     elif p["what"] == "cut":
@@ -1441,7 +1447,7 @@ def fix_sure(app_name, ids, lang=None, unmeasured=False):
     """Many at once: only the corrections that are beyond doubt. The others are counted, for you to look at one by one.
     lang: only that language, the others stay as they are. unmeasured: those nobody has measured yet are measured, too, and
     corrected if there's no doubt then."""
-    found = [(fid, r["status"] in UNMEASURED or sync.sure(db.jload(r["verdict"], None))) for fid in ids
+    found = [(fid, r["status"] in UNMEASURED or dense.sure(db.jload(r["verdict"], None))) for fid in ids
              for code, r in results.rows(app_name, fid).items()
              if lang in (None, code) and r["status"] in RESYNC + (UNMEASURED if unmeasured else ())]
     files = list(dict.fromkeys(fid for fid, ok in found if ok))
@@ -1458,7 +1464,7 @@ def certain(app_name):
         return found
     for r in db.q("SELECT f.item_id, f.file_id, r.lang, r.verdict FROM results r JOIN files f ON f.app=r.app AND f.file_id=r.file_id "
                   f"WHERE r.app=? AND r.status IN ({','.join('?' * len(RESYNC))}) AND r.lang IN ({','.join('?' * len(langs))})", (app_name, *RESYNC, *langs)):
-        if sync.sure(db.jload(r["verdict"], None)):
+        if dense.sure(db.jload(r["verdict"], None)):
             for k in (r["lang"], "all"):
                 found.setdefault(r["item_id"], {}).setdefault(k, set()).add(r["file_id"])
     return {i: {k: len(files) for k, files in x.items()} for i, x in found.items()}
@@ -1576,6 +1582,39 @@ def clip(app_name: str, file_id: int, n: int):
     return FileResponse(p, media_type="video/mp4", headers={"Cache-Control": "private, max-age=86400"})
 
 
+MOST_TOLERATED = 1.5         # seconds: further off than this nobody accepts a whole list at once
+
+
+@app.post("/api/tolerance/{action}")
+async def api_tolerance(request: Request, action: str):
+    """Many small differences at once: "accept" those that are at most `limit` seconds off, "back" takes that back."""
+    data = await body(request)
+    if action == "accept":
+        try:
+            limit = float(data.get("limit"))
+        except (TypeError, ValueError):
+            limit = 0
+        if not 0 < limit <= MOST_TOLERATED or data.get("tab") not in ("review", "out_of_sync"):
+            return JSONResponse({"error": i18n.t("Nothing was chosen.")}, 400)
+        done = [r for r in results.tolerable(TABS[data["tab"]][1]) if r["gap"] is not None and r["gap"] <= limit + 1e-6 and results.accept(r["app"], r["file_id"], r["lang"], limit + 1e-6)]
+        for r in done:
+            history.unplan(r["app"], r["file_id"], r["lang"])
+        titles = {(r["app"], r["item_id"]) for r in done}
+    elif action == "back":
+        done = results.accepted()
+        for app_name, fid, _, lang in done:
+            results.take_back(app_name, fid, lang)
+        titles = {(app_name, item_id) for app_name, _, item_id, _ in done}
+    else:
+        return JSONResponse({"error": i18n.t("Unknown action.")}, 400)
+    for at in titles:
+        engine.refresh_item(*at)
+    if done:
+        db.log("info", say("Small differences accepted") if action == "accept" else say("Accepted differences taken back"),
+               say("Subtitles: {n}, at most {x}s off.", n=len(done), x=f"{limit:.2f}") if action == "accept" else say("Subtitles: {n}.", n=len(done)))
+    return {"ok": True, "said": i18n.t("Subtitles accepted: {n}", n=len(done)) if action == "accept" else i18n.t("Back on the list: {n}", n=len(done))}
+
+
 @app.post("/api/rate/{action}")
 async def api_rate(request: Request, action: str):
     """Your verdict about one subtitle: it fits ("good"), it fits after a shift ("shift"), or never mind ("forget")."""
@@ -1641,7 +1680,7 @@ async def api_seen(request: Request):
 SETTING_TYPES = {
     "sonarr_url": str, "sonarr_api_key": str, "radarr_url": str, "radarr_api_key": str,
     "auth_method": str, "auth_required": str, "local_names": str, "dry_run": bool, "scan_interval_min": int, "path_mappings": str,
-    "subtitle_language": str, "second_language": str, "more_languages": list, "clips_auto": bool, "clip_max_mb": int, "clip_max_days": int, "accept_late": float, "accept_early": float, "monitor_new": bool, "auto_fix": bool, "auto_generate_missing": bool, "auto_generate_bad": bool,
+    "subtitle_language": str, "second_language": str, "more_languages": list, "clips_auto": bool, "clip_max_mb": int, "clip_max_days": int, "accept_late": float, "accept_early": float, "monitor_new": bool, "auto_fix": bool, "listen_whole": bool, "autopilot": bool, "auto_generate_missing": bool, "auto_generate_bad": bool,
     "assume_untagged_sidecar": bool, "check_forced": bool, "trust_disc_subs": bool, "remove_bad_embedded": bool, "subs_only_mine": bool, "subs_also_keep": str, "clean_codes": bool, "keep_sdh_forced": bool,
     "bazarr_set_profile": bool, "bazarr_profile": str,
     "check_clips": int, "min_clips": int, "clip_seconds": int, "sync_tolerance": float, "skip_edges_sec": int,

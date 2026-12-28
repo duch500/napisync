@@ -37,6 +37,8 @@ DEFAULTS = {
     "home_language": "",               # videos with audio only in this language need no subtitles
     "more_languages": [],              # any number of others
     "auto_fix": False,                 # re-time out-of-sync subtitles
+    "listen_whole": True,              # results in doubt: listen to the whole film, once (whole.py)
+    "autopilot": False,                # ...and write what that finds without asking; what can't be corrected goes to Bazarr
     "auto_generate_missing": False,    # generate when there is no subtitle at all
     "auto_generate_bad": False,        # generate when a subtitle can't be fixed (wrong episode, different cut...)
     "monitor_new": False,              # new shows/movies from Sonarr/Radarr start monitored

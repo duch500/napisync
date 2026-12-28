@@ -21,6 +21,8 @@
 <div class="card" data-sec="pol"><h2>{{ _('Writing') }}</h2>
   {{ tog('dry_run', 'Dry run', _('Only checks and shows what it would change. Nothing is written until you switch this off.')) }}
   {{ tog('auto_fix', _('Fix timing without asking'), _('Shifts or stretches the subtitles and checks the result at other spots. Recommended only after calibrating on your own files.')) }}
+  {{ tog('listen_whole', _('Listen to the whole video when in doubt'), _('Only for files in “Needs review” and “Out of sync”, once per video. It reads it from the disk one time and then takes some minutes of computing.')) }}
+  {{ tog('autopilot', _('Settle doubtful ones without asking'), _('Saves corrections that hold from beginning to end, different cuts and translations included. What can\'t be corrected goes to Bazarr. The originals stay in the backup.')) }}
   {{ tog('monitor_new', _('Monitor new series and movies'), _('New titles from Sonarr and Radarr are checked by themselves, in the working hours. Off: you choose them one by one.')) }}
   {% if features.GENERATE %}{{ tog('auto_generate_bad', _('Generate new subtitles when the old ones can\'t be fixed')) }}
   {{ tog('auto_generate_missing', _('Generate subtitles when there are none'), _('Takes long on a CPU. Set the hours under Schedule.')) }}{% endif %}

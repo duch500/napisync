@@ -3,11 +3,16 @@
 {% block content %}
 <h1>{{ TABS[tab][0]|t }}</h1>
 <div class="row">{% for k, v in TABS.items() %}<a href="?tab={{ k }}" class="btn{{ ' on' if k == tab }}"{% if k == tab %} aria-current="page"{% endif %}>{{ v[0]|t }} {{ counts['tab_' ~ k] }}</a>{% endfor %}</div>
+{% if gaps or accepted %}<div class="card tol" id="tol" data-tab="{{ tab }}"><h2>{{ _('Small differences') }}</h2>
+{% if gaps %}<p class="mut">{{ _('How far off may subtitles be for you? The list shows those that fit.') }}</p>
+<div class="row"><input type="range" id="tol-at" min="0.3" max="{{ most }}" step="0.05" value="0.3" aria-label="{{ _('Largest difference in seconds') }}"><output id="tol-said" for="tol-at">0.30 s</output>
+<button class="btn pri" type="button" id="tol-ok" disabled data-post="/api/tolerance/accept" data-confirm="{{ _('Accept all the subtitles on the list below? The files stay as they are, and you can take it back here.') }}">{{ _('Accept those on the list') }}</button><b id="tol-n"></b></div>{% endif %}
+{% if accepted %}<p class="mut">{{ _('Accepted by you this way: {n}', n=accepted) }} <button class="btn" type="button" data-post="/api/tolerance/back" data-body="{}">{{ _('Take them back') }}</button></p>{% endif %}</div>{% endif %}
 <div class="card">
 {% for r in rows %}
 {% set body = '{"app":"' ~ r.app ~ '","ids":[' ~ r.file_id ~ '],"lang":"' ~ r.lang ~ '"}' %}
-<article class="ep"><div><h2><a href="/item/{{ r.app }}/{{ r.item_id }}">{{ r.title }}{% if r.app == 'sonarr' and r.label %} {{ r.label }}{% endif %}</a></h2>
-<div class="ln"><span class="lang" title="{{ r.lang|langname }}">{{ r.lang|langshort }}</span>{{ badge(r.status) }}{{ prog(None, file=r.app ~ '-' ~ r.file_id, lang=r.lang, hide=True) }}<p>{{ (r.detail or '')|pl }} <small>{{ r.updated_at|ago }}</small></p></div></div>
+<article class="ep"{% if r.gap is not none and r.gap is defined %} data-gap="{{ r.gap }}"{% endif %}><div><h2><a href="/item/{{ r.app }}/{{ r.item_id }}">{{ r.title }}{% if r.app == 'sonarr' and r.label %} {{ r.label }}{% endif %}</a></h2>
+<div class="ln"><span class="lang" title="{{ r.lang|langname }}">{{ r.lang|langshort }}</span>{{ badge(r.status) }}{{ prog(None, file=r.app ~ '-' ~ r.file_id, lang=r.lang, hide=True) }}<p>{{ (r.detail or '')|pl }} {% if r.gap is defined and r.gap is not none %}<small>{{ _('Largest difference: {x} s.', x=('%.2f'|format(r.gap)|num)) }}</small> {% endif %}<small>{{ r.updated_at|ago }}</small></p></div></div>
 <div class="acts">
 {% if r.status == 'out_of_sync' %}<button class="btn pri" type="button" data-post="/api/files/fix" data-body='{{ body }}'>{{ _('Fix') }}</button>{% endif %}
 {% if r.status in ('review', 'bad', 'out_of_sync') %}{{ watch('/rate/' ~ r.app ~ '/' ~ r.file_id ~ '/' ~ r.lang, r.app, r.file_id, _('Review'), r.status == 'review') }}

@@ -31,7 +31,9 @@ COPY requirements.txt .
 RUN pip install --require-hashes -r requirements.txt
 
 COPY app/models.py /tmp/models.py
+# "base" listens to whole films (app/heard.py)
 RUN python /tmp/models.py "${WHISPER_MODEL}" /opt/whisper \
+ && python /tmp/models.py base /opt/whisper \
  && chmod -R a+rX /opt/whisper
 
 COPY LICENSE THIRD-PARTY.md ./

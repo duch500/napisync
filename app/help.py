@@ -504,6 +504,12 @@ Plik obok filmu zachowuje nazwę. Dla napisów wbudowanych w film powstaje obok 
         Button("listen", ("Listen and shift",), ("a:/rate/",),
                ("Opens the same page as “Review”. You can check subtitles by ear and shift them by hand, whatever their state is.", "Otwiera tę samą stronę co „Oceń”. Możesz sprawdzić napisy na słuch i przesunąć je ręcznie, niezależnie od ich stanu."),
                ("For all subtitles that have text, except when “Review” is there already.", "Przy wszystkich napisach, które mają tekst, chyba że jest już przycisk „Oceń”."), NO, ("Yes, when the clips have to be made.", "Tak, gdy trzeba przygotować klipy."), NOTHING),
+        Button("accept", ("Accept those on the list",), ("/api/tolerance/accept",),
+               ("Choose with the slider how far off subtitles may be. The list shows only those that fit, and this button marks all of them as in sync. The files don't change.", "Suwakiem wybierasz, o ile napisy mogą się różnić. Lista pokazuje tylko te, które się mieszczą, a przycisk oznacza je wszystkie jako zgodne. Pliki się nie zmieniają."),
+               ("On the lists “Needs review” and “Out of sync”, when there is something to choose from.", "Na listach „Do oceny” i „Rozjechane”, gdy jest z czego wybierać."), NO, NO, ("“Take them back”.", "„Wycofaj akceptację”.")),
+        Button("accept-back", ("Take them back",), ("/api/tolerance/back",),
+               ("Everything you accepted with the slider goes back to where it was.", "Wszystko, co zostało zaakceptowane suwakiem, wraca tam, gdzie było."),
+               ("On the same lists, when something was accepted that way.", "Na tych samych listach, gdy coś w ten sposób zaakceptowano."), NO, NO, ("Accept them again.", "Zaakceptuj je ponownie.")),
         Button("forget", ("Withdraw your verdict",), ("/api/rate/forget",),
                ("Forgets that you said these subtitles match, and measures the file again.", "Zapomina, że te napisy uznano za pasujące, i mierzy plik od nowa."),
                ("When you have rated these subtitles as matching.", "Gdy te napisy oceniono jako pasujące."), NO, VIDEO, ("Rate them again.", "Oceń je ponownie.")),
@@ -1004,6 +1010,47 @@ Cała reszta dostaje stan „Rozjechane” i czeka na Ciebie. Oryginał zostaje 
                 advice=("Off. Turn it on when you have fixed a dozen files by hand and were happy with every one.", "Wyłączone. Włącz, gdy naprawisz ręcznie kilkanaście plików i każdy wynik będzie dobry."),
                 on=("Subtitles are corrected without a click, also after you press “Check” in a monitored title.", "Napisy są poprawiane bez kliknięcia, także po „Sprawdź” w monitorowanym tytule."), off=("Napisync only reports. You press “Fix”.", "Napisync tylko podaje wynik. „Napraw” klikasz samodzielnie."),
                 needs=("Dry run off, and the title has to be monitored. In dry run nothing goes on the “To apply” list by itself, either.", "Wyłączony dry run i monitorowany tytuł. W dry run nic też samo nie trafia na listę „Do zastosowania”."), starts=NEXT),
+        Setting("listen_whole", "Listen to the whole video when in doubt", True, ("When a check ends with “Needs review”, “Out of sync” or “Can't be fixed” in a monitored title, Napisync listens to the whole film and compares every line, instead of a few short clips.", "Gdy sprawdzenie w monitorowanym tytule kończy się stanem „Do oceny”, „Rozjechane” lub „Nie do naprawienia”, Napisync słucha całego filmu i porównuje każdą linię, a nie kilka krótkich fragmentów."),
+                how=("""It finds things a few clips can't tell:
+
+- any number of parts, when the subtitles were made for another cut
+- a different speed and a different cut at the same time
+- subtitles in which every line is off by its own amount
+- translations, by the corrected subtitles in the language of the film or by the rhythm of speech
+
+The correction is worked out from every other line and tried on the rest. It counts only when enough of those land in their place. Good results are never touched, and nothing is measured again because of it.""",
+                     """Znajduje to, czego nie widać po kilku fragmentach:
+
+- dowolną liczbę części, gdy napisy są do innego montażu
+- inną prędkość i inny montaż naraz
+- napisy, w których każda linia jest przesunięta inaczej
+- przesunięcia w tłumaczeniach, na podstawie poprawionych napisów w języku filmu albo rytmu mowy
+
+Poprawkę liczy z co drugiej linii i sprawdza na pozostałych. Liczy się tylko wtedy, gdy dość wiele z nich trafia na miejsce. Dobrych wyników nigdy nie rusza i nic nie jest przez to mierzone ponownie."""),
+                advice=("On.", "Włączone."),
+                on=("Doubtful files get one more job, after all checks. The film is read from the disk once, in one go. What was heard is kept, so other subtitles for the same film cost no more reading.", "Wątpliwe pliki dostają jeszcze jedno zadanie, po wszystkich sprawdzeniach. Film jest czytany z dysku raz, jednym ciągiem. To, co program usłyszał, zostaje, więc kolejne napisy do tego filmu nie wymagają czytania."),
+                off=("Doubtful files wait for you after the usual check.", "Wątpliwe pliki czekają na Ciebie po zwykłym sprawdzeniu."),
+                needs=("The working hours. Anime is left out.", "Godziny pracy. Anime jest pomijane."), starts=("Within a minute after “Save”, once the queue of checks is empty.", "W ciągu minuty po „Zapisz”, gdy kolejka sprawdzeń będzie pusta.")),
+        Setting("autopilot", "Settle doubtful ones without asking", False, ("Saves what “Listen to the whole video when in doubt” has found, without a click.", "Zapisuje bez kliknięcia to, co znalazło „Przy wątpliwościach słuchaj całego filmu”."),
+                how=("""For every doubtful file, in this order:
+
+1. a shift or another speed
+2. any number of parts
+3. every line on its own
+4. other subtitles from Bazarr, when “Look for better subtitles in Bazarr” is on
+
+All corrections are worked out first, and only the one that passes the test is written. What is left goes to “Needs review” with the reason. The same attempt isn't repeated until the files change.""",
+                     """Dla każdego wątpliwego pliku, w tej kolejności:
+
+1. przesunięcie albo inna prędkość
+2. dowolna liczba części
+3. każda linia osobno
+4. inne napisy z Bazarra, gdy włączone jest „Szukaj lepszych napisów w Bazarrze”
+
+Wszystkie poprawki są najpierw liczone, a zapisywana jest tylko ta, która przejdzie kontrolę. Reszta trafia „Do oceny” z podanym powodem. Ta sama próba nie powtarza się, dopóki pliki się nie zmienią."""),
+                advice=("Off, until you have fixed a few of these by hand and liked them. Then on.", "Wyłączone, dopóki kilku takich napraw nie sprawdzisz ręcznie. Potem włączone."),
+                on=("Corrections that are ready already are saved, too, without listening again.", "Zapisywane są też poprawki, które już są gotowe, bez ponownego słuchania."), off=("The correction waits: you press “Fix”.", "Poprawka czeka: klikasz „Napraw”."),
+                needs=("Dry run off, a monitored title.", "Wyłączony dry run, monitorowany tytuł."), starts=("Within a minute after “Save”, once the queue of checks is empty.", "W ciągu minuty po „Zapisz”, gdy kolejka sprawdzeń będzie pusta.")),
         Setting("monitor_new", "Monitor new series and movies", False, ("Titles that you add to Sonarr or Radarr from now on are monitored from the beginning.", "Tytuły, które od teraz dodasz do Sonarra lub Radarra, są od początku monitorowane."),
                 how=("When a sync finds a title for the first time, it switches monitoring on. The files are checked in the working hours, not at once.", "Gdy synchronizacja pierwszy raz znajdzie tytuł, włącza przy nim monitorowanie. Pliki są sprawdzane w godzinach pracy, nie natychmiast."),
                 advice=("Off at first. On, when you want the whole library looked after.", "Na początku wyłączone. Włącz, jeśli Napisync ma pilnować całej biblioteki."),
@@ -1019,8 +1066,8 @@ Cała reszta dostaje stan „Rozjechane” i czeka na Ciebie. Oryginał zostaje 
     )),
     Group(("Fixing: Bazarr", "Naprawianie: Bazarr"), (
         Setting("bazarr_replace", "Look for better subtitles in Bazarr", False, ("When a check of a monitored title ends with “Can't be fixed”, Napisync asks Bazarr for other subtitles by itself.", "Gdy sprawdzenie monitorowanego tytułu kończy się wynikiem „Nie do naprawienia”, Napisync sam prosi Bazarra o inne napisy."),
-                how=("It measures what Bazarr brings and keeps the first ones that fit. Otherwise the old ones stay. It never uses the blacklist. Files with “No subtitles” aren't part of this: Bazarr looks for those itself, or you press “Look in Bazarr”. “Out of sync” isn't, either.",
-                     "Mierzy to, co przyniesie Bazarr, i zostawia pierwsze, które pasują. W przeciwnym razie zostają stare. Nigdy nie używa czarnej listy. Nie dotyczy to plików w stanie „Brak napisów”: ich Bazarr szuka sam albo klikasz „Poszukaj w Bazarrze”. Nie dotyczy też stanu „Rozjechane”."),
+                how=("It measures what Bazarr brings and keeps the first ones that fit. Otherwise the old ones stay. It never uses the blacklist. Files with “No subtitles” aren't part of this: Bazarr looks for those itself, or you press “Look in Bazarr”. “Out of sync” isn't, either, unless “Settle doubtful ones without asking” is on.",
+                     "Mierzy to, co przyniesie Bazarr, i zostawia pierwsze, które pasują. W przeciwnym razie zostają stare. Nigdy nie używa czarnej listy. Nie dotyczy to plików w stanie „Brak napisów”: ich Bazarr szuka sam albo klikasz „Poszukaj w Bazarrze”. Nie dotyczy też stanu „Rozjechane”, chyba że włączone jest „Rozstrzygaj wątpliwe bez pytania”."),
                 advice=("Off at first. On, when Bazarr is connected and you trust the results.", "Na początku wyłączone. Włącz, gdy Bazarr jest połączony i ufasz wynikom."),
                 on=("Wrong subtitles are replaced without a click, within the daily limit.", "Złe napisy są podmieniane bez kliknięcia, w ramach dziennego limitu."), off=("You press “Look in Bazarr” yourself.", "„Poszukaj w Bazarrze” klikasz samodzielnie."),
                 needs=("A connection to Bazarr, dry run off, a monitored title.", "Połączenie z Bazarrem, wyłączony dry run, monitorowany tytuł."), starts=NEXT),

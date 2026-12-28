@@ -246,7 +246,7 @@ def status(code):
 
 DOING = {"full_scan": "Syncing the library", "list_library": "Getting the list of titles", "list_item": "Getting the list of files",
          "hook_item": "now|Syncing", "sync_item": "now|Syncing", "check": "now|Checking", "check_now": "now|Checking",
-         "check_once": "now|Checking", "survey_item": "now|Checking", "survey_now": "now|Checking", "fix_now": "now|Fixing",
+         "deep": "Listening to the whole film", "check_once": "now|Checking", "survey_item": "now|Checking", "survey_now": "now|Checking", "fix_now": "now|Fixing",
          "generate": "now|Generating", "generate_now": "now|Generating", "bazarr": "Asking Bazarr", "bazarr_now": "Asking Bazarr",
          "restore": "now|Bringing back", "tidy": "now|Tidying subtitles", "tidy_now": "now|Removing other subtitles",
          "cleanup": "now|Deleting old backups", "confirm_removal": "now|Removing missing titles", "clips": "Making clips",
@@ -258,7 +258,7 @@ DOING = {"full_scan": "Syncing the library", "list_library": "Getting the list o
 
 SETTINGS = {
     "ui_language": "Language of the pages", "home_language": "Audio that needs no subtitles",
-    "dry_run": "Dry run", "auto_fix": "Fix timing without asking", "monitor_new": "Monitor new titles", "bazarr_replace": "Look in Bazarr",
+    "dry_run": "Dry run", "auto_fix": "Fix timing without asking", "listen_whole": "Listen to the whole video when in doubt", "autopilot": "Settle doubtful ones without asking", "monitor_new": "Monitor new titles", "bazarr_replace": "Look in Bazarr",
     "bazarr_set_profile": "Add titles to Bazarr", "bazarr_profile": "Profile in Bazarr", "bazarr_candidates": "Subtitles to try",
     "bazarr_daily_limit": "Downloads per day", "subtitle_language": "First language", "second_language": "Second language",
     "more_languages": "Further languages", "assume_untagged_sidecar": "File with no language in its name", "trust_disc_subs": "Trust subtitles from discs",

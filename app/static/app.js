@@ -188,6 +188,20 @@
     b.disabled = false;
   });
 
+  // ---------------------------------------------------------- small differences: the slider chooses what's on the list
+  let tolerated = 0;
+  function tolerate(most) {
+    if (!most || !$("#tol-at")) return;
+    tolerated = $("#tol-at").value = most;
+    const rows = $$("article.ep"), fits = (r) => "gap" in r.dataset && +r.dataset.gap <= most + 1e-6;
+    rows.forEach((r) => { r.hidden = !fits(r); });
+    $("#tol-said").textContent = num(most.toFixed(2)) + " s";
+    $("#tol-n").textContent = rows.filter(fits).length;
+    $("#tol-ok").dataset.body = JSON.stringify({ limit: most, tab: $("#tol").dataset.tab });
+    $("#tol-ok").disabled = !rows.some(fits);
+  }
+  document.addEventListener("input", (e) => { if (e.target.id === "tol-at") tolerate(+e.target.value); });
+
   function selLabel(sm) {
     const on = body.classList.contains("selecting");
     sm.setAttribute("aria-pressed", on);
@@ -471,6 +485,7 @@
       if (keeps && name) { const b = $$(".sel,.sel-s", main).find((x) => x.getAttribute("aria-label") === name); if (b) b.focus({ preventScroll: true }); }
       if (was) { const b = $$("[data-body]", main).find((x) => x.dataset.body === was); if (b) b.focus({ preventScroll: true }); }
       toggleLabels();
+      tolerate(tolerated);
       progress(step);
       waits(eta);
       planned(plan);
