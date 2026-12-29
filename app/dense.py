@@ -18,7 +18,7 @@ import numpy as np
 from . import subs, sync
 from .words import say
 
-WAY = 2                  # raise it when doubtful files should be looked at again: that costs no reading of the films
+WAY = 3                  # raise it when doubtful files should be looked at again: that costs no reading of the films
 STEP = 0.05              # seconds: the grid offsets are looked for on
 TRUST = 0.60             # this share of the lines set aside has to land within the limits
 HEARD = 0.25             # ...and by words this share of all lines has to be heard at all (subtitles for two episodes: a third)
@@ -32,8 +32,10 @@ FEW = 40                 # fewer lines than this say nothing
 SAME = 0.11               # seconds: neighbouring parts closer than this aren't two
 QUIET = 8                # words a minute: fewer than this, and nobody can say whether subtitles fit (usually there are 60-130)
 SCENE = 1.5              # seconds: a jump this big leaves lines of a scene that isn't in this film
-REACH, FAR = 60.0, 300.0         # seconds: how far from its place a line is looked for, and in long films when that wasn't enough
+REACH, FAR = 60.0, 900.0         # seconds: how far from its place a line is looked for, and in long films when that wasn't enough
+STRETCH, EVEN = 80, 0.50  # so many lines in a row that fit less than half as well as the film does elsewhere: they are looked for further away
 LONG = 4000              # seconds: a film
+FILM = 500               # lines: more than an episode has
 MISSING = 0.12           # more lines than this from scenes the film doesn't have: that wants a look
 HIDDEN = 0.01            # how long such a line is shown: the text stays in the file, but nobody sees it
 
@@ -313,6 +315,21 @@ def follow(sub, v, starts, each):
     return v
 
 
+def uneven(fit, duration):
+    """Is there a long stretch where hardly any line fits, although the rest does? By rhythm alone half of the lines seem to fit anywhere, so
+    a share over the whole film can look good enough with a third of it minutes off."""
+    fits = [nearest(fit.votes[i], fit.off[i], 0.6 if fit.exact else 0.35) is not None for i, at in enumerate(fit.starts()) if -1 < at < duration]
+    shares = [sum(fits[i:i + STRETCH]) / STRETCH for i in range(0, len(fits) - STRETCH + 1, STRETCH // 4)]
+    return len(fits) >= 2 * STRETCH and min(shares) < EVEN * float(np.median(shares))
+
+
+def astray(fit, moved):
+    """Is a whole part seconds away from where it is heard as clearly as the rest? Too few lines to change the share over the film, but
+    to whoever watches these minutes the subtitles are wrong."""
+    usual = sum(p["n"] for p in fit.parts) / max(1, len(moved))
+    return any(p["b"] - p["a"] >= FEW and p["n"] >= .8 * usual * (p["b"] - p["a"]) and abs(float(np.median(moved[p["a"]:p["b"]]))) > SCENE for p in fit.parts)
+
+
 def judge(cues, duration, limits, words=None, starts=None, far=False):
     """A verdict like those of sync.py, or None when there are too few lines. words: what is heard in the language of these subtitles;
     starts: otherwise, [(time, weight)] at which lines may begin; far: they were placed in another edition of the film.
@@ -325,16 +342,16 @@ def judge(cues, duration, limits, words=None, starts=None, far=False):
     def make(some, ratio, reach):
         return by_words(some, words, ratio, reach) if exact else by_starts(some, starts, ratio, reach)
     best = None
-    for reach in (REACH, FAR) if (exact and duration >= LONG) or far else (REACH,):         # another edition of the film may have minutes of scenes more
+    for reach in (REACH, FAR) if duration >= LONG or far else (REACH,):         # another edition of the film may have minutes of scenes more
         fit = Fit(cues, make, exact, reach)
         held, before = aside(cues, make, exact, reach, (1.0, fit.ratio) if fit.ratio != 1 else (1.0,), limits)
         if best is None or held * fit.heard > best[1] * best[0].heard * 1.1:
             best = fit, held, before
-        if best[1] >= TRUST and best[0].heard >= SAME_FILM:
+        if not far and not uneven(fit, duration) and (not exact or (held >= TRUST and fit.heard >= SAME_FILM)):
             break
     fit, held, before = best
     early, late = limits
-    trusted = bool(held >= (SAME_FILM if exact and fit.heard >= SAME_FILM else TRUST) and (not exact or fit.heard >= HEARD))
+    trusted = bool(held >= (SAME_FILM if exact and fit.heard >= SAME_FILM else TRUST) and (fit.heard >= HEARD if exact else not uneven(fit, duration)))
     deep = {"way": WAY, "held": round(held, 3), "before": round(before, 3), "heard": round(fit.heard, 3), "parts": len(fit.parts), "by": "words" if exact else "starts",
             "trusted": trusted, "lines": len(cues), "far": fit.reach > REACH}
     v = {"kind": "unclear", "offset": None, "slope": None, "segments": None, "fps": None, "mode": "text" if exact else "timing", "windows": [], "cues": len(cues),
@@ -358,7 +375,7 @@ def judge(cues, duration, limits, words=None, starts=None, far=False):
             deep["gap"] = round(float(np.percentile([abs(a - b) for a, b in each], 95)), 2)
     if inside >= .97 and "each" not in deep:
         return {**v, "kind": "in_sync", "offset": float(np.median(moved)), "detail": say("In sync: all of the film was listened to, and {n}% of the lines checked are in their place.", n=round(before * 100))}
-    if "each" not in deep and held < before + BETTER:
+    if "each" not in deep and held < before + BETTER and not astray(fit, moved):
         if before >= TRUST:      # not perfect, but no correction makes it better
             return {**v, "kind": "in_sync", "offset": float(np.median(moved)), "detail": say("In sync as far as it goes: all of the film was listened to, {n}% of the lines checked are in their place, and no correction would do better.", n=round(before * 100))}
         return {**v, "detail": say("All of the film was listened to, but no correction puts enough lines in their place: at best {held}%.", held=round(held * 100))}

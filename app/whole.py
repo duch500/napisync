@@ -34,7 +34,8 @@ class WholeFilm:
         """A correction by an older way of looking at the whole film: what was heard then is kept, so it can be looked at once more
         without the film. Only autopilot does that."""
         deep = (v or {}).get("deep") or {}
-        return r["status"] == "fixed" and bool(deep.get("trusted")) and deep.get("way", 0) < dense.WAY and not deep.get("each") and bool(settings.get("autopilot"))
+        old = 3 if (v or {}).get("kind") == "cut" and deep.get("lines", 0) >= dense.FILM else 2        # way 3: the end of a film may have been minutes off
+        return r["status"] == "fixed" and bool(deep.get("trusted")) and deep.get("way", 0) < old and not deep.get("each") and bool(settings.get("autopilot"))
 
     def deep_wanted(self):
         """[(app, file id)] with a doubtful result nobody has looked at this way. The database alone: no disk is touched."""
@@ -140,7 +141,7 @@ class WholeFilm:
                 if code == speaks and trusted(v):
                     certain = True         # its words are said here: so it's the right track
                     base = self.base_of(sub, v, code)
-                if code not in todo or not v or (code in again and not (v["deep"].get("each") and dense.sure(v))):
+                if code not in todo or not v or (code in again and not (dense.sure(v) and (v["deep"].get("each") or duration >= dense.LONG))):
                     continue
                 was, old_src = db.jload(r["verdict"], {}) or {}, db.jload(r["source"], {}) or {}
                 self.asis[code] = sub
@@ -179,7 +180,7 @@ class WholeFilm:
             v = dense.judge(cues, duration, limits, words=words)
             if v:
                 v["firm"] = trusted(v)
-            return v
+            return v if certain or trusted(v) else None        # a track without a tag may be a dub: that says nothing about the subtitles
         if base and trusted(base["v"]) and sync.same_times(sub, base["sub"]):
             v = json.loads(json.dumps({**base["v"], "firm": False}))
             v["deep"]["by"] = "same"

@@ -82,6 +82,21 @@ v = dense.judge(bent.cues, SECONDS, LIMITS, starts=dense.beginnings(words))
 check(v["kind"] == "cut" and off(bent, v, [(c.start, 0, 0) for c in polish.cues]) > .9, f"...and one made for another cut -> {v['detail']}")
 v = dense.judge(other.cues, SECONDS, LIMITS, starts=dense.beginnings(words))
 check(v["kind"] == "unclear", f"...but not one of another film -> {v['detail']}")
+# another edition, with minutes of scenes the film doesn't have: the end is further off than a line is looked for at first
+LONG = 5400
+long = [c for c in T.talk(LONG, 21) if c[1] < LONG - 20]
+edition, long_words = cut(long, (1500, 40.0), (2600, 180.0), (3700, 160.0)), said(long)
+v = dense.judge(lines(edition).cues, LONG, LIMITS, words=long_words)
+check(off(lines(edition), v, long) > .95, f"a film with minutes of scenes less: right up to its end -> {off(lines(edition), v, long):.0%}, {v['detail']}")
+pl_long = [(a + rnd.uniform(-.1, .1), b, f"zdanie {i}") for i, (a, b, _) in enumerate(edition) if i % 6]
+v = dense.judge(lines(pl_long).cues, LONG, LIMITS, starts=[(a, 1.0) for a, _, _ in long], far=True)
+home = [(a, b, t) for i, (a, b, t) in enumerate(long) if i % 6]
+check(off(lines(pl_long), v, home) > .95, f"...the translation, too: a third of it minutes off isn't good enough -> {off(lines(pl_long), v, home):.0%}, {v['detail']}")
+v = dense.judge(lines(pl_long).cues, LONG, LIMITS, starts=[(a, 1.0) for a, _, _ in long if a < 2600] + [(a + 40, 1.0) for a in range(3000, LONG, 4)], far=True)
+check(not v["deep"]["trusted"] or off(lines(pl_long), v, home) > .95, f"...and when the rest can't be found, it isn't passed off as corrected -> {v['kind']}")
+tail = [(a + (30 if a > LONG - 420 else 0), b + (30 if a > LONG - 420 else 0), t) for a, b, t in long]
+v = dense.judge(lines(tail).cues, LONG, LIMITS, words=long_words)
+check(v["kind"] == "cut" and off(lines(tail), v, long) > .97, f"only the last minutes are half a minute late: a small share, but not in sync -> {v['detail']}")
 check(dense.judge(lines(cues[:20]).cues, SECONDS, LIMITS, words=words) is None, "twenty lines are too few to say anything")
 
 # ------------------------------------------------------------------ the engine
@@ -318,6 +333,30 @@ results.put("radarr", 10, "pol", status="review")
 again()
 now = rows(10)["pol"]
 check(errors() == bad and now[0] == "review" and "All of the film was listened to" in now[2] and ("radarr", 10) not in engine.deep_wanted(), f"Polish subtitles of another film: said so, once -> {now[2]}")
+
+# ------------------------------------------------------------------ a dub without a tag tells nothing about the English subtitles
+film(11, cues, pl_cues, tracks=(("und", 1, ""),), speech=[(a, b, f"kompletnie inne słowa tutaj {i}") for i, (a, b, _) in enumerate(cues)])
+results.put("radarr", 11, "eng", status="review")
+again()
+now = rows(11)["eng"]
+check(now[0] == "review" and "All of the film" not in now[2] and ("radarr", 11) not in engine.deep_wanted(), f"not called wrong, and no other subtitles are looked for -> {now[0]}: {now[2]}")
+
+# ------------------------------------------------------------------ up to 1.2.0a3 the end of a film could be left minutes off
+settings.set("autopilot", True)
+kept, dense.LONG, dense.FAR, dense.WAY = (dense.LONG, dense.FAR, dense.WAY, dense.FILM), 1000, 60.0, 2
+dense.FILM = 200
+film(12, cut(cues, (200, 1.4), (1000, 200.0)), cut(pl_cues, (200, 1.4), (1000, 200.0)))
+again()
+end = lambda lang: sum(abs(c.start - a) <= .3 for c, (a, _, _) in zip(subs.load(f"{MEDIA}/12/F.{lang}.srt").cues, cues)) / len(cues)      # noqa: E731
+was = rows(12)["eng"][0], end("en")
+dense.FAR, dense.WAY = kept[1:3]
+reads = len(sound)
+check(was[0] == "fixed" and was[1] < .8 and ("radarr", 12) in engine.deep_wanted(), f"corrected, but not to its end: looked at again -> {was}, {len(cues)} lines")
+again()
+check(end("en") > .95 and end("pl") > .95 and len(sound) == reads, f"now it is, without reading the film -> {end('en'):.0%}, {end('pl'):.0%}")
+check(again() == 0, "...once")
+dense.LONG, dense.FILM = kept[0], kept[3]
+settings.set("autopilot", False)
 
 # ------------------------------------------------------------------ Whisper gone astray
 calls = []
