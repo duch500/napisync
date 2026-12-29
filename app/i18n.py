@@ -161,7 +161,7 @@ def _polish(text, deep=0):
         for fixed, names, where, to in _SENTENCES:
             text = _swap(text, fixed, names, where, to, deep)
     head, colon, rest = text.partition(": ")
-    if head in pl.MESSAGES:        # "Checking: Loki S01E05"
+    if head in pl.MESSAGES:        # "Checking: Harbour S01E05"
         text = pl.MESSAGES[head] + colon + rest
     for rx, to in RULES:
         text = rx.sub(to, text)

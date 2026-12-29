@@ -9,3 +9,14 @@ config/
 testdata/
 dist/
 .claude/
+# notes, plans and copies of somebody's own files
+plan-*/
+audyt-*/
+pics/
+makiety/
+.env.*
+!.env.example
+/*.srt
+*.mkv
+*.mp4
+*.tar.gz

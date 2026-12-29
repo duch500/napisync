@@ -2419,7 +2419,7 @@ class Engine(whole.WholeFilm):
 
     @staticmethod
     def in_lang(name, lang=None):
-        """A title with the language an entry is about: "Loki S01E02 (PL)". Just the title when only one is checked."""
+        """A title with the language an entry is about: "Harbour S01E02 (PL)". Just the title when only one is checked."""
         return f"{name} ({languages.file_code(lang or languages.primary()).upper()})" if len(languages.wanted()) > 1 else name
 
     def ask_you(self, lang, app, item_id, file_id, name, detail):

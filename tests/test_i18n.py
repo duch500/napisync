@@ -52,7 +52,7 @@ for k, v in pl.MESSAGES.items():
 check(not wrong, f"each is recognised with its gaps filled in -> {len(wrong)}: {list(wrong.items())[:6]}")
 both = i18n.say("The audio wasn't enough, so it was compared with the subtitles: {other}. {detail}", other="English", detail="In sync: within 0.56s at all 8 spots.")
 check(i18n.tr(both) == "Dźwięk nie wystarczył, więc porównano z napisami: angielski. Najwyżej 0,56 s różnicy w 8 miejscach.", f"one inside another -> {i18n.tr(both)}")
-check(i18n.tr("Checking: Loki S01E05: interrupted, it finishes in the next window.") == "Sprawdzenie: Loki S01E05: przerwane, dokończy się w następnym oknie.", "a job with its title")
+check(i18n.tr("Checking: Harbour S01E05: interrupted, it finishes in the next window.") == "Sprawdzenie: Harbour S01E05: przerwane, dokończy się w następnym oknie.", "a job with its title")
 old = "Dźwięk nie wystarczył, więc porównano z napisami: English. In sync: within 0.56s at all 8 spots."
 check(i18n.tr(old) == i18n.tr(both), f"a sentence from before 0.8.0 still reads the same -> {i18n.tr(old)}")
 with i18n.using("en"):

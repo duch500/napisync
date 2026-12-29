@@ -2105,7 +2105,7 @@ Tries the connection with what is in the fields now, before you save it. For Jel
 
 Translates paths, when Sonarr or Radarr sees the library in another place than Napisync. One line for each folder: path in Sonarr, `=`, path in Napisync. In the first steps this field is called “Different paths”.
 
-**How it works:** Example: Sonarr says `/tv/Loki`, and Napisync has the same folder at `/data/tv/Loki`. The line is `/tv=/data/tv`. A scan also looks for missing folders by itself and adds a line when it is sure; you then find a note in “Activity”.
+**How it works:** Example: Sonarr says `/tv/Harbour`, and Napisync has the same folder at `/data/tv/Harbour`. The line is `/tv=/data/tv`. A scan also looks for missing folders by itself and adds a line when it is sure; you then find a note in “Activity”.
 
 **Default:** empty.
 

@@ -54,9 +54,9 @@ Bazarr's daily limit (20 downloads) is used up. Napisync tries again tomorrow.
 Bazarr had nothing better (tried 3). Tried: opensubtitles (score 90%) wasn't in sync (mismatch); blacklisted the podnapisi subtitle. Wybierz inne napisy w Bazarrze.
 Replaced via Bazarr. opensubtitles (score 90%): In sync: within 0.10s at all 5 spots. (Before that: Bazarr's own pick wasn't in sync (offset).)
 Cancelled by you on the Tasks page.
-Needs review: Ted
-Re-timed Loki S01E02
-Couldn't re-time Loki S01E02
+Needs review: Lantern
+Re-timed Harbour S01E02
+Couldn't re-time Harbour S01E02
 Restored original subtitle
 Stopped by you
 Internal error
@@ -77,7 +77,7 @@ WORDS = re.compile(r"\b(the|and|with|was|were|is|are|this|that|not|no|of|for|fro
 left = {s: i18n.tr(s) for s in SENTENCES if any(m[0].lower() not in ("to", "no", "on", "by") for m in WORDS.finditer(i18n.tr(s)))}
 check(not left, f"every sentence of the engine has a Polish one -> {left}")
 check(i18n.tr(SENTENCES[0]) == "Najwyżej 0,15 s różnicy w 5 miejscach.", f"...with Polish numbers -> {i18n.tr(SENTENCES[0])}")
-check(i18n.tr("Ted S01E02 1.5s") == "Ted S01E02 1,5 s" and i18n.tr("Zupełnie coś innego...") == "Zupełnie coś innego...", "anything unknown stays as it is")
+check(i18n.tr("Lantern S01E02 1.5s") == "Lantern S01E02 1,5 s" and i18n.tr("Zupełnie coś innego...") == "Zupełnie coś innego...", "anything unknown stays as it is")
 started = time.thread_time()        # its own work, not the wait for a processor busy with the other tests
 i18n.tr("(" * 3000 + "napisami: A" * 2000 + "Bazarr had nothing better (" * 500)
 check(time.thread_time() - started < 3, f"a strange text doesn't hold a page up -> {time.thread_time() - started:.2f} s")

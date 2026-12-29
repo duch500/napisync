@@ -53,10 +53,10 @@ for text in (True, False):
         check(v["kind"] == want, f"{how}: {by:+.2f}s is {want} -> {v['kind']}: {v['detail']}")
 check(v["accept"] == [0.7, 0.3], "the result says which limits were used")
 
-ted = judge([-0.32, -0.18, -0.46, -0.62, -0.47], timing=False)
-check(ted["kind"] == "in_sync", f"Film A, English, measured on the real file: fine -> {ted['detail']}")
-loki = judge([-0.17, -0.14, -0.19, -0.23, -0.59], timing=False)
-check(loki["kind"] == "in_sync", f"Series A S01E02, English, measured on the real file: fine -> {loki['detail']}")
+film_a = judge([-0.32, -0.18, -0.46, -0.62, -0.47], timing=False)
+check(film_a["kind"] == "in_sync", f"Film A, English, measured on the real file: fine -> {film_a['detail']}")
+series_a = judge([-0.17, -0.14, -0.19, -0.23, -0.59], timing=False)
+check(series_a["kind"] == "in_sync", f"Series A S01E02, English, measured on the real file: fine -> {series_a['detail']}")
 
 
 def jumps(offsets, heard=lambda t: None, text=True, at=None):

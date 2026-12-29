@@ -2105,7 +2105,7 @@ Próbuje się połączyć z tym, co jest teraz w polach, zanim to zapiszesz. Prz
 
 Tłumaczy ścieżki, gdy Sonarr lub Radarr widzi bibliotekę w innym miejscu niż Napisync. Jedna linia na folder: ścieżka w Sonarrze, `=`, ścieżka w Napisync. W pierwszych krokach to pole nazywa się „Inne ścieżki”.
 
-**Jak działa:** Przykład: Sonarr podaje `/tv/Loki`, a Napisync ma ten sam folder w `/data/tv/Loki`. Linia to `/tv=/data/tv`. Skan sam też szuka brakujących folderów i dopisuje linię, gdy ma pewność; wpis o tym jest w „Aktywności”.
+**Jak działa:** Przykład: Sonarr podaje `/tv/Harbour`, a Napisync ma ten sam folder w `/data/tv/Harbour`. Linia to `/tv=/data/tv`. Skan sam też szuka brakujących folderów i dopisuje linię, gdy ma pewność; wpis o tym jest w „Aktywności”.
 
 **Domyślnie:** puste.
 
