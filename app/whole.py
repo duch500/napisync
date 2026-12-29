@@ -139,12 +139,7 @@ class WholeFilm:
                 v = self.deep_verdict(sub, code, speaks, words, base, duration, certain) or {}
                 if code == speaks and trusted(v):
                     certain = True         # its words are said here: so it's the right track
-                    placed = dense.apply(sub, v, parts=True) if v["kind"] in sync.FIXABLE else sub
-                    base = {"sub": sub, "v": v, "code": code, "starts": sorted((c.start, 1.0) for c in placed.speech_cues()), "far": v["deep"]["far"]}
-                    if v["deep"].get("each"):
-                        ways = dict(map(tuple, v["deep"]["each"]))
-                        pairs = sorted((b.start, b.start - ways[round(a.start, 3)]) for a, b in zip(sub.cues, placed.cues) if round(a.start, 3) in ways)
-                        base["each"] = [x for x, _ in pairs], [y for _, y in pairs]
+                    base = self.base_of(sub, v, code)
                 if code not in todo or not v or (code in again and not (v["deep"].get("each") and dense.sure(v))):
                     continue
                 was, old_src = db.jload(r["verdict"], {}) or {}, db.jload(r["source"], {}) or {}
@@ -160,6 +155,17 @@ class WholeFilm:
     def on_piece(self, done, of):
         self.checkpoint()
         self.on_spot(int(done // 60), int(of // 60))
+
+    @staticmethod
+    def base_of(sub, v, code):
+        """What the subtitles in the language of the film tell the others: where its lines are by their parts, and how each is off besides."""
+        placed = dense.apply(sub, v, parts=True) if v["kind"] in sync.FIXABLE else sub
+        base = {"sub": sub, "v": v, "code": code, "starts": sorted((c.start, 1.0) for c in placed.speech_cues()), "far": v["deep"]["far"]}
+        if v["deep"].get("each"):
+            ways = dict(map(tuple, v["deep"]["each"]))
+            pairs = sorted((b.start, b.start - ways[round(a.start, 3)]) for a, b in zip(sub.cues, placed.cues) if round(a.start, 3) in ways)
+            base["each"] = [x for x, _ in pairs], [y for _, y in pairs]
+        return base
 
     @staticmethod
     def deep_verdict(sub, code, speaks, words, base, duration, certain):

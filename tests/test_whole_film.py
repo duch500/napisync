@@ -310,6 +310,15 @@ again()
 check(T.sums(f"{MEDIA}/2") == before and len(sound) == reads and rows(2)["eng"][0] == "fixed" and ("radarr", 2) not in engine.deep_wanted(), "...a good one stays as it is, no film is read, and it's asked only once")
 settings.set("autopilot", False)
 
+# ------------------------------------------------------------------ nothing fits: an answer, not an error
+errors = lambda: db.q1("SELECT COUNT(*) n FROM activity WHERE title='Internal error'")["n"]      # noqa: E731
+film(10, cues, [(a, b, f"Inny film {i}") for i, (a, b, _) in enumerate(T.talk(SECONDS, 55)) if b < SECONDS - 20])
+bad = errors()
+results.put("radarr", 10, "pol", status="review")
+again()
+now = rows(10)["pol"]
+check(errors() == bad and now[0] == "review" and "All of the film was listened to" in now[2] and ("radarr", 10) not in engine.deep_wanted(), f"Polish subtitles of another film: said so, once -> {now[2]}")
+
 # ------------------------------------------------------------------ Whisper gone astray
 calls = []
 

@@ -226,7 +226,7 @@ def aside(cues, make, exact, reach, ratios, limits):
                 off = off_at(c)
                 gap = nearest(votes, off, within)
                 good += gap is not None and -early <= gap - off <= late
-        return good / max(1, n)
+        return float(good / max(1, n))      # numpy's own numbers can't be stored
     return share(fit.ratio, lambda c: fit.off[max(0, bisect(known, c.start) - 1)]), share(1.0, lambda c: 0.0)
 
 
@@ -334,7 +334,7 @@ def judge(cues, duration, limits, words=None, starts=None, far=False):
             break
     fit, held, before = best
     early, late = limits
-    trusted = held >= (SAME_FILM if exact and fit.heard >= SAME_FILM else TRUST) and (not exact or fit.heard >= HEARD)
+    trusted = bool(held >= (SAME_FILM if exact and fit.heard >= SAME_FILM else TRUST) and (not exact or fit.heard >= HEARD))
     deep = {"way": WAY, "held": round(held, 3), "before": round(before, 3), "heard": round(fit.heard, 3), "parts": len(fit.parts), "by": "words" if exact else "starts",
             "trusted": trusted, "lines": len(cues), "far": fit.reach > REACH}
     v = {"kind": "unclear", "offset": None, "slope": None, "segments": None, "fps": None, "mode": "text" if exact else "timing", "windows": [], "cues": len(cues),

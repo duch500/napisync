@@ -530,6 +530,36 @@ T.drain()
 check("Inne napisy: polskie" in page(i) and "Inne napisy: angielskie" in page(i, "eng"), "it says which language it's about")
 
 check(post("translate", i, lang="eng").status_code == 400, "English isn't translated into English")
+# ------------------------------------------------------------------ nothing fits: not measured and searched again with every scan
+def scan(i):
+    """How often a scan of the library measures this film and asks Bazarr about it."""
+    measured, asked, real = [], len(b.calls), T.engine_mod.sync.check
+    T.engine_mod.sync.check = lambda *a, **k: measured.append(1) or {**real(*a, **k), "kind": "mismatch", "firm": False, "detail": "The words don't match."}
+    engine.enqueue("check", "radarr", i)
+    T.drain()
+    T.engine_mod.sync.check = real
+    return len(measured), sum(p == "providers/movies" for _, p, _ in b.calls[asked:])
+
+
+settings.set("bazarr_replace", True)
+errors = db.q1("SELECT COUNT(*) n FROM activity WHERE title='Internal error'")["n"]
+i, path, b = film(en=EN)
+was = raw(path)
+b.offers = [offer("evil", 97)]
+b.write = lambda what: T.write(path, [(x, y, f"Inne złe {z}") for x, y, z in BAD])
+before = engine.bazarr_downloads_today()
+first = scan(i)
+check(first[0] and first[1] and pol(i)["status"] == "bad" and raw(path) == was, f"measured, searched, nothing fits, the old file is back -> {first}, {say(i)}")
+check(scan(i) == (0, 0), "the next scan leaves it alone, although the file that came back has a new date")
+check(engine.bazarr_downloads_today() == before + 1, "a search without a result isn't a download")
+db.x("UPDATE bazarr_tried SET ts=ts-8*86400 WHERE file_id=?", (i,))
+posted, later = len(b.changes()), scan(i)
+check(later[1] == 2 and len(b.changes()) == posted, f"a week later Bazarr is asked again, once for each language, and what it brought before isn't downloaded again -> {later}, {b.changes()[posted:]}")
+T.write(path, [(x, y, f"Nowe {z}") for x, y, z in BAD])
+check(scan(i)[0] > 0, "a new file is measured at once")
+check(db.q1("SELECT COUNT(*) n FROM activity WHERE title='Internal error'")["n"] == errors, "and none of it ended in an error")
+settings.set("bazarr_replace", False)
+
 check(not db.q("SELECT 1 FROM changes WHERE status='pending'"), "nothing is left half done")
 check("translate" in history.TIMES, "translations are among the changes worth watching")
 T.done()

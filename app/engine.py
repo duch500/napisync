@@ -1549,7 +1549,7 @@ class Engine(whole.WholeFilm):
                 except OSError as e:        # then it's measured once more, that's all
                     log.warning("can't look at the files of %s: %s", local, e)
 
-    def due(self, item, r, v):
+    def due(self, f, item, r, v, code):
         """Would a check do more here than measure, by the settings as they are now?"""
         if not item.get("enabled") or settings.get("dry_run"):
             return False
@@ -1557,7 +1557,12 @@ class Engine(whole.WholeFilm):
             return False
         if r["status"] == "out_of_sync":
             return bool(settings.get("auto_fix") and v and sync.auto_ok(v) and not v.get("refused"))
-        return (r["status"] == "bad" and self.will_replace(self.is_anime(item))) or (r["status"] == "missing" and bool(settings.get("auto_generate_missing")))
+        return (r["status"] == "bad" and self.will_replace(self.is_anime(item)) and not self.asked_lately(f, code)) or (r["status"] == "missing" and bool(settings.get("auto_generate_missing")))
+
+    def asked_lately(self, f, lang):
+        """Did Bazarr have nothing that fits within the last week? Then measuring the same file again would only wake the disks."""
+        return bool(db.q1("SELECT 1 FROM bazarr_tried WHERE app=? AND file_id=? AND key=? AND what=? AND ts>?",
+                          (f["app"], f["file_id"], lang, self.NOTHING, now() - 7 * 86400)))
 
     def still_good(self, app, f, item, local):
         """The languages whose results need no new measuring: neither the files nor the way of measuring has changed. When in
@@ -1570,7 +1575,7 @@ class Engine(whole.WholeFilm):
             v = db.jload(r["verdict"], None)
             if r["status"] in self.HANDS_OFF or results.judged(r, sig):
                 out.add(code)
-            elif r["status"] in (None, "error", "unchecked") or self.due(item, r, v) or \
+            elif r["status"] in (None, "error", "unchecked") or self.due(f, item, r, v, code) or \
                     (item.get("enabled") and "Not monitored, so nothing was changed" in (r["detail"] or "")):
                 continue
             elif v and v.get("mark"):
@@ -2910,7 +2915,7 @@ class Engine(whole.WholeFilm):
     @staticmethod
     def bazarr_downloads_today():
         midnight = settings.local_now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
-        return (db.q1("SELECT COUNT(*) n FROM bazarr_tried WHERE ts>=?", (midnight,)) or {}).get("n", 0)
+        return (db.q1("SELECT COUNT(*) n FROM bazarr_tried WHERE ts>=? AND what!=?", (midnight, Engine.NOTHING)) or {}).get("n", 0)
 
     def put_off(self, app, file_id, human, why, after, counts=False, away=None):
         """Bazarr can't be asked now: the order waits. False: it has waited often enough."""
@@ -3042,6 +3047,9 @@ class Engine(whole.WholeFilm):
                 self._set(app, file_id, status="bad", detail=msg + " Generating one instead.")
                 self.queue_generation(app, file_id, name, "Bazarr had no subtitle in sync", manual, model)
             else:       # what was measured is still true: subtitles that are only off can still be fixed
+                if not (swap and swap.another()):       # the old file is back: a new date on it is no reason to measure it again with every scan
+                    self.resign(app, file_id, sig, local)
+                log_try(target, self.NOTHING)
                 was = self.before_order(f, msg) if (db.jload(f["source"], {}) or {}).get("kind") != "image" and db.jload(f["verdict"], None) else {"status": "bad"}
                 self._set(app, file_id, **(was if was["status"] != "bad" else {"status": "bad", "detail": msg + self.new_hint()}))
             self.refresh_item(app, f["item_id"])
@@ -3161,6 +3169,7 @@ class Engine(whole.WholeFilm):
             raise
 
     # ------------------------------------------------------------- orders to Bazarr: it answers at once, the file comes later
+    NOTHING = "nothing"         # in bazarr_tried, with the language as the key: a search that ended without anything that fits
     NOT_BROUGHT = "not brought"         # in bazarr_tried: a download that failed because the provider wanted a rest
     AT_IT = (say("Bazarr is still working on the subtitles for this file. The current ones are in the backup. When new ones come, Napisync checks them, and you can undo the change in History."))
     WAIT = 20 * 60              # seconds for a download, with whatever Bazarr has to finish first
