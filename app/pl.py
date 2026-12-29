@@ -1218,7 +1218,7 @@ TEXTS = {
     "Usage: python -m app.timings \"Title\"": "Użycie: python -m app.timings \"Tytuł\"",
     "Corrected by Napisync": "Poprawione Napisync",
     "Listen to the whole video when in doubt": "Przy wątpliwościach słuchaj całego filmu",
-    "Only for files in “Needs review” and “Out of sync”, once per video. It reads it from the disk one time and then takes some minutes of computing.": "Tylko dla plików „Do oceny” i „Rozjechane”, raz na film. Czyta film z dysku jeden raz, a potem liczy przez kilka lub kilkanaście minut.",
+    "Only for files in “Needs review”, “Out of sync” and “Can't be fixed”, once per video. It reads it from the disk one time and then takes some minutes of computing.": "Tylko dla plików „Do oceny”, „Rozjechane” i „Nie do naprawienia”, raz na film. Czyta film z dysku jeden raz, a potem liczy przez kilka lub kilkanaście minut.",
     "Settle doubtful ones without asking": "Rozstrzygaj wątpliwe bez pytania",
     "Saves corrections that hold from beginning to end, different cuts and translations included. What can't be corrected goes to Bazarr. The originals stay in the backup.": "Zapisuje poprawki, które sprawdzają się w całym filmie, także przy innym montażu i w tłumaczeniach. Czego nie da się poprawić, tego szuka w Bazarrze. Oryginały zostają w kopii.",
     "Small differences": "Małe różnice",
