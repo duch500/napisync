@@ -49,12 +49,12 @@ def order(i):
     return next(iter(awaiting.listed("search", "radarr", i)), None)
 
 
-def later(minutes):
-    """So much time passes."""
+def later(minutes, midnight=True):
+    """So much time passes. midnight: also for the day's end, which may be near when the tests run in the evening."""
     s = minutes * 60
     out = []
     for e in awaiting.listed():
-        e = {**e, "after": max(0, e["after"] - s)}
+        e = {**e, "after": max(0, e["after"] - s) if midnight else e["after"]}
         if e.get("again"):
             e["again"] = {**e["again"], "next": e["again"]["next"] - s}
         out.append(e)
@@ -167,7 +167,7 @@ with TestClient(app, base_url="http://localhost") as c:
     check(lanes == ["urgent"] and order(i)["again"]["left"] == 14 and order(i)["after"] > time.time(), f"past midnight: it goes on, outside the working hours, too -> {lanes}, {order(i)}")
     check(order(i)["tries"] == 1, "asking many times a day counts as one day")
     b.down = True
-    later(121)
+    later(121, midnight=False)
     engine.ask_providers()
     check(order(i)["again"]["left"] == 13 and order(i)["away"], "Bazarr itself doesn't answer: that was one of the times, too")
     b.down = False
