@@ -10,6 +10,8 @@ Subtitles that come two seconds late, or drift further off with every scene, spo
 
 It is a web app that you run yourself, in one Docker container. The speech recognition runs on your own computer, and no graphics card is needed.
 
+**Bug reports, ideas and fixes are very welcome**: [here is how](#bugs-ideas-and-fixes-are-welcome).
+
 ![The same scene twice. On the left the subtitles come 2.4 seconds late, so each line appears while somebody else is talking. On the right, after the correction, each line appears with the person who says it.](docs/img/before-after.gif)
 
 <sub>A drawing, not a film. The bars below the picture show when somebody speaks and when a line is on the screen.</sub>
@@ -190,11 +192,20 @@ The pages are in English and Polish.
 | choose the right value for a setting | [Settings, section by section](docs/MANUAL.md#ch-settings) |
 | see what changed | [CHANGELOG.md](CHANGELOG.md) |
 
-## Help and reports
+## Bugs, ideas and fixes are welcome
 
-[Issues](https://github.com/duch500/napisync/issues) are welcome, in English or Polish. Before you paste logs or subtitles, remove keys, tokens, addresses, names and file paths you don't want to show. Don't upload copyrighted video. A few subtitle lines are usually enough.
+You don't have to be a programmer to help. English and Polish are both fine.
 
-Report security problems privately, as described in [SECURITY.md](SECURITY.md). If you want to change the code, read [CONTRIBUTING.md](CONTRIBUTING.md).
+| You have | Where to go |
+|---|---|
+| a bug, or subtitles that Napisync judged wrongly | [Report it](https://github.com/duch500/napisync/issues/new/choose) |
+| an idea, or something that is unclear or takes too many clicks | [Tell it in Discussions](https://github.com/duch500/napisync/discussions) |
+| results for a language other than Polish and English | [Language report](https://github.com/duch500/napisync/issues/new?template=language.yml) |
+| a fix in the code, the docs or a translation | [Open a pull request](https://github.com/duch500/napisync/pulls); [CONTRIBUTING.md](CONTRIBUTING.md) says how |
+
+Before you paste logs or subtitles, remove keys, tokens, addresses, names and file paths you don't want to show. Don't upload copyrighted video. A few subtitle lines are usually enough.
+
+Report security problems privately, as described in [SECURITY.md](SECURITY.md).
 
 ## Support the project
 

@@ -10,6 +10,8 @@ Napisy spóźnione o dwie sekundy albo rozjeżdżające się coraz bardziej z ka
 
 To aplikacja w przeglądarce, którą uruchamiasz u siebie, w jednym kontenerze Dockera. Rozpoznawanie mowy działa na Twoim komputerze, a karta graficzna nie jest potrzebna.
 
+**Zgłoszenia błędów, pomysły i poprawki są bardzo mile widziane**: [tu jest napisane, jak je przesłać](#błędy-pomysły-i-poprawki-mile-widziane).
+
 ![Ta sama scena dwa razy. Po lewej napisy są spóźnione o 2,4 sekundy, więc każda linia pojawia się, gdy mówi już ktoś inny. Po prawej, po poprawce, każda linia pojawia się przy osobie, która ją mówi.](docs/img/before-after.pl.gif)
 
 <sub>To rysunek, nie film. Paski pod obrazem pokazują, kiedy ktoś mówi i kiedy linia jest na ekranie.</sub>
@@ -190,11 +192,20 @@ Strony są po angielsku i po polsku.
 | wybrać dobrą wartość ustawienia | [Ustawienia, dział po dziale](docs/INSTRUKCJA.md#ch-settings) |
 | zobaczyć, co się zmieniło | [CHANGELOG.md](CHANGELOG.md) (po angielsku) |
 
-## Pomoc i zgłoszenia
+## Błędy, pomysły i poprawki mile widziane
 
-[Zgłoszenia](https://github.com/duch500/napisync/issues) są mile widziane, po polsku lub angielsku. Zanim wkleisz logi albo napisy, usuń klucze, tokeny, adresy, nazwiska oraz ścieżki plików, których nie chcesz pokazywać. Nie wysyłaj filmów chronionych prawem autorskim. Zwykle wystarczy kilka linii napisów.
+Nie trzeba umieć programować, żeby pomóc. Pisz po polsku albo po angielsku.
 
-Luki w zabezpieczeniach zgłaszaj prywatnie, tak jak opisuje [SECURITY.md](SECURITY.md) (po angielsku). Jeśli chcesz zmienić kod, przeczytaj [CONTRIBUTING.md](CONTRIBUTING.md) (po angielsku).
+| Masz | Gdzie |
+|---|---|
+| błąd albo napisy, które Napisync źle ocenił | [Zgłoś go](https://github.com/duch500/napisync/issues/new/choose) |
+| pomysł albo coś, co jest niejasne lub wymaga za wielu kliknięć | [Napisz w Dyskusjach](https://github.com/duch500/napisync/discussions) |
+| wyniki dla języka innego niż polski i angielski | [Zgłoszenie języka](https://github.com/duch500/napisync/issues/new?template=language.yml) |
+| poprawkę w kodzie, dokumentach albo tłumaczeniu | [Otwórz pull request](https://github.com/duch500/napisync/pulls); jak to zrobić, opisuje [CONTRIBUTING.md](CONTRIBUTING.md) (po angielsku) |
+
+Zanim wkleisz logi albo napisy, usuń klucze, tokeny, adresy, nazwiska oraz ścieżki plików, których nie chcesz pokazywać. Nie wysyłaj filmów chronionych prawem autorskim. Zwykle wystarczy kilka linii napisów.
+
+Luki w zabezpieczeniach zgłaszaj prywatnie, tak jak opisuje [SECURITY.md](SECURITY.md) (po angielsku).
 
 ## Wesprzyj projekt
 
