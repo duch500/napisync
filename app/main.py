@@ -24,7 +24,7 @@ from . import guarded as watched
 from .engine import JOB_NAMES, engine, job_text
 from .i18n import say
 
-__version__ = "1.2.0a4"
+__version__ = "1.2.0"
 UPSTREAM = "Subarr 0.18.1"
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),

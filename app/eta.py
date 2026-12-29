@@ -68,6 +68,13 @@ class Forecast:
                 return sum(past) / len(past)
         return None if kind(job) in LONG else SHORT
 
+    def _so_far(self, job, since):
+        """The first film that's listened to: how long it takes, by the minutes of it that are done. None: too early to tell."""
+        p = self.engine.progress or {}
+        if job[0] != "deep" or p.get("file_id") != job[2] or p.get("what") != "listen" or p.get("n", 0) < 5 or not p.get("of"):
+            return None
+        return (time.time() - since) * p["of"] / p["n"]
+
     # ------------------------------------------------------------- what's in the queue
     def look(self, fresh=False):
         """{scope: {...}} for ("all",), ("item", app, id), ("season", app, id, season), ("file", app, id)."""
@@ -168,6 +175,8 @@ class Forecast:
             k = (job[0], job[1] if len(job) > 2 else "")
             if k not in took:       # the same for every job of a kind on one side (films, episodes)
                 took[k] = self.takes(job, known)
+                if took[k] is None and current and key(job) == key(current):
+                    took[k] = self._so_far(current, since)
             return took[k]
 
         def work(n):

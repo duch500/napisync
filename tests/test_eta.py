@@ -147,6 +147,21 @@ check(engine.current is None, "a database that can't be written doesn't stop the
 engine.job_check_now = real
 clear()
 
+# ------------------------------------------------------------------ listening to whole films, for the first time
+clear()
+times()
+engine.current, engine.current_since = ("deep", "radarr", 5), time.time() - 120
+engine.enqueue("deep", "radarr", 6)
+engine.progress = {"app": "radarr", "file_id": 5, "item_id": 5, "what": "listen", "n": 2, "of": 100, "lang": None, "since": time.time()}
+check("isn't known" in text("file", "radarr", 5), f"two minutes of a film say nothing yet -> {text('file', 'radarr', 5)}")
+engine.progress = {**engine.progress, "n": 20}
+F._seen = None
+check(text("file", "radarr", 5) == "about 8 min left" and "18 min" in text("file", "radarr", 6), f"a fifth of it does: for this film and the next one -> {text('file', 'radarr', 5)}; {text('file', 'radarr', 6)}")
+engine.enqueue("deep", "sonarr", 1)
+check("at least" in text("all"), f"...but not for episodes -> {text('all')}")
+engine.progress = None
+clear()
+
 # ------------------------------------------------------------------ the whole title at once
 times(check__sonarr__dry=[120] * 5)
 engine.enqueue("survey_now", "sonarr", 1)

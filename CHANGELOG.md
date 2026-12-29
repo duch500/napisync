@@ -1,5 +1,66 @@
 # Changelog
 
+## Napisync 1.2.0
+
+**Does the library have to be scanned again? No.** Good results stay as they are. After the update only the doubtful ones are measured once more, and videos with a doubtful result are read from the disk once.
+
+In short, compared with 1.1.0:
+
+- When a few clips aren't enough, Napisync listens to the whole video and compares every line
+- It corrects what it couldn't before: many parts, another speed and another cut at once, and lines that are each off by their own amount
+- An automatic mode for doubtful results, off until you turn it on
+- A slider to accept many small differences at once
+- Good subtitles can be guarded: Napisync notices when another program swaps them
+- Searches in Bazarr that wait for a resting provider can be repeated when you want
+
+On the author's own library of about 800 videos, “Needs review” went from 137 to 4 in two days.
+
+[All changes in the code since 1.1.0](https://github.com/duch500/napisync/compare/v1.1.0...v1.2.0)
+
+**Before the update:** make a copy of the data folder. The database gets a new table, after a copy of it is made. Version 1.1 can't open the new one: to go back, put the copy from `backups` back as well. No new variables in `.env`. The image is about 150 MB bigger, because it has a second speech model.
+
+Listening to the whole video:
+
+- Runs only for “Needs review”, “Out of sync” and “Can't be fixed” in monitored titles, after all checks and in the working hours. Good results are never touched. Anime is left out
+- The video is read from the disk once. What was heard is kept, so other subtitles for the same video, or a later version of Napisync, need no more reading. An interrupted job goes on where it stopped
+- A correction is worked out from every other line and tried on the rest. It counts only when enough of those land in their place
+- Finds any number of parts, a different speed and a different cut at the same time, and subtitles whose lines are each off by their own amount
+- Lines from scenes the video doesn't have stay in the file, but aren't shown
+- Translations are compared with the corrected subtitles in the language of the film, or with the rhythm of speech
+- Says so when the subtitles belong to something else, when hardly anything is said in the video, or when a file has subtitles for more than one episode
+- Can be switched off: “Listen to the whole video when in doubt”
+
+Automatic mode:
+
+- “Settle doubtful ones without asking” saves what listening to the whole video has found. What can't be corrected goes to Bazarr, if you let Napisync look there, and only then to “Needs review”. Every change has a copy and can be undone
+- When Bazarr has nothing that fits, the file is left alone for a week instead of being measured with every scan
+
+Checking and fixing:
+
+- Subtitles with a wrong speed that were also made for another cut can be corrected, by comparing with good ones in another language
+- Good subtitles aren't bent to fit bad ones you approved: the words that were heard have a say
+- Big videos are read to their end
+
+“Needs review” and “Out of sync”:
+
+- A slider: how far off may subtitles be? The list shows those that fit, and one button accepts them all. “Take them back” undoes it. The files don't change
+- When two languages wait, a link says which one to rate first
+
+Guarding good subtitles:
+
+- “Guard” keeps a copy and notices when another program changes or deletes the file. One click brings the good ones back. Rating subtitles as matching guards them, too
+
+Bazarr:
+
+- “Ask again now” and “Keep asking” for searches that wait for a resting provider
+- While a search waits, the result and “Fix” stay
+- The list of other subtitles says which were tried before, and which were made for the same source as the video
+- After a download Napisync says when the text is the same as before
+
+Tasks:
+
+- The estimate also covers listening to whole videos, from the first one on
+
 ## Napisync 1.1.0
 
 In short, compared with 1.0.1:
