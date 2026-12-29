@@ -4,6 +4,14 @@ Issues and pull requests are welcome, in English or Polish. For anything bigger 
 
 Report security problems privately: see [SECURITY.md](SECURITY.md).
 
+| You want to | What helps |
+|---|---|
+| report a bug | [An issue](https://github.com/duch500/napisync/issues/new/choose) with the version and what the page says. Remove private data first |
+| say how another subtitle language works | [The language form](https://github.com/duch500/napisync/issues/new?template=language.yml). No code needed |
+| correct a text or a translation | [Texts and languages](#texts-and-languages) |
+| correct the manual | [The documentation](#the-documentation) |
+| change the code | [Running the tests](#running-the-tests) and [Rules](#rules) |
+
 ## Running the tests
 
 You need Linux with Python 3.12, `ffmpeg` and `espeak-ng`. On Debian or Ubuntu:
@@ -36,6 +44,18 @@ The archive of a release holds only what is needed to run Napisync. The tests, `
 - The measuring code in `app/sync.py` is changed only together with a test that shows why.
 - Don't add films, audio, real subtitles, keys or private paths to the repository. Tests use made-up material; `tests/data` holds only times measured in two films, without any text.
 - Use LF line endings and UTF-8.
+
+## The documentation
+
+- `docs/MANUAL.md` and `docs/INSTRUKCJA.md` are made from `app/help.py`, like the page “Help” in the program. Don't edit them by hand. Change the text there, in both languages, and run:
+
+  ```bash
+  .venv/bin/python tools/build_manual.py
+  ```
+
+- A new button or setting needs an entry in `app/help.py`. `tests/test_help.py` finds the missing ones.
+- The README and the installation guide exist in English and Polish. If you change one, change the other, or say in the pull request that you can't.
+- Pictures show a made-up library. Don't add real titles, posters, addresses or names.
 
 ## Texts and languages
 
