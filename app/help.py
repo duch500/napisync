@@ -131,6 +131,7 @@ Switching dry run off doesn't change any file by itself. Fixes that wait on the 
 | “Fix” | Once, right after the click | Yes, one language of one file |
 | “Fix the certain ones” | Once, right after the click | Yes, many files |
 | “Fix timing without asking” | By itself, after each check of a monitored title | Yes |
+| “Settle doubtful ones without asking” | By itself, once Napisync has listened to the whole film | Yes |
 | “Look for better subtitles in Bazarr” | By itself, when a check says “Can't be fixed” | Yes |
 
 - **“Monitor”** says which titles Napisync looks after. It checks their files, and later every new or changed file, in the working hours. Monitoring alone only gives results. Titles without it are left alone until you click something.
@@ -138,6 +139,7 @@ Switching dry run off doesn't change any file by itself. Fixes that wait on the 
 - **“Fix”** corrects the times in one language of one file. It works out the correction from the measurement and tests it at other spots of the video. If the test fails, nothing is saved.
 - **“Fix the certain ones”** does the same for a whole season or title, but only where the measurement leaves no doubt. The rest is counted as “To look at one by one”.
 - **“Fix timing without asking”** is a switch in Settings, off at first. With it on, Napisync presses “Fix” for you in monitored titles, when the case is simple. This also happens after you press “Check” there.
+- **“Settle doubtful ones without asking”** is the autopilot, a switch in Settings, off at first. When the quick check is in doubt, Napisync listens to the whole film anyway. With this switch on, it also saves the correction it found, without waiting for your click. [More about it](#s-autopilot).
 - **“Look for better subtitles in Bazarr”** is a switch in Settings too, also off at first. It isn't about times. When subtitles belong to another film or episode, no shift will help, so Napisync asks Bazarr for others and keeps them only if they are in sync.
 
 **Example.** A new episode arrives at 22:00, and its subtitles are 2 seconds late. The title is monitored, the working hours are 10-19.
@@ -146,7 +148,7 @@ Switching dry run off doesn't change any file by itself. Fixes that wait on the 
 - With “Fix timing without asking” on and dry run off: the next day after 10:00 the subtitles are corrected, and you find the change in “History”.
 - When the title isn't monitored: nothing happens until you press “Check”.
 
-A third switch can change files without a click: [“Remove junk codes from files”](#s-clean_codes). It is off at first, too.""",
+One more switch can change files without a click: [“Remove junk codes from files”](#s-clean_codes). It is off at first, too.""",
     """Napisync sprawdza, czy napisy pojawiają się w tej samej chwili, w której padają słowa. Gdy tak nie jest, może poprawić ich czasy. Gdy nie ma pewności, pyta Ciebie.
 
 ### Pierwszy plik
@@ -181,13 +183,15 @@ Samo wyłączenie dry run nie zmienia żadnego pliku. Poprawki z listy „Do zas
 | „Napraw” | Raz, zaraz po kliknięciu | Tak, jeden język jednego pliku |
 | „Napraw pewne” | Raz, zaraz po kliknięciu | Tak, wiele plików |
 | „Naprawiaj czasy bez pytania” | Samo, po każdym sprawdzeniu monitorowanego tytułu | Tak |
+| „Rozstrzygaj wątpliwe bez pytania” | Samo, gdy Napisync posłucha całego filmu | Tak |
 | „Szukaj lepszych napisów w Bazarrze” | Samo, gdy sprawdzenie da wynik „Nie do naprawienia” | Tak |
 
 - **„Monitoruj”** wskazuje tytuły, których Napisync pilnuje. W godzinach pracy sprawdza ich pliki, a później każdy nowy lub zmieniony. Samo monitorowanie daje tylko wyniki. Pozostałych tytułów Napisync nie rusza, dopóki czegoś nie klikniesz.
 - **„Sprawdź”** mierzy teraz jeden plik i pokazuje wynik. Nie poprawia czasów. Działa przy każdym tytule, monitorowanym czy nie.
-- **„Napraw”** poprawia czasy w jednym języku jednego pliku. Najpierw mierzy plik jeszcze raz, potem wylicza poprawkę i sprawdza ją w innych miejscach filmu. Jeśli kontrola się nie uda, nic nie zostanie zapisane.
+- **„Napraw”** poprawia czasy w jednym języku jednego pliku. Wylicza poprawkę z pomiaru i sprawdza ją w innych miejscach filmu. Jeśli kontrola się nie uda, nic nie zostanie zapisane.
 - **„Napraw pewne”** robi to samo dla całego sezonu lub tytułu, ale tylko tam, gdzie pomiar nie zostawia wątpliwości. Resztę podaje jako „Do obejrzenia osobno”.
 - **„Naprawiaj czasy bez pytania”** to przełącznik w Ustawieniach, na początku wyłączony. Gdy go włączysz, Napisync w monitorowanych tytułach sam robi „Napraw”, jeśli przypadek jest prosty. Dzieje się tak też po kliknięciu tam „Sprawdź”.
+- **„Rozstrzygaj wątpliwe bez pytania”** to autopilot, przełącznik w Ustawieniach, na początku wyłączony. Gdy szybkie sprawdzenie nie daje pewności, Napisync i tak słucha całego filmu. Z tym przełącznikiem także zapisuje znalezioną poprawkę, bez czekania na kliknięcie. [Więcej o tym](#s-autopilot).
 - **„Szukaj lepszych napisów w Bazarrze”** to też przełącznik w Ustawieniach, na początku wyłączony. Nie chodzi w nim o czasy. Gdy napisy są do innego filmu lub odcinka, żadne przesunięcie nie pomoże, więc Napisync prosi Bazarra o inne i zostawia je tylko wtedy, gdy są zgodne.
 
 **Przykład.** O 22:00 pojawia się nowy odcinek, a jego napisy są spóźnione o 2 sekundy. Tytuł jest monitorowany, godziny pracy to 10-19.
@@ -196,7 +200,7 @@ Samo wyłączenie dry run nie zmienia żadnego pliku. Poprawki z listy „Do zas
 - Przy włączonym „Naprawiaj czasy bez pytania” i wyłączonym dry run: następnego dnia po 10:00 napisy są poprawione, a zmianę widać w „Historii”.
 - Gdy tytuł nie jest monitorowany: nic się nie dzieje, dopóki nie klikniesz „Sprawdź”.
 
-Pliki bez kliknięcia może zmieniać jeszcze trzeci przełącznik: [„Usuwaj śmieciowe kody z plików”](#s-clean_codes). Na początku też jest wyłączony."""), (
+Pliki bez kliknięcia może zmieniać jeszcze jeden przełącznik: [„Usuwaj śmieciowe kody z plików”](#s-clean_codes). Na początku też jest wyłączony."""), (
     Group(("Buttons of the first steps", "Przyciski pierwszych kroków"), (
         Button("next", ("step|Next",), ("#next",),
                ("Saves what you entered on this step and opens the next one. On the first step it tries the connections, and saves them only if they work.",
@@ -225,11 +229,13 @@ STATES = Chapter("states", ("What the states mean", "Co znaczą stany"), (
 
 It listens to a few spots of the video, 5 to start with. When people speak the language of the subtitles, it writes down the words and compares when each was said with when the line appears. When the languages differ, it compares when somebody talks with when a line is on the screen. Subtitles in two languages are also compared with each other.
 
+A few spots are a sample. When they leave a doubt, Napisync listens to the whole film once and compares every line. This happens in monitored titles, in the working hours, after the other checks. What was heard is kept, so other subtitles for the same film can be compared without reading it again. This is a [setting](#s-listen_whole), and it is on at first.
+
 “In sync” means: at most 0.3 seconds late and at most 0.7 seconds early. You can change both numbers in [Settings](#s-accept_late).
 
 ### Good
 
-- **“In sync”**: the lines appear when the words are spoken. There is nothing to do. You see the same state after you say yourself that the subtitles match.
+- **“In sync”**: the lines appear when the words are spoken. There is nothing to do. You see the same state after you say yourself that the subtitles match, or accept them [with the slider](#ch-slider).
 - **“Fixed”**: Napisync corrected the times, or you shifted them. Watch a moment with [“Before and after”](#b-before-after). After the next check the state changes to “In sync”.
 - **“Replaced by Bazarr”**: other subtitles came through Bazarr, and they fit.
 - **“From a disc, counted as good”**: picture subtitles from a Blu-ray or DVD. They were made for this very video, so Napisync trusts them, although it couldn't confirm their times. There is a [setting](#s-trust_disc_subs) for this.
@@ -252,7 +258,7 @@ It listens to a few spots of the video, 5 to start with. When people speak the l
 ### Left alone
 
 - **“Ignored”**: you said so, or you undid a change. Napisync doesn't touch these subtitles until you press “Check” or “Check again from now on”.
-- **“Not applicable”**: subtitles aren't needed, because the film is in your own language. Which one that is you choose under [“Audio that needs no subtitles”](#s-home_language).
+- **“Not applicable”**: subtitles aren't needed, because the film is in your own language. Which one that is you choose under [“Audio that needs no subtitles”](#s-home_language). You also see it when hardly anything is said in the film, so there is nothing to measure by.
 
 ### Colours and the menu
 
@@ -263,11 +269,13 @@ Green is good, orange needs something done, blue needs a look, red is an error, 
 
 Słucha filmu w kilku miejscach, na początek w 5. Gdy aktorzy mówią w języku napisów, zapisuje słowa i porównuje, kiedy każde padło, a kiedy pojawia się linia. Gdy języki są różne, porównuje, kiedy ktoś mówi, a kiedy na ekranie jest linia. Napisy w dwóch językach porównuje też ze sobą.
 
+Kilka miejsc to próbka. Gdy zostawiają wątpliwość, Napisync raz słucha całego filmu i porównuje każdą linię. Robi to w monitorowanych tytułach, w godzinach pracy, po pozostałych sprawdzeniach. To, co usłyszał, zostaje zapamiętane, więc inne napisy do tego samego filmu porówna bez ponownego czytania go z dysku. Jest na to [ustawienie](#s-listen_whole), na początku włączone.
+
 „Zgodne” oznacza: spóźnione najwyżej o 0,3 sekundy i zbyt wczesne najwyżej o 0,7 sekundy. Obie liczby możesz zmienić w [Ustawieniach](#s-accept_late).
 
 ### Dobrze
 
-- **„Zgodne”**: linie pojawiają się wtedy, gdy padają słowa. Nic nie trzeba robić. Ten sam stan widać, gdy sam potwierdzisz, że napisy pasują.
+- **„Zgodne”**: linie pojawiają się wtedy, gdy padają słowa. Nic nie trzeba robić. Ten sam stan widać po Twoim potwierdzeniu, że napisy pasują, albo po akceptacji [suwakiem](#ch-slider).
 - **„Naprawione”**: Napisync poprawił czasy albo zostały przesunięte ręcznie. Obejrzyj chwilę filmu przez [„Przed i po”](#b-before-after). Po następnym sprawdzeniu stan zmieni się na „Zgodne”.
 - **„Podmienione przez Bazarra”**: inne napisy przyszły przez Bazarra i pasują.
 - **„Z płyty, uznane za dobre”**: napisy obrazkowe z Blu-ray lub DVD. Powstały do tego właśnie filmu, więc Napisync im ufa, choć nie mógł potwierdzić ich czasów. Jest na to [ustawienie](#s-trust_disc_subs).
@@ -290,7 +298,7 @@ Słucha filmu w kilku miejscach, na początek w 5. Gdy aktorzy mówią w języku
 ### Zostawione w spokoju
 
 - **„Ignorowane”**: tak wybrano albo cofnięto zmianę. Napisync nie rusza tych napisów, dopóki nie klikniesz „Sprawdź” albo „Sprawdzaj znowu”.
-- **„Nie dotyczy”**: napisy nie są potrzebne, bo film jest w Twoim języku. Który to język, wybierasz w [„Dźwięk, który nie wymaga napisów”](#s-home_language).
+- **„Nie dotyczy”**: napisy nie są potrzebne, bo film jest w Twoim języku. Który to język, wybierasz w [„Dźwięk, który nie wymaga napisów”](#s-home_language). Widać go też, gdy w filmie prawie nikt nic nie mówi i nie ma z czym porównać napisów.
 
 ### Kolory i menu
 
@@ -341,8 +349,8 @@ Kliknij „Zaznacz”, a potem okładki. Pojawi się pasek z przyciskami. W wido
                ("“Monitor” hands the title over to Napisync: it checks all its files in the working hours, and later every new or changed one. “Monitored” shows that this is on, and a click on it switches it off. “Don't monitor” does the same for all selected titles. The results stay.",
                 "„Monitoruj” oddaje tytuł pod opiekę Napisync: w godzinach pracy sprawdzi on wszystkie pliki, a później każdy nowy lub zmieniony. „Monitorowane” pokazuje, że to jest włączone, a kliknięcie wyłącza. „Nie monitoruj” robi to samo dla wszystkich zaznaczonych tytułów. Wyniki zostają."),
                ("On the page of a title, in the bar for selected titles, and as a bookmark in the “List” view.", "Na stronie tytułu, na pasku zaznaczonych tytułów i jako zakładka w widoku „Lista”."),
-               ("Not by itself. But only in monitored titles do “Fix timing without asking”, “Look for better subtitles in Bazarr” and “Remove junk codes from files” work, if you have switched them on.",
-                "Samo nie. Ale tylko w monitorowanych tytułach działają „Naprawiaj czasy bez pytania”, „Szukaj lepszych napisów w Bazarrze” i „Usuwaj śmieciowe kody z plików”, jeśli je włączono."),
+               ("Not by itself. But only in monitored titles do “Fix timing without asking”, “Settle doubtful ones without asking”, “Look for better subtitles in Bazarr” and “Remove junk codes from files” work, if you have switched them on.",
+                "Samo nie. Ale tylko w monitorowanych tytułach działają „Naprawiaj czasy bez pytania”, „Rozstrzygaj wątpliwe bez pytania”, „Szukaj lepszych napisów w Bazarrze” i „Usuwaj śmieciowe kody z plików”, jeśli je włączono."),
                ("“Monitor” does: it looks right away which files are there. The measuring itself waits for the working hours.", "„Monitoruj” tak: od razu sprawdza, jakie pliki są na dysku. Samo mierzenie czeka na godziny pracy."), AGAIN),
         Button("check-selected", ("Check again",), ("/api/items/check",),
                ("Checks the files of the selected titles that are new or have changed since they were measured. Files you ignored are checked again, too.", "Sprawdza te pliki zaznaczonych tytułów, które są nowe albo zmieniły się od ostatniego pomiaru. Sprawdza też pliki, które były ignorowane."),
@@ -421,12 +429,12 @@ Przy kilku językach wybierasz wszystkie albo jeden."""),
         Button("fix-sure", ("Fix the certain ones ({fix})", "All languages", "Only {lang}"), ("/api/files/fix", "summary"),
                ("""Corrects the times in all the files where the measurement leaves no doubt. The number says how many files that is. When more than one language has such files, a list opens: all languages, or only one. The languages you don't choose stay as they are.
 
-A case is certain when words were heard (or the subtitles were compared with ones in another language whose words were heard), at least 4 spots agree, and the error is simple: the same shift of at most 30 seconds everywhere, or a known mistake in the frame rate. Subtitles made for another cut of the film, where the shift jumps, are never among them.
+A case is certain when words were heard (or the subtitles were compared with ones in another language whose words were heard), at least 4 spots agree, and the error is simple: the same shift of at most 30 seconds everywhere, or a known mistake in the frame rate. Subtitles made for another cut of the film, where the shift jumps, count only when Napisync has [listened to the whole film](#s-listen_whole) and its correction passed the test there.
 
 The correction is tested at other spots, just as with “Fix”.""",
                 """Poprawia czasy we wszystkich plikach, w których pomiar nie zostawia wątpliwości. Liczba mówi, ile jest takich plików. Gdy są w więcej niż jednym języku, otwiera się lista: wszystkie języki albo tylko jeden. Języki, których nie wybierzesz, zostają bez zmian.
 
-Przypadek jest pewny, gdy usłyszano słowa (albo napisy porównano z napisami w innym języku, których słowa usłyszano), zgadzają się co najmniej 4 miejsca, a błąd jest prosty: wszędzie to samo przesunięcie, najwyżej o 30 sekund, albo znana pomyłka w liczbie klatek. Napisy do innej wersji filmu, w których przesunięcie skacze, nigdy się tu nie liczą.
+Przypadek jest pewny, gdy usłyszano słowa (albo napisy porównano z napisami w innym języku, których słowa usłyszano), zgadzają się co najmniej 4 miejsca, a błąd jest prosty: wszędzie to samo przesunięcie, najwyżej o 30 sekund, albo znana pomyłka w liczbie klatek. Napisy do innej wersji filmu, w których przesunięcie skacze, liczą się tylko wtedy, gdy Napisync [posłuchał całego filmu](#s-listen_whole), a poprawka przeszła tam kontrolę.
 
 Poprawka jest sprawdzana w innych miejscach, tak samo jak przy „Napraw”."""),
                ("When there is at least one such file. The others are counted next to it as “To look at one by one”: open them, listen, and use “Fix” there.", "Gdy jest choć jeden taki plik. Pozostałe są policzone obok jako „Do obejrzenia osobno”: otwórz je, posłuchaj i użyj „Napraw” przy nich."),
@@ -460,15 +468,15 @@ A few minutes is normal. Subtitles you have rated yourself keep your verdict, as
 
 Kilka minut to normalny czas. Napisy ocenione przez Ciebie zachowują tę ocenę, dopóki pliki się nie zmienią. Ignorowane napisy są sprawdzane ponownie."""),
                ("Next to every episode and movie file.", "Przy każdym odcinku i pliku filmu."),
-               ("Not by itself. In a monitored title with dry run off, the switches you have turned on in Settings apply after the check: “Fix timing without asking”, “Look for better subtitles in Bazarr”, “Remove junk codes from files”. In a title that isn't monitored it only reports.",
-                "Samo nie. W monitorowanym tytule, przy wyłączonym dry run, po sprawdzeniu działają przełączniki włączone w Ustawieniach: „Naprawiaj czasy bez pytania”, „Szukaj lepszych napisów w Bazarrze”, „Usuwaj śmieciowe kody z plików”. W tytule niemonitorowanym tylko podaje wynik."),
+               ("Not by itself. In a monitored title with dry run off, the switches you have turned on in Settings apply after the check: “Fix timing without asking”, “Settle doubtful ones without asking”, “Look for better subtitles in Bazarr”, “Remove junk codes from files”. In a title that isn't monitored it only reports.",
+                "Samo nie. W monitorowanym tytule, przy wyłączonym dry run, po sprawdzeniu działają przełączniki włączone w Ustawieniach: „Naprawiaj czasy bez pytania”, „Rozstrzygaj wątpliwe bez pytania”, „Szukaj lepszych napisów w Bazarrze”, „Usuwaj śmieciowe kody z plików”. W tytule niemonitorowanym tylko podaje wynik."),
                VIDEO, NOTHING),
         Button("fix", ("Fix",), ("/api/files/fix",),
                ("""Corrects the times in this one language. The words stay as they are.
 
 1. Napisync takes the last measurement. If the file or a setting has changed since then, or a correction was refused before, it measures again.
-2. It works out the correction: a shift, a stretch (when the frame rate was wrong), or different shifts for different parts of the film. A wrong speed and different parts at once can be corrected only by comparing with subtitles in another language that are in sync.
-3. It listens at other spots to see whether the corrected subtitles fit and are clearly better than before.
+2. It works out the correction: a shift, a stretch (when the frame rate was wrong), or different shifts for different parts of the film. A wrong speed and different parts at once can be corrected when there are subtitles in another language that are in sync, or after Napisync has [listened to the whole film](#s-listen_whole).
+3. It listens at other spots to see whether the corrected subtitles fit and are clearly better than before. After listening to the whole film this isn't needed: the correction was already tried on lines all over it.
 4. Only then does it save them.
 
 If step 3 fails, nothing is changed. The state stays “Out of sync”, and a sentence says why.
@@ -477,8 +485,8 @@ A file next to the video keeps its name. For subtitles inside the video a new fi
                 """Poprawia czasy w tym jednym języku. Słowa zostają bez zmian.
 
 1. Napisync bierze ostatni pomiar. Gdy plik lub ustawienia się od tego czasu zmieniły albo wcześniejsza poprawka się nie sprawdziła, mierzy jeszcze raz.
-2. Wylicza poprawkę: przesunięcie, rozciągnięcie (gdy pomylono liczbę klatek) albo różne przesunięcia dla różnych części filmu. Złą prędkość i różne części naraz da się poprawić tylko przez porównanie ze zgodnymi napisami w innym języku.
-3. Słucha w innych miejscach, czy poprawione napisy pasują i są wyraźnie lepsze niż przedtem.
+2. Wylicza poprawkę: przesunięcie, rozciągnięcie (gdy pomylono liczbę klatek) albo różne przesunięcia dla różnych części filmu. Złą prędkość i różne części naraz da się poprawić, gdy są zgodne napisy w innym języku albo gdy Napisync [posłuchał całego filmu](#s-listen_whole).
+3. Słucha w innych miejscach, czy poprawione napisy pasują i są wyraźnie lepsze niż przedtem. Po odsłuchu całego filmu nie jest to potrzebne: poprawka została już wypróbowana na liniach z całego filmu.
 4. Dopiero wtedy je zapisuje.
 
 Jeśli punkt 3 się nie uda, nic się nie zmienia. Zostaje stan „Rozjechane” i zdanie, które mówi dlaczego.
@@ -662,7 +670,11 @@ Under the picture there are bars: “Speech” shows when somebody talks, the ot
 
 When two languages wait for you, a link says which one to rate first: the one in the film's own language, else English. Napisync then compares the other one with it, and often you needn't rate that one any more.
 
-The clips are only copies in Napisync's own data. The video isn't changed, and nothing on this page is saved until you press the green button.""",
+The clips are only copies in Napisync's own data. The video isn't changed, and nothing on this page is saved until you press the green button.
+
+### Many small differences at once {#ch-slider}
+
+Not every small difference is worth a look. The pages “Needs review” and “Out of sync” in the menu have a slider, “Small differences”. Choose how far off subtitles may be for you, from 0.3 to 1.5 seconds. The list shortens to those that fit, and [“Accept those on the list”](#b-accept) marks them all as in sync. The files don't change, and [“Take them back”](#b-accept-back) returns them to the list.""",
     """Gdy Napisync nie ma pewności, decyzja należy do Ciebie. Na stronie oceny jest do pięciu 10-sekundowych klipów z całego filmu, a napisy są rysowane na obrazie.
 
 1. Kliknij „Odtwórz” i patrz na osobę, która mówi. Linia powinna pojawić się, gdy zaczyna mówić.
@@ -674,7 +686,11 @@ Pod obrazem są paski: „Mowa” pokazuje, kiedy ktoś mówi, a pozostałe, kie
 
 Gdy na ocenę czekają dwa języki, link podpowiada, który ocenić najpierw: ten, w którym nakręcono film, a jeśli go nie ma, angielski. Napisync porówna z nim drugi i często nie trzeba go już oceniać.
 
-Klipy to tylko kopie w danych Napisync. Film zostaje bez zmian, a z tej strony nic nie jest zapisywane, dopóki nie klikniesz zielonego przycisku."""), (
+Klipy to tylko kopie w danych Napisync. Film zostaje bez zmian, a z tej strony nic nie jest zapisywane, dopóki nie klikniesz zielonego przycisku.
+
+### Wiele drobnych różnic naraz {#ch-slider}
+
+Nie każdą drobną różnicę warto oglądać. Strony „Do oceny” i „Rozjechane” z menu mają suwak „Małe różnice”. Wybierz, o ile napisy mogą się dla Ciebie różnić, od 0,3 do 1,5 sekundy. Lista skróci się do tych, które się mieszczą, a [„Zaakceptuj te z listy”](#b-accept) oznaczy je wszystkie jako zgodne. Pliki się nie zmieniają, a [„Wycofaj akceptację”](#b-accept-back) przywraca je na listę."""), (
     Group(("Clips and player", "Klipy i odtwarzacz"), (
         Button("clips-make", ("Make the clips", "Refresh the clips"), ("#make",),
                ("Cuts short pieces out of the video and gets the subtitle lines around them. “Refresh the clips” does it again after the subtitles have changed.", "Wycina z filmu krótkie fragmenty i pobiera linie napisów wokół nich. „Odśwież klipy” robi to ponownie, gdy napisy się zmieniły."),
@@ -999,14 +1015,14 @@ Jeśli nie masz pewności, zostaw wartości domyślne. Na początku warto zajrze
 - measured in at least 4 spots, by the sound itself and not by comparing with another language
 - the corrected subtitles pass the test at other spots
 
-Everything else gets “Out of sync” and waits for you. The original is kept, just as with “Fix”.""",
+Everything else gets “Out of sync” and waits for you, unless [“Settle doubtful ones without asking”](#s-autopilot) is on, too. The original is kept, just as with “Fix”.""",
                      """Proste znaczy:
 
 - wszędzie to samo przesunięcie, najwyżej o 30 sekund, albo znana pomyłka w liczbie klatek
 - zmierzone w co najmniej 4 miejscach, z samego dźwięku, a nie z porównania z innym językiem
 - poprawione napisy przechodzą kontrolę w innych miejscach
 
-Cała reszta dostaje stan „Rozjechane” i czeka na Ciebie. Oryginał zostaje w kopii, tak jak przy „Napraw”."""),
+Cała reszta dostaje stan „Rozjechane” i czeka na Ciebie, chyba że włączone jest też [„Rozstrzygaj wątpliwe bez pytania”](#s-autopilot). Oryginał zostaje w kopii, tak jak przy „Napraw”."""),
                 advice=("Off. Turn it on when you have fixed a dozen files by hand and were happy with every one.", "Wyłączone. Włącz, gdy naprawisz ręcznie kilkanaście plików i każdy wynik będzie dobry."),
                 on=("Subtitles are corrected without a click, also after you press “Check” in a monitored title.", "Napisy są poprawiane bez kliknięcia, także po „Sprawdź” w monitorowanym tytule."), off=("Napisync only reports. You press “Fix”.", "Napisync tylko podaje wynik. „Napraw” klikasz samodzielnie."),
                 needs=("Dry run off, and the title has to be monitored. In dry run nothing goes on the “To apply” list by itself, either.", "Wyłączony dry run i monitorowany tytuł. W dry run nic też samo nie trafia na listę „Do zastosowania”."), starts=NEXT),
@@ -1187,7 +1203,7 @@ Wszystkie poprawki są najpierw liczone, a zapisywana jest tylko ta, która prze
                 advice=("auto.", "auto."), needs=("`cuda` needs a card and an image built for it. Without them checks end with an error.", "`cuda` wymaga karty i obrazu zbudowanego pod nią. Bez tego sprawdzanie kończy się błędem."), starts=NEXT),
         Setting("check_model", "Model for checking", "small", ("Which version of Whisper listens to the samples.", "Która wersja Whispera słucha próbek."), limits=None, advice=("small. It is already in the image.", "small. Jest już w obrazie."),
                 higher=("`medium` and the `large` ones recognise more words, but on a processor they are several times slower and need more memory.", "`medium` i modele `large` rozpoznają więcej słów, ale na procesorze są kilka razy wolniejsze i potrzebują więcej pamięci."), lower=("`base` and `tiny` are quicker but hear fewer words, so more files go to review.", "`base` i `tiny` są szybsze, ale słyszą mniej słów, więc więcej plików trafia do oceny."),
-                needs=("Any model other than `small` is downloaded from the internet once, when it is first used.", "Każdy model poza `small` jest raz pobierany z internetu, przy pierwszym użyciu."), starts=NEXT),
+                needs=("Any model other than `small` and `base` is downloaded from the internet once, when it is first used.", "Każdy model poza `small` i `base` jest raz pobierany z internetu, przy pierwszym użyciu."), starts=NEXT),
         Setting("generate_model", "Model for generating", "auto", ("Which version of Whisper writes new subtitles.", "Która wersja Whispera pisze nowe napisy."), starts=NEXT, feature="GENERATE"),
         Setting("max_line_chars", "Characters per subtitle line", 42, ("How long a line of generated subtitles may be.", "Jak długa może być linia wygenerowanych napisów."), limits=(20, 80), starts=NEXT, feature="GENERATE"),
         Setting("cpu_threads", "CPU threads", 0, ("How many parts of the work Whisper does at the same time.", "Ile części pracy Whisper robi jednocześnie."), limits=(0, 64), advice=("0. Then the number from `NAPISYNC_THREADS` in the .env file counts.", "0. Wtedy liczy się liczba z `NAPISYNC_THREADS` w pliku .env."),
@@ -1476,6 +1492,11 @@ ABOUT = ("""# Napisync manual
 
 What every button and every setting does. The same text is in the program, under “Help” in the menu, with a search box.
 
+> [!TIP]
+> New here? Read [chapter 1](#ch-start) and [chapter 2](#ch-states). The rest is for looking things up.
+
+The pictures show a made-up library.
+
 <!-- Made by tools/build_manual.py from app/help.py. Change it there, not here. -->""",
          """# Instrukcja Napisync
 
@@ -1485,19 +1506,56 @@ What every button and every setting does. The same text is in the program, under
 
 Co robi każdy przycisk i każde ustawienie. Ten sam tekst jest w programie, w menu pod „Pomoc”, razem z wyszukiwarką.
 
+> [!TIP]
+> Pierwszy raz tutaj? Przeczytaj [rozdział 1](#ch-start) i [rozdział 2](#ch-states). Reszta służy do zaglądania w razie potrzeby.
+
+Obrazki pokazują zmyśloną bibliotekę.
+
 <!-- Made by tools/build_manual.py from app/help.py. Change it there, not here. -->""")
+CONTENTS = ("Contents", "Spis treści")
+INSIDE = ("In this chapter", "W tym rozdziale")
+UP = ("Back to the contents", "Wróć do spisu treści")
+# chapter -> the picture in docs/img at its beginning (.pl.png in the Polish file), and what is on it
+PICTURES = {
+    "start": ("first-steps", ("The first steps: the addresses and keys of Sonarr and Radarr", "Pierwsze kroki: adresy i klucze Sonarra i Radarra")),
+    "library": ("library", ("The list of movies: covers, with the state of the subtitles in each language under them", "Lista filmów: okładki, a pod nimi stan napisów w każdym języku")),
+    "title": ("item", ("The page of a movie: one language corrected, the other in sync, the measured spots below", "Strona filmu: jeden język poprawiony, drugi zgodny, niżej zmierzone miejsca")),
+    "review": ("review", ("A review: a clip with subtitles in two languages, bars showing speech and lines, and the buttons to decide", "Ocena: klip z napisami w dwóch językach, paski mowy i linii oraz przyciski decyzji")),
+    "history": ("change", ("Before and after: the same clip with the old and the new times of the subtitles", "Przed i po: ten sam klip ze starymi i nowymi czasami napisów")),
+}
+
+
+def _facts(text):
+    """The short facts of an entry ("**Default:** on.") as one list, instead of a paragraph each. The long ones stay as they are."""
+    out, blocks = [], text.split("\n\n")
+    for n, b in enumerate(blocks):
+        fact = re.match(r"\*\*[^*]+:\*\* ", b) and not (n + 1 < len(blocks) and re.match(r"- |\d+\. ", blocks[n + 1]))
+        if fact and out and out[-1].startswith("- **"):
+            out[-1] += "\n- " + b
+        else:
+            out.append("- " + b if fact else b)
+    return "\n\n".join(out)
 
 
 def markdown(lang):
     """The whole manual as one file for docs/."""
+    i = LANGS.index(lang)
+
     def plain(text):        # GitHub needs an address of its own before a heading
         return "\n\n".join((f'<a id="{h[2]}"></a>\n\n' if h[2] else "") + f"### {h[1]}" if (h := HEADING.fullmatch(b)) else b for b in text.split("\n\n"))
     chapters = contents(lang)
-    out = [ABOUT[LANGS.index(lang)], "\n".join(f"{c['n']}. [{c['title']}](#{c['anchor']})" for c in chapters)]
+    out = [ABOUT[i], '<a id="contents"></a>', f"## {CONTENTS[i]}", "\n".join(f"{c['n']}. [{c['title']}](#{c['anchor']})" for c in chapters)]
     for c in chapters:
-        out += [f'<a id="{c["anchor"]}"></a>', f"## {c['n']}. {c['title']}", plain(c["intro"])]
+        out += [f'<a id="{c["anchor"]}"></a>', f"## {c['n']}. {c['title']}"]
+        if pic := PICTURES.get(c["anchor"].removeprefix("ch-")):
+            out.append(f"![{pic[1][i]}](img/{pic[0]}{'.pl' if lang == 'pl' else ''}.png)")
+        links = [f"- {g['title']}: " + ", ".join(f"[{e['title']}](#{e['anchor']})" for e in g["entries"]) if g["entries"] else f"- [{g['title']}](#{g['anchor']})" for g in c["groups"]]
+        if links:
+            out += [f"<details>\n<summary>{INSIDE[i]}</summary>", "\n".join(links), "</details>"]
+        out.append(plain(c["intro"]))
         for g in c["groups"]:
             out += [*([f'<a id="{g["anchor"]}"></a>'] if g["anchor"] else []), f"### {g['title']}", *([plain(g["intro"])] if g["intro"] else [])]
             for e in g["entries"]:
-                out += [f'<a id="{e["anchor"]}"></a>', f"#### {e['title']}", e["text"]]
+                out += [f'<a id="{e["anchor"]}"></a>', f"#### {e['title']}", _facts(e["text"])]
+        out.append(f"[↑ {UP[i]}](#contents)")
     return "\n\n".join(out) + "\n"
