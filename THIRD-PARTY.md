@@ -8,7 +8,7 @@ Napisync itself is under [GPL-3.0](LICENSE). The Docker image also contains the 
 | Python and the packages of Debian, ffmpeg and tini among them | [Docker's Python image](https://hub.docker.com/_/python), [Debian](https://www.debian.org) | see `/usr/share/doc/*/copyright` in the image; ffmpeg is under the GPL |
 | Python libraries | [PyPI](https://pypi.org), listed in `requirements.txt` | MIT, BSD, Apache 2.0, MPL 2.0, PSF; the texts are in the `*.dist-info` folders in the image |
 | FFmpeg libraries inside the package `av` | [PyAV](https://github.com/PyAV-Org/PyAV), [FFmpeg](https://ffmpeg.org) | LGPL or GPL, see the package |
-| Whisper model `small`, converted for faster-whisper | [OpenAI Whisper](https://github.com/openai/whisper), [Systran](https://huggingface.co/Systran/faster-whisper-small) | MIT, below |
+| Whisper models `small` and `base`, converted for faster-whisper | [OpenAI Whisper](https://github.com/openai/whisper), Systran: [`small`](https://huggingface.co/Systran/faster-whisper-small), [`base`](https://huggingface.co/Systran/faster-whisper-base) | MIT, below |
 
 ## Whisper
 
