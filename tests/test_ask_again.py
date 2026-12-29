@@ -49,7 +49,7 @@ def order(i):
     return next(iter(awaiting.listed("search", "radarr", i)), None)
 
 
-def later(minutes, midnight=True):
+def later(minutes, midnight=False):
     """So much time passes. midnight: also for the day's end, which may be near when the tests run in the evening."""
     s = minutes * 60
     out = []
@@ -162,12 +162,12 @@ with TestClient(app, base_url="http://localhost") as c:
     later(6)
     check(tick() == [] and asked() == (0, 0) and order(i) and not order(i).get("again"), "asked twice, as you wanted: then it waits for tomorrow")
     post("ask-again", i, times=15, every=120)
-    later(25 * 60)
+    later(25 * 60, midnight=True)
     lanes = tick()
     check(lanes == ["urgent"] and order(i)["again"]["left"] == 14 and order(i)["after"] > time.time(), f"past midnight: it goes on, outside the working hours, too -> {lanes}, {order(i)}")
     check(order(i)["tries"] == 1, "asking many times a day counts as one day")
     b.down = True
-    later(121, midnight=False)
+    later(121)
     engine.ask_providers()
     check(order(i)["again"]["left"] == 13 and order(i)["away"], "Bazarr itself doesn't answer: that was one of the times, too")
     b.down = False
