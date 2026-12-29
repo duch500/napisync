@@ -1601,10 +1601,13 @@ MESSAGES = {
     "In sync as far as it goes: all of the film was listened to, {n}% of the lines checked are in their place, and no correction would do better.": "Zgodne na tyle, na ile się da: program posłuchał całego filmu, {n}% sprawdzonych linii jest na swoim miejscu i żadna poprawka nie da więcej.",
     "Of the lines checked, {after}% are in their place after the correction, {before}% before it.": "Na swoim miejscu jest po poprawce {after}% sprawdzonych linii, a przed nią {before}%.",
     "Every line is off by its own amount, so each one is moved to where it is said.": "Każda linia jest przesunięta inaczej, więc każda trafia tam, gdzie pada.",
-    "{heard}% of the lines were heard.": "Usłyszane linie: {heard}%.",
+    "Every line is off by its own amount, just as in those subtitles, so each one moves with its counterpart there.": "Każda linia jest przesunięta inaczej, tak samo jak w tamtych napisach, więc każda idzie za swoim odpowiednikiem.",
+    "Lines heard: {heard}%.": "Usłyszane linie: {heard}%.",
+    "Hardly anything is said in this film, so there is nothing to measure subtitles by. They stay as they are.": "W tym filmie prawie nikt nic nie mówi, więc nie ma z czym porównać napisów. Zostają bez zmian.",
+    "These subtitles have only {n} lines, although people talk all through the film. They are probably just for signs or foreign words.": "W tych napisach jest tylko {n} linii, choć w filmie mówią cały czas. To pewnie same napisy na ekranie albo obce słowa.",
     "The speed differs: {fps}.": "Inna prędkość: {fps}.",
     "Subtitles were timed for a different cut: {n} parts ({offs}).": "Napisy do innego montażu, części: {n} ({offs}).",
-    "{n} lines belong to scenes that aren't in this film: they stay in the file, but aren't shown.": "Linie ze scen, których nie ma w tym filmie: {n}. Zostają w pliku, ale się nie wyświetlają.",
+    "Lines from scenes that aren't in this film: {n}. They stay in the file, but aren't shown.": "Linie ze scen, których nie ma w tym filmie: {n}. Zostają w pliku, ale się nie wyświetlają.",
     "The film ends before {n}% of the lines: this file probably has subtitles for more than one episode.": "Film kończy się przed {n}% linii: w tym pliku są pewnie napisy do więcej niż jednego odcinka.",
     "The correction is ready: press “Fix” to save it.": "Poprawka jest gotowa: kliknij „Napraw”, żeby ją zapisać.",
     "Tried on lines all over the film.": "Sprawdzone na liniach z całego filmu.",
@@ -1629,6 +1632,8 @@ UNCOUNTED = ("out of sync", "not checked", "waiting")
 # Sentences the engine puts together from pieces, as patterns. In this order: whole sentences first, then the pieces
 RULES = (
     # ---- a measurement
+    (r"(\d+)% of the lines were heard\.", r"Usłyszane linie: \1%."),         # as 1.2.0a1 stored them
+    (r"(\d+) lines belong to scenes that aren't in this film: they stay in the file, but aren't shown\.", r"Linie ze scen, których nie ma w tym filmie: \1. Zostają w pliku, ale się nie wyświetlają."),
     (r"In sync: within ([\d.]+)s at all (\d+) spots\.", r"Najwyżej \1s różnicy w \2 miejscach."),
     (r"In sync at most spots \(([+-][\d.]+)s\), but ([+-][\d.]+)s at one of them\.", r"Prawie wszędzie zgodne (\1s), ale w jednym miejscu \2s."),
     (r"In sync at most spots \(([+-][\d.]+)s\), but ([+-][\d.]+)s at (\d+:\d+)\. The limit is ([+-][\d.]+)s\.",

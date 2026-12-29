@@ -1699,7 +1699,7 @@ All corrections are worked out first, and only the one that passes the test is w
 
 **Recommended:** Off, until you have fixed a few of these by hand and liked them. Then on.
 
-**On:** Corrections that are ready already are saved, too, without listening again.
+**On:** Corrections that are ready already are saved, too, without listening again. When an update of Napisync brings a better way of correcting, files corrected this way are refined once more from what was heard, without reading the films.
 
 **Off:** The correction waits: you press “Fix”.
 

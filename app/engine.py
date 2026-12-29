@@ -1961,7 +1961,8 @@ class Engine(whole.WholeFilm):
             self._set(app, file_id, status="review", detail=say("Nothing was changed: the name of the subtitle file has broken characters. Give it a plain name and check again."), source=None, verdict=None, sig=sig, last_check=now())
             return self.refresh_item(app, f["item_id"])
         anime = self.is_anime(item)
-        if not (self.check_plan(ch, anime) if src["kind"] != "image" else ch["audio"]):
+        known = self.known_already(app, f, item, local, ch) if src["kind"] != "image" else None
+        if not known and not (self.check_plan(ch, anime) if src["kind"] != "image" else ch["audio"]):
             self._set(app, file_id, status="review", detail=ch["why"] or say("There is no reliable audio track to compare with."),
                       source=json.dumps(src), verdict=None, sig=sig, last_check=now())
             return self.refresh_item(app, f["item_id"])
@@ -1980,7 +1981,7 @@ class Engine(whole.WholeFilm):
             return self.refresh_item(app, f["item_id"])
         duration = ch["info"]["duration"]
         self.learn_names(app, file_id, sub, src)
-        v, track = self.quick_check(sub, ch, duration, anime, self.original_language(item))
+        v, track = known or self.quick_check(sub, ch, duration, anime, self.original_language(item))
         if v is None:
             v, track = self.run_check(local, sub, src, ch, duration, anime=anime)
             self.place = app, file_id, local, duration

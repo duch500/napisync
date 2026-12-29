@@ -29,15 +29,24 @@ class WholeFilm:
         """What an answer depends on. Not on the film itself: its size is part of sig."""
         return f"{dense.WAY}:{sig}:{int(bool(settings.get('autopilot')))}"
 
+    @staticmethod
+    def polish(r, v):
+        """A correction by an older way of looking at the whole film: what was heard then is kept, so it can be looked at once more
+        without the film. Only autopilot does that."""
+        deep = (v or {}).get("deep") or {}
+        return r["status"] == "fixed" and bool(deep.get("trusted")) and deep.get("way", 0) < dense.WAY and not deep.get("each") and bool(settings.get("autopilot"))
+
     def deep_wanted(self):
         """[(app, file id)] with a doubtful result nobody has looked at this way. The database alone: no disk is touched."""
         langs, out = languages.wanted(), {}
-        for r in db.q("SELECT r.app, r.file_id, r.sig, r.verdict, r.source FROM results r JOIN files f ON f.app=r.app AND f.file_id=r.file_id "
-                      f"JOIN items i ON i.app=f.app AND i.item_id=f.item_id WHERE i.enabled=1 AND r.status IN ({','.join('?' * len(self.DOUBTFUL))}) "
-                      f"AND r.lang IN ({','.join('?' * len(langs))}) AND r.sig IS NOT NULL AND r.verdict IS NOT NULL ORDER BY f.app DESC, i.sort_title, f.season, f.episode",
+        for r in db.q("SELECT r.app, r.file_id, r.status, r.sig, r.verdict, r.source FROM results r JOIN files f ON f.app=r.app AND f.file_id=r.file_id "
+                      f"JOIN items i ON i.app=f.app AND i.item_id=f.item_id WHERE i.enabled=1 AND (r.status IN ({','.join('?' * len(self.DOUBTFUL))}) OR r.status='fixed' AND r.verdict LIKE '%\"deep\"%') "
+                      f"AND r.lang IN ({','.join('?' * len(langs))}) AND r.sig IS NOT NULL ORDER BY f.app DESC, i.sort_title, f.season, f.episode",
                       (*self.DOUBTFUL, *langs)):
             v, src = db.jload(r["verdict"], {}) or {}, db.jload(r["source"], {}) or {}
-            if v.get("kind") and src.get("kind") in ("sidecar", "embedded") and (v.get("deep") or {}).get("key") != self.deep_key(r["sig"]):
+            if r["status"] == "fixed" and not self.polish(r, v):
+                continue
+            if src.get("kind") in ("sidecar", "embedded") and (v.get("deep") or {}).get("key") != self.deep_key(r["sig"]):
                 out[r["app"], r["file_id"]] = 1
         tries = settings.get("_deep_tries") or {}
         return [at for at in out if self.resting.get(at, 0) < time.time() and tries.get("%s:%s" % at, 0) < self.TRIES]
@@ -91,7 +100,8 @@ class WholeFilm:
         from .engine import local_sig
         local, original = settings.map_path(f["path"]), self.original_language(item)
         sig, rows = local_sig(local), results.rows(app, file_id)
-        todo = [code for code, r in rows.items() if r["status"] in self.DOUBTFUL and r["verdict"] and r["sig"] == sig and sig]
+        again = [code for code, r in rows.items() if r["sig"] == sig and sig and self.polish(r, db.jload(r["verdict"], {}))]
+        todo = [code for code, r in rows.items() if r["status"] in self.DOUBTFUL and r["sig"] == sig and sig] + again
         if not todo:         # the files have changed: the next scan measures them first
             self.resting[app, file_id] = time.time() + 3600
             return
@@ -106,6 +116,8 @@ class WholeFilm:
             return self.deep_done(app, file_id, todo)
         track, speaks, certain = voice
         duration = ch["info"]["duration"]
+        if todo == again and heard.known(app, file_id, local, track, speaks) is None:       # not worth reading a film for
+            return self.deep_done(app, file_id, todo)
         self.at(app, f, "listen")
         words = heard.listen(app, file_id, local, track, speaks, duration, self.will_need[1] if self.will_need[0] == local else (), self.on_piece)
         self.at(app, f, "match")
@@ -124,12 +136,16 @@ class WholeFilm:
                 except (subs.Unsure, OSError, RuntimeError) as e:
                     log.warning("can't use the %s subtitles of %s: %s", code, local, e)
                     continue
-                v = self.deep_verdict(sub, code, speaks, words, base, duration, certain)
-                if code == speaks and v and trusted(v):
+                v = self.deep_verdict(sub, code, speaks, words, base, duration, certain) or {}
+                if code == speaks and trusted(v):
                     certain = True         # its words are said here: so it's the right track
-                    placed = dense.apply(sub, v) if v["kind"] in sync.FIXABLE else sub
-                    base = {"sub": sub, "v": v, "code": code, "starts": [(c.start, 1.0) for c in placed.speech_cues()], "far": v["deep"]["far"]}
-                if code not in todo or not v:
+                    placed = dense.apply(sub, v, parts=True) if v["kind"] in sync.FIXABLE else sub
+                    base = {"sub": sub, "v": v, "code": code, "starts": sorted((c.start, 1.0) for c in placed.speech_cues()), "far": v["deep"]["far"]}
+                    if v["deep"].get("each"):
+                        ways = dict(map(tuple, v["deep"]["each"]))
+                        pairs = sorted((b.start, b.start - ways[round(a.start, 3)]) for a, b in zip(sub.cues, placed.cues) if round(a.start, 3) in ways)
+                        base["each"] = [x for x, _ in pairs], [y for _, y in pairs]
+                if code not in todo or not v or (code in again and not (v["deep"].get("each") and dense.sure(v))):
                     continue
                 was, old_src = db.jload(r["verdict"], {}) or {}, db.jload(r["source"], {}) or {}
                 self.asis[code] = sub
@@ -150,6 +166,9 @@ class WholeFilm:
         from .engine import cfg
         c = cfg()
         limits, cues = (float(c.accept_early), float(c.accept_late)), sub.speech_cues()
+        nothing = dense.unmeasurable(cues, words, duration, limits)
+        if nothing and (certain or nothing["kind"] == "silent"):
+            return nothing
         if code == speaks:
             v = dense.judge(cues, duration, limits, words=words)
             if v:
@@ -164,6 +183,7 @@ class WholeFilm:
         if base:
             v = dense.judge(cues, duration, limits, starts=base["starts"], far=base["far"])
             if v:
+                v = dense.follow(sub, v, *base["each"]) if base.get("each") else v
                 v["detail"] = say("Compared with the subtitles: {name}. {detail}", name=languages.name(base["code"]), detail=v["detail"])
                 found.append(v)
         if certain and not (found and trusted(found[0])):
@@ -173,11 +193,14 @@ class WholeFilm:
     def deep_result(self, app, f, item, name, local, sig, src, sub, v, was, duration):
         """What to do with the answer. Only `autopilot` lets it write without you."""
         code, file_id = languages.primary(), f["file_id"]
+        if v["kind"] == "silent":
+            self._set(app, file_id, status="na", detail=v["detail"], verdict=json.dumps(v), source=json.dumps(src), last_check=time.time())
+            return self.refresh_item(app, f["item_id"])
         if v["kind"] in CLEAR or v["kind"] == "mismatch":
             return self.apply_verdict(app, f, item, name, local, sig, src, sub, v, duration, False)
         # nothing found here either: what was measured before is still true
         self._set(app, file_id, status="review" if f["status"] == "bad" and was.get("kind") != "mismatch" else f["status"],
-                  detail=v["detail"], verdict=json.dumps({**was, "deep": v["deep"]}), last_check=time.time())
+                  detail=v["detail"], verdict=json.dumps({"kind": "review", "windows": [], **was, "detail": v["detail"], "deep": v["deep"]}), last_check=time.time())
         if settings.get("autopilot") and self.bazarr_on() and not settings.get("dry_run"):
             self.replace(app, file_id, self.in_lang(name, code), "no correction fits the whole film")
         self.refresh_item(app, f["item_id"])
@@ -187,10 +210,25 @@ class WholeFilm:
         for code in codes:
             r = results.rows(app, file_id).get(code) or {}
             v = db.jload(r.get("verdict"), None)
-            if v:
-                results.put(app, file_id, code, verdict=json.dumps({**v, "deep": {**(v.get("deep") or {}), "key": self.deep_key(r["sig"])}}))
+            if v or r.get("status") in self.DOUBTFUL:       # without a verdict, too: "no reliable track", say
+                v = v or {"kind": "review", "windows": [], "detail": r["detail"]}
+                results.put(app, file_id, code, verdict=json.dumps({**v, "deep": {**(v.get("deep") or {}), "way": dense.WAY, "key": self.deep_key(r["sig"])}}))
 
-    # ------------------------------------------------------------- new subtitles from Bazarr
+    # ------------------------------------------------------------- a film that was listened to before
+    def known_already(self, app, f, item, local, ch):
+        """(verdict, audio track) for new or changed subtitles of a film whose words are known: no clip is cut out, the disk with the
+        film sleeps on. None: measure as always."""
+        if not settings.get("listen_whole") or self.is_anime(item):
+            return None
+        voice = self.voice_of(ch["info"], self.original_language(item), {})
+        try:
+            if not voice or not heard.known(app, f["file_id"], local, *voice[:2]):
+                return None
+            v = self.weigh_whole(app, f["file_id"], local, item, ch, self.load_sub(local, ch["source"]), ch["target"])
+        except (subs.Unsure, OSError, RuntimeError):
+            return None         # the usual way says what's wrong with it
+        return (v, {"n": voice[0], "lang": voice[1] if voice[2] else "", "kw": {}}) if v else None
+
     def weigh_whole(self, app, file_id, local, item, ch, sub, target):
         """The verdict on subtitles Bazarr brought, by what was heard in this film before: without touching the disk with the film.
         None: it wasn't listened to, or that doesn't tell."""

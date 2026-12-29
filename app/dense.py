@@ -18,15 +18,19 @@ import numpy as np
 from . import subs, sync
 from .words import say
 
-WAY = 1                  # raise it when doubtful files should be looked at again: that costs no reading of the films
+WAY = 2                  # raise it when doubtful files should be looked at again: that costs no reading of the films
 STEP = 0.05              # seconds: the grid offsets are looked for on
 TRUST = 0.60             # this share of the lines set aside has to land within the limits
 HEARD = 0.25             # ...and by words this share of all lines has to be heard at all (subtitles for two episodes: a third)
 SAME_FILM = 0.50         # by words: when half of all lines are heard, it's this film beyond doubt, however loosely they are timed
-LOOSE = 0.70             # by words: a lower share than this means that every line is off by its own amount
+LOOSE = 0.155            # seconds: when half of the lines are further than this from the rest of their part, each one is off by its own amount.
+                         # Against independent subtitles: from 0.16 up moving each line was better in 5 files of 5, below that in 1 of 5
+FINE = 0.80              # ...unless this share is in its place as it is
+TWIN = 0.15              # seconds: lines this close in two languages were made from one another
 BETTER = 0.10            # a correction has to put at least this many more of the lines set aside in place
 FEW = 40                 # fewer lines than this say nothing
 SAME = 0.11               # seconds: neighbouring parts closer than this aren't two
+QUIET = 8                # words a minute: fewer than this, and nobody can say whether subtitles fit (usually there are 60-130)
 SCENE = 1.5              # seconds: a jump this big leaves lines of a scene that isn't in this film
 REACH, FAR = 60.0, 300.0         # seconds: how far from its place a line is looked for, and in long films when that wasn't enough
 LONG = 4000              # seconds: a film
@@ -252,13 +256,25 @@ def _segments(fit):
     return out
 
 
-def _each(fit):
+def _spread(fit):
+    """How far from the rest of its part half of the lines are, in seconds."""
+    g = [abs(x - fit.off[i]) for i, votes in enumerate(fit.votes) if (x := nearest(votes, fit.off[i], 1.6)) is not None]
+    return float(np.median(g)) if g else 0.0
+
+
+def _each(fit, segments=None):
     """[[old start, new start]]: every line where its own first word is heard; the others between their neighbours."""
-    new, gaps = fit.starts(), np.full(len(fit.cues), np.nan)
-    for i, votes in enumerate(fit.votes):
-        g = nearest(votes, fit.off[i], 1.6)
+    shown = [i for i, c in enumerate(fit.cues) if not hidden(segments, c.start)]
+    new, gaps = fit.starts()[shown], np.full(len(shown), np.nan)
+    for k, i in enumerate(shown):
+        g = nearest(fit.votes[i], fit.off[i], 1.6)
         if g is not None:
-            gaps[i] = g - fit.off[i]
+            gaps[k] = g - fit.off[i]
+    return _settled([fit.cues[i].start for i in shown], new, gaps)
+
+
+def _settled(old, new, gaps):
+    """new: where the lines are by their parts; gaps: how much later than it should be each one still is, nan: nobody knows."""
     there = new - np.nan_to_num(gaps)
     known = ~np.isnan(gaps)
     for i in np.flatnonzero(known):         # a line that wants to go past its neighbours was matched to the wrong words
@@ -269,7 +285,32 @@ def _each(fit):
     at = np.flatnonzero(known)
     between = np.interp(np.arange(len(new)), at, gaps[at]) / 2
     there = np.maximum.accumulate(new - np.where(known, np.nan_to_num(gaps), between))
-    return [[round(c.start, 3), round(max(0.0, float(t)), 3)] for c, t in zip(fit.cues, there)]
+    return [[round(a, 3), round(max(0.0, float(t)), 3)] for a, t in zip(old, there)]
+
+
+def follow(sub, v, starts, each):
+    """A translation whose lines were taken from the other language, off in the same way: then they move together with those.
+    starts: where the lines of the other one are by their parts; each: how much later than it should be each of them still is.
+    Returns v, with the way of every line in it when that's so."""
+    if not (v.get("deep") or {}).get("trusted") or v["kind"] not in ("in_sync", *sync.FIXABLE):
+        return v
+    cues = sorted((c for c in sub.speech_cues() if not hidden(v["segments"], c.start)), key=lambda c: c.start)
+    moved = apply(sub, v) if v["kind"] in sync.FIXABLE else sub
+    where = {id(c): m.start for c, m in zip(sub.cues, moved.cues)}
+    new, t = np.array([where[id(c)] for c in cues]), np.asarray(starts)
+    k = np.clip(np.searchsorted(t, new), 1, len(t) - 1)
+    k = np.where(np.abs(t[k] - new) < np.abs(t[k - 1] - new), k, k - 1)
+    near = np.abs(t[k] - new) <= TWIN
+    if near.mean() < SAME_FILM + .1:
+        return v
+    way = _settled([c.start for c in cues], new, np.where(near, np.asarray(each)[k], np.nan))
+    if not way:
+        return v
+    v = {**v, "deep": {**v["deep"], "each": way, "gap": round(float(np.percentile([abs(a - b) for a, b in way], 95)), 2), "heard": round(float(near.mean()), 3)}}
+    if v["kind"] == "in_sync":
+        v.update(kind="offset", offset=0.0)
+    v["detail"] = say("Every line is off by its own amount, just as in those subtitles, so each one moves with its counterpart there.")
+    return v
 
 
 def judge(cues, duration, limits, words=None, starts=None, far=False):
@@ -277,9 +318,9 @@ def judge(cues, duration, limits, words=None, starts=None, far=False):
     starts: otherwise, [(time, weight)] at which lines may begin; far: they were placed in another edition of the film.
     `deep` in it says how it was reached."""
     cues = sorted(cues, key=lambda c: c.start)
+    exact = words is not None
     if len(cues) < FEW:
         return None
-    exact = words is not None
 
     def make(some, ratio, reach):
         return by_words(some, words, ratio, reach) if exact else by_starts(some, starts, ratio, reach)
@@ -305,9 +346,14 @@ def judge(cues, duration, limits, words=None, starts=None, far=False):
     moved = np.array([c.start for c in cues]) - fit.starts()
     deep["gap"] = round(float(np.percentile(np.abs(moved), 95)), 2)
     inside = float(np.mean((moved >= -early) & (moved <= late)))
-    if exact and held < LOOSE and before < LOOSE and fit.heard >= SAME_FILM and max(p["n"] for p in fit.parts) >= FEW:
-        each = _each(fit)
+    inner = fit.starts()        # lines after the end of the film (another episode in the same file) can't be heard
+    present = sum(p["n"] for p in fit.parts) / max(1, int(np.sum((inner > -1) & (inner < duration + 1))))
+    deep["spread"] = round(_spread(fit), 3) if exact else None
+    if exact and deep["spread"] >= LOOSE and before < FINE and present >= SAME_FILM and max(p["n"] for p in fit.parts) >= FEW:
+        segments = _segments(fit) if len(fit.parts) > 1 else None
+        each = _each(fit, segments)
         if each:
+            deep["here"] = round(present, 3)
             deep["each"] = each
             deep["gap"] = round(float(np.percentile([abs(a - b) for a, b in each], 95)), 2)
     if inside >= .97 and "each" not in deep:
@@ -328,13 +374,24 @@ def judge(cues, duration, limits, words=None, starts=None, far=False):
     return {**v, "detail": _said(v, fit) + (" " + say("The film ends before {n}% of the lines: this file probably has subtitles for more than one episode.", n=round(beyond * 100)) if beyond > .2 else "")}
 
 
+def unmeasurable(cues, words, duration, limits):
+    """Is there too little to compare, whatever one does? Then this says what kind of too little, else None."""
+    v = {"offset": None, "slope": None, "segments": None, "fps": None, "mode": "text", "windows": [], "cues": len(cues), "accept": list(limits),
+         "deep": {"way": WAY, "trusted": False, "lines": len(cues), "by": "count"}}
+    if len(words) < QUIET * duration / 60:
+        return {**v, "kind": "silent", "detail": say("Hardly anything is said in this film, so there is nothing to measure subtitles by. They stay as they are.")}
+    if len(cues) < FEW and len(words) > 25 * max(1, len(cues)):
+        return {**v, "kind": "mismatch", "detail": say("These subtitles have only {n} lines, although people talk all through the film. They are probably just for signs or foreign words.", n=len(cues))}
+    return None
+
+
 def _said(v, fit):
     """What was found, in words."""
     deep = v["deep"]
     share = say("Of the lines checked, {after}% are in their place after the correction, {before}% before it.", after=round(deep["held"] * 100), before=round(deep["before"] * 100))
     if deep.get("each"):
         return say("Every line is off by its own amount, so each one is moved to where it is said.") + " " + \
-            say("{heard}% of the lines were heard.", heard=round(deep["heard"] * 100))
+            say("Lines heard: {heard}%.", heard=round(deep["heard"] * 100))
     if v["kind"] == "offset":
         return f"Subtitles are {abs(v['offset']):.2f}s {'late' if v['offset'] > 0 else 'early'} all the way through." + " " + share
     speed = say("The speed differs: {fps}.", fps=v["fps"] or f"{(fit.ratio - 1) * 100:+.2f}%") + " " if fit.ratio != 1 else ""
@@ -344,7 +401,7 @@ def _said(v, fit):
     shown = ", ".join(offs[:4]) + (", …" if len(offs) > 4 else "")
     text = say("Subtitles were timed for a different cut: {n} parts ({offs}).", n=len(offs), offs=shown) + " " + speed
     if deep.get("scenes"):
-        text += say("{n} lines belong to scenes that aren't in this film: they stay in the file, but aren't shown.", n=deep["scenes"]) + " "
+        text += say("Lines from scenes that aren't in this film: {n}. They stay in the file, but aren't shown.", n=deep["scenes"]) + " "
     return text + share
 
 
@@ -356,7 +413,7 @@ def sure(v):
     if v["kind"] not in sync.FIXABLE:
         return False
     if deep.get("each"):         # each line on its own: only when most of them were heard
-        return deep["heard"] >= TRUST
+        return deep.get("here", deep["heard"]) >= SAME_FILM and deep.get("scenes", 0) <= deep["lines"] * MISSING
     return deep.get("scenes", 0) <= deep["lines"] * MISSING
 
 
@@ -367,13 +424,17 @@ def hidden(segments, start):
     return any(s.get("after") is not None and s["until"] < start < s["after"] for s in segments or ())
 
 
-def apply(sub, v):
-    """A re-timed copy of sub. Every line stays in the file."""
-    each = (v.get("deep") or {}).get("each")
+def apply(sub, v, parts=False):
+    """A re-timed copy of sub. Every line stays in the file. parts: only as far as whole parts are concerned."""
+    each = None if parts else (v.get("deep") or {}).get("each")
     if each:
         old, new = np.array([a for a, _ in each]), np.array([b for _, b in each])
+        segments = v["segments"] if v["kind"] == "cut" else None
 
         def fn(s, e):
+            if hidden(segments, s):
+                t = float(np.interp(s, old, new))
+                return t, t + HIDDEN
             t = float(np.interp(s, old, new)) if old[0] <= s <= old[-1] else s + float((new[0] - old[0]) if s < old[0] else (new[-1] - old[-1]))
             return t, t + e - s
     elif v["kind"] == "cut":

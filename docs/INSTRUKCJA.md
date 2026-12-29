@@ -1699,7 +1699,7 @@ Wszystkie poprawki są najpierw liczone, a zapisywana jest tylko ta, która prze
 
 **Zalecane:** Wyłączone, dopóki kilku takich napraw nie sprawdzisz ręcznie. Potem włączone.
 
-**Włączone:** Zapisywane są też poprawki, które już są gotowe, bez ponownego słuchania.
+**Włączone:** Zapisywane są też poprawki, które już są gotowe, bez ponownego słuchania. Gdy aktualizacja Napisync przyniesie lepszy sposób poprawiania, pliki poprawione w ten sposób są dopracowywane z zapisanego odsłuchu, bez czytania filmów.
 
 **Wyłączone:** Poprawka czeka: klikasz „Napraw”.
 

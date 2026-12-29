@@ -260,6 +260,56 @@ results.put("radarr", 5, "eng", status="ignored")
 results.put("radarr", 5, "pol", status="ignored")
 check(not engine.deep_wanted(), "...and so is what you told it to ignore")
 
+# ------------------------------------------------------------------ what 1.2.0a1 left lying about
+from app import i18n  # noqa: E402
+
+old = "Every line is off by its own amount, so each one is moved to where it is said. 73% of the lines were heard. Re-timed and confirmed: Tried on lines all over the film."
+check("Usłyszane linie: 73%." in i18n.tr(old) and i18n.tr(old).startswith("Każda linia"), f"sentences stay in their order -> {i18n.tr(old)}")
+old = "Subtitles were timed for a different cut: 3 parts (+0.6s, +2.3s, +4.1s). 12 lines belong to scenes that aren't in this film: they stay in the file, but aren't shown. Of the lines checked, 76% are in their place after the correction, 32% before it."
+check("filmie: 12. Zostają" in i18n.tr(old), f"...these, too -> {i18n.tr(old)}")
+
+film(6, en_cut, pl_cues, tracks=(("und", 1, ""),))
+now = rows(6)
+check(now["pol"][0] == "review" and not now["pol"][1], f"an untagged track says nothing about the Polish subtitles at first -> {now['pol'][2]}")
+again()
+check(rows(6)["pol"][0] == "in_sync", f"...but once English words were heard on it, it's the right one -> {rows(6)['pol'][2]}")
+used, reads = len(pieces), len(sound)
+T.write(f"{MEDIA}/6/F.pl.srt", T.shifted(pl_cues, 2.5))
+engine.enqueue("check", "radarr", 6)
+T.drain()
+now = rows(6)["pol"]
+check(now[0] == "out_of_sync" and abs(now[1]["offset"] - 2.5) < .15, f"new subtitles for a film that was listened to: judged by that -> {now[2]}")
+check(len(sound) == reads, "...without reading the film as a whole")
+
+film(7, en_cut[:60], [c for c in pl_cues if c[0] < 60], speech=cues[:4])
+again()
+now = rows(7)
+check(now["eng"][0] == now["pol"][0] == "na", f"hardly anything is said: nothing to measure, nothing to review -> {now['eng'][0]}, {now['pol'][0]}: {now['eng'][2]}")
+film(8, cues[::14], pl_cues)
+again()
+check(rows(8)["eng"][0] == "bad", f"a handful of lines in a film full of talk: not real subtitles -> {rows(8)['eng'][2]}")
+
+# ------------------------------------------------------------------ each line on its own, in both languages
+settings.set("autopilot", True)
+gaps = [rnd.uniform(-.9, .9) for _ in cues]
+bent_en = [(max(0, a + g), max(0, a + g) + b - a, t) for (a, b, t), g in zip(cut(cues, (300, 1.1), (900, -1.4)), gaps)]
+bent_pl = [(a, b, t) for i, ((a, b, _), (_, _, t)) in enumerate(zip(bent_en, pl_cues)) if i % 5]
+film(9, bent_en, bent_pl)
+again()
+now = rows(9)
+where = {t: a for (a, _, _), (_, _, t) in zip(cues, pl_cues)}
+fits = lambda n: sum(abs(c.start - where[c.text]) <= .3 for c in subs.load(f"{MEDIA}/{n}/F.pl.srt").cues) / len(bent_pl)      # noqa: E731
+check(now["eng"][0] == now["pol"][0] == "fixed" and now["pol"][1]["deep"].get("each") and fits(9) > .8, f"a translation made from loose subtitles follows them line by line -> {fits(9):.0%}, {now['pol'][2]}")
+settings.set("autopilot", False)
+results.put("radarr", 2, "eng", verdict=T.json.dumps({**rows(2)["eng"][1], "deep": {**rows(2)["eng"][1]["deep"], "way": 1, "key": "1:x:1"}}))
+check(not any(at[1] == 2 for at in engine.deep_wanted()), "corrections by an older way are left alone without autopilot")
+settings.set("autopilot", True)
+check(("radarr", 2) in engine.deep_wanted(), "...with it they are looked at again")
+before, reads = T.sums(f"{MEDIA}/2"), len(sound)
+again()
+check(T.sums(f"{MEDIA}/2") == before and len(sound) == reads and rows(2)["eng"][0] == "fixed" and ("radarr", 2) not in engine.deep_wanted(), "...a good one stays as it is, no film is read, and it's asked only once")
+settings.set("autopilot", False)
+
 # ------------------------------------------------------------------ Whisper gone astray
 calls = []
 
