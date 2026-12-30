@@ -73,5 +73,21 @@ def client(app, url=None, api_key=None):
     return {"sonarr": Sonarr, "radarr": Radarr}[app](url, api_key)
 
 
+def seconds(text):
+    """"1:52:03" or "7:30", as Radarr writes the length of a file. None: it doesn't know."""
+    try:
+        h, m, s = ([0, 0] + [int(x) for x in str(text).split(":")])[-3:]
+        return h * 3600 + m * 60 + s or None
+    except ValueError:
+        return None
+
+
+def another_film(meta):
+    """Is the video so much shorter or longer than the film is said to be that it's probably another one? Longer editions have up to
+    half an hour or so more, versions for television are a few percent faster."""
+    said, runs = (meta.get("runtime") or 0) * 60, meta.get("runs") or 0
+    return bool(said and runs) and (runs < .8 * said and said - runs > 900 or runs > 1.5 * said and runs - said > 1800)
+
+
 def configured_apps():
     return [a for a in ("sonarr", "radarr") if client(a).configured]

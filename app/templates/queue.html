@@ -8,7 +8,8 @@
 <div class="row"><input type="range" id="tol-at" min="0.3" max="{{ most }}" step="0.05" value="0.3" aria-label="{{ _('Largest difference in seconds') }}"><output id="tol-said" for="tol-at">0.30 s</output>
 <button class="btn pri" type="button" id="tol-ok" disabled data-post="/api/tolerance/accept" data-confirm="{{ _('Accept all the subtitles on the list below? The files stay as they are, and you can take it back here.') }}">{{ _('Accept those on the list') }}</button><b id="tol-n"></b></div>{% endif %}
 {% if accepted %}<p class="mut">{{ _('Accepted by you this way: {n}', n=accepted) }} <button class="btn" type="button" data-post="/api/tolerance/back" data-body="{}">{{ _('Take them back') }}</button></p>{% endif %}</div>{% endif %}
-<div class="card">
+<div class="card" id="tol-none" hidden><p>{{ _('Nothing here is that close. Move the slider further to the right.') }}</p></div>
+<div class="card" id="rows">
 {% for r in rows %}
 {% set body = '{"app":"' ~ r.app ~ '","ids":[' ~ r.file_id ~ '],"lang":"' ~ r.lang ~ '"}' %}
 <article class="ep"{% if r.gap is not none and r.gap is defined %} data-gap="{{ r.gap }}"{% endif %}><div><h2><a href="/item/{{ r.app }}/{{ r.item_id }}">{{ r.title }}{% if r.app == 'sonarr' and r.label %} {{ r.label }}{% endif %}</a></h2>

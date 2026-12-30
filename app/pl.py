@@ -1299,6 +1299,11 @@ MESSAGES = {
     "Bazarr is still working on the subtitles for this file. The current ones are in the backup. When new ones come, Napisync checks them, and you can undo the change in History.":
         "Bazarr jeszcze pracuje nad napisami do tego pliku. Obecne napisy są w kopii. Gdy przyjdą nowe, Napisync je sprawdzi, a zmianę cofniesz w Historii.",
     "Library unavailable": "Biblioteka niedostępna",
+    "Is {title} another film?": "Czy {title} to nie inny film?",
+    "The video is {runs} long, but Radarr says the film takes {said}.": "Wideo trwa {runs}, a według Radarra film ma {said}.",
+    "Is this another film? The video is {runs} long, but Radarr says the film takes {said}. If it is, replace the file in Radarr: no subtitles for this title will fit it.":
+        "Czy to nie inny film? Wideo trwa {runs}, a według Radarra film ma {said}. Jeśli tak, podmień plik w Radarrze: żadne napisy do tego tytułu nie będą do niego pasować.",
+    "Nothing here is that close. Move the slider further to the right.": "Nic tu nie ma aż tak małej różnicy. Przesuń suwak dalej w prawo.",
     "The folder {root} doesn't exist, is empty or doesn't answer. Jobs are waiting, and the results stay as they are. Check that the storage is running and mounted, or correct the path mappings in Settings.":
         "Folder {root} nie istnieje, jest pusty albo nie odpowiada. Zadania czekają, a wyniki zostają bez zmian. Sprawdź, czy NAS działa i jest zamontowany, albo popraw mapowanie ścieżek w ustawieniach.",
     "Library available again": "Biblioteka znowu dostępna",

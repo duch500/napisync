@@ -56,7 +56,7 @@ input[type=search],select,input[type=text]{min-height:44px;padding:0 12px;border
 
 /* odcinki */
 .ep{padding:18px 0;border-top:2px solid var(--line);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 18px}
-.ep:first-child{border-top:0;padding-top:0}.ep:last-child{padding-bottom:0}
+.ep:first-child,.ep.top{border-top:0;padding-top:0}.ep:last-child{padding-bottom:0}
 .ep h2 span{color:var(--mut);font-weight:500}.ep .acts{display:flex;gap:8px;align-self:start}
 .ln{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding-top:6px}.ln p{flex:1 1 260px}
 .ln details{flex-basis:100%;padding-left:42px}summary{cursor:pointer;color:var(--mut);font-size:13px;min-height:28px}

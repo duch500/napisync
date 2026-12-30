@@ -1,5 +1,20 @@
 # Changelog
 
+## Napisync 1.2.1
+
+**Does the library have to be scanned again? No.** All results stay as they are, and nothing is read from the disk again.
+
+- Comparing a whole video with its subtitles takes about a third of the processor time it did, with exactly the same results
+- A film or an episode that was renamed, replaced or added again: Napisync asks Sonarr or Radarr where the file is now, instead of only saying that it can't see it. A film added again in Radarr stays monitored, or not monitored, as it was
+- “Is this another film?”: the page of a film says so when the video is much shorter or longer than Radarr says the film is. It's noted once in Activity, too. Nothing is changed by itself
+- Small differences: when nothing is as close as the slider says, the page tells you, instead of showing an empty frame
+- The time left is no longer shown twice on the page of a film
+- Less memory: what a job used is given back when it ends (from Subarr 0.19.1), and comparing a whole video needs about a quarter of what it did
+
+[All changes in the code since 1.2.0](https://github.com/duch500/napisync/compare/v1.2.0...v1.2.1)
+
+**The update:** the database stays the same and there are no new variables in `.env`. To go back, start 1.2.0 again.
+
 ## Napisync 1.2.0
 
 **Does the library have to be scanned again? No.** Good results stay as they are. After the update only the doubtful ones are measured once more, and videos with a doubtful result are read from the disk once.

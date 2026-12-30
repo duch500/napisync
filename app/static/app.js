@@ -194,11 +194,15 @@
     if (!most || !$("#tol-at")) return;
     tolerated = $("#tol-at").value = most;
     const rows = $$("article.ep"), fits = (r) => "gap" in r.dataset && +r.dataset.gap <= most + 1e-6;
-    rows.forEach((r) => { r.hidden = !fits(r); });
+    rows.forEach((r) => { r.hidden = !fits(r); r.classList.remove("top"); });
+    const shown = rows.filter(fits);
+    if (shown.length) shown[0].classList.add("top");        // no line above the first one
+    $("#rows").hidden = !shown.length;
+    $("#tol-none").hidden = !!shown.length;
     $("#tol-said").textContent = num(most.toFixed(2)) + " s";
-    $("#tol-n").textContent = rows.filter(fits).length;
+    $("#tol-n").textContent = shown.length;
     $("#tol-ok").dataset.body = JSON.stringify({ limit: most, tab: $("#tol").dataset.tab });
-    $("#tol-ok").disabled = !rows.some(fits);
+    $("#tol-ok").disabled = !shown.length;
   }
   document.addEventListener("input", (e) => { if (e.target.id === "tol-at") tolerate(+e.target.value); });
 

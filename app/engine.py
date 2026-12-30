@@ -3,11 +3,13 @@
 One job runs at a time. Urgent jobs (buttons) go first, then checks, then full generations (which can be
 limited to quiet hours).
 """
+import collections
+import ctypes
+import gc
 import hashlib
 import json
 import logging
 import os
-import collections
 import itertools
 import re
 import sqlite3
@@ -39,6 +41,16 @@ def cfg(model=None):
                        accept_early=float(settings.get("accept_early") or 0.7),
                        skip_edges=int(120 if settings.get("skip_edges_sec") is None else settings.get("skip_edges_sec")), on_spot=engine.on_spot,
                        model=model or settings.get("check_model") or "small")
+
+
+def release_memory():
+    """Give back what a job has used: Python and the C library would keep it, and the container would look as big as its biggest job.
+    From Subarr 0.19.1."""
+    gc.collect()
+    try:
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):        # another C library
+        pass
 
 
 def local_sig(path):
@@ -152,6 +164,7 @@ class Engine(whole.WholeFilm):
         self.returned = set()       # checks from before the restart: you asked for them once, not again after every crash
         self.noted = (0.0, None)     # when the waiting checks were last looked at to be written down, and what was
         self.keeping = threading.Lock()
+        self.asked_arr = {}  # what was asked about a missing file -> when
         self.nodub = {}   # app -> {file_id}: Dubbarr found no audio in your language: subtitles matter most here
 
     # ------------------------------------------------------------- queue
@@ -591,6 +604,7 @@ class Engine(whole.WholeFilm):
             self.keep_checks(force=not self.pending)      # the last one: nothing is left to come back
             if through is not None:
                 self.eta.learn(job, through)
+            release_memory()
 
     def _scheduler(self):
         time.sleep(5)
@@ -888,6 +902,11 @@ class Engine(whole.WholeFilm):
         if self.renumbered(app, listed, confirmed):
             return
         described = plex.descriptions(app)       # None: Jellyfin didn't answer
+        ids, known, was = {it["id"] for it in listed}, set(), {}
+        for r in db.q("SELECT item_id, meta, enabled FROM items WHERE app=?", (app,)):
+            known.add(r["item_id"])
+            if r["item_id"] not in ids and (ident := (db.jload(r["meta"], {}) or {}).get("is")):
+                was[ident] = r["enabled"]        # taken out, and perhaps added again under another number
         for it in listed:
             iid = it["id"]
             seen.add(iid)
@@ -898,9 +917,9 @@ class Engine(whole.WholeFilm):
                     "tags": [tag_names[t] for t in it.get("tags") or [] if tag_names.get(t)],
                     "has_poster": bool(imgs.get("poster")), "has_fanart": bool(imgs.get("fanart"))}
             text = plex.description_of(described, it)
+            had = db.q1("SELECT meta FROM items WHERE app=? AND item_id=?", (app, iid)) or {}
+            had = db.jload(had.get("meta"), {}) or {}
             if described is None:
-                had = db.q1("SELECT meta FROM items WHERE app=? AND item_id=?", (app, iid)) or {}
-                had = db.jload(had.get("meta"), {}) or {}
                 text = had.get("overview") if had.get("overview_from") == "jellyfin" else None
             if text:
                 meta.update(overview=text, overview_from="jellyfin")
@@ -908,6 +927,10 @@ class Engine(whole.WholeFilm):
             if self.another(app, iid, meta["is"]):
                 strange += 1
                 self.forget_title(app, iid)
+                had = {}
+            if app == "radarr":
+                meta["runtime"] = it.get("runtime") or 0
+                meta["runs"] = arr.seconds(((it.get("movieFile") or {}).get("mediaInfo") or {}).get("runTime")) or (had.get("runs") if it.get("hasFile") else None)
             files = (it.get("statistics") or {}).get("episodeFileCount") if app == "sonarr" else \
                 (1 if it.get("hasFile") else 0)
             db.x("INSERT INTO items (app, item_id, title, sort_title, year, path, meta, file_count, last_sync, enabled) "
@@ -915,7 +938,10 @@ class Engine(whole.WholeFilm):
                  "sort_title=excluded.sort_title, year=excluded.year, path=excluded.path, meta=excluded.meta, "
                  "file_count=excluded.file_count, last_sync=excluded.last_sync",
                  (app, iid, it.get("title"), it.get("sortTitle") or it.get("title"), it.get("year"), it.get("path"),
-                  json.dumps(meta), files or 0, now(), 1 if settings.get("monitor_new") else 0))
+                  json.dumps(meta), files or 0, now(), was.get(meta["is"], 1 if settings.get("monitor_new") else 0)))
+            self.note_length(app, iid, it.get("title"), had, meta)
+            if iid not in known and was.get(meta["is"]) and not touch:       # otherwise its files are looked at in a moment anyway
+                self.enqueue("hook_item", app, iid)
         if strange:
             db.log("info", say("{title} numbers its titles anew", title=app.title()), say("{n} titles got the numbers of others, probably after {title} was set up again. Napisync forgot their results, and they are monitored only if new titles are. Choose again what to monitor.", n=strange, title=app.title()))
         roots = {library.root_of(r["path"]) for r in db.q("SELECT path FROM items WHERE app=?", (app,))} if touch else ()
@@ -992,6 +1018,11 @@ class Engine(whole.WholeFilm):
                                    detail=self._missing_file_msg(f.get("path")), updated_at=now())
                 elif any(r["sig"] != sig or r["status"] == "unchecked" or "Not monitored, so nothing was changed" in (r["detail"] or "") for r in mine.values()):
                     self.enqueue("check", app, fid)
+        runs = arr.seconds((files[0].get("mediaInfo") or {}).get("runTime")) if app == "radarr" and len(files) == 1 else None
+        had = db.jload(item["meta"], {}) or {}
+        if runs and runs != had.get("runs"):
+            db.x("UPDATE items SET meta=? WHERE app=? AND item_id=?", (json.dumps({**had, "runs": runs}), app, item_id))
+            self.note_length(app, item_id, item["title"], had, {**had, "runs": runs})
         known = [r["file_id"] for r in db.q("SELECT file_id FROM files WHERE app=? AND item_id=?", (app, item_id))]
         gone = [i for i in known if i not in seen]
         if len(files) < (item["file_count"] or 0) and self.looks_wrong(len(gone), len(known), len(files)):
@@ -1009,6 +1040,50 @@ class Engine(whole.WholeFilm):
         ok = os.path.isdir(folder) and os.access(folder, os.W_OK)
         if settings.get("_media_writable") is not ok:
             settings.set("_media_writable", ok)
+
+    @staticmethod
+    def note_length(app, item_id, title, had, meta):
+        """Once for each file that is probably another film."""
+        if arr.another_film(meta) and (had.get("runs"), had.get("runtime")) != (meta["runs"], meta["runtime"]):
+            db.log("review", say("Is {title} another film?", title=title), say("The video is {runs} long, but Radarr says the film takes {said}.", runs=i18n.length(meta["runs"]), said=i18n.length(meta["runtime"] * 60)), app, item_id)
+
+    ASK_AGAIN = 600        # seconds: a wrong path makes every file go missing, and Sonarr/Radarr aren't to blame
+
+    def seek(self, app, f, then=None):
+        """The row of a file as it is now. When it isn't where it should be, Sonarr/Radarr may have renamed or replaced it, or its title
+        was added again, and nobody told Napisync: they are asked, without a look at the disks. None: it's gone, and if another
+        file has its place, `then` (a kind of job) is queued for that one."""
+        def there(r):
+            return os.path.exists(settings.map_path(r["path"]))
+
+        def again():
+            return db.q1("SELECT * FROM files WHERE app=? AND file_id=? AND item_id=?", (app, f["file_id"], f["item_id"]))
+
+        def ask(what, fn, *args, **kw):
+            if time.monotonic() - self.asked_arr.get(what, -self.ASK_AGAIN) < self.ASK_AGAIN:
+                return
+            self.asked_arr = {k: t for k, t in self.asked_arr.items() if time.monotonic() - t < self.ASK_AGAIN} | {what: time.monotonic()}
+            try:
+                fn(*args, **kw)
+            except (arr.ArrError, KeyError, TypeError, ValueError, AttributeError) as e:
+                log.warning("couldn't ask %s about a missing file: %s", app, e)
+        if there(f):
+            return f
+        item = db.q1("SELECT * FROM items WHERE app=? AND item_id=?", (app, f["item_id"])) or {}
+        ident, home = (db.jload(item.get("meta"), {}) or {}).get("is"), f["item_id"]
+        ask((app, home), self.sync_files, app, home, touch=False)
+        if (r := again()) and not there(r):
+            ask((app,), self.sync_library, app, touch=False)
+            r = again()
+        if r:
+            return r
+        if ident and not db.q1("SELECT 1 FROM items WHERE app=? AND item_id=?", (app, home)):
+            home = next((x["item_id"] for x in db.q("SELECT item_id, meta FROM items WHERE app=?", (app,)) if (db.jload(x["meta"], {}) or {}).get("is") == ident), None)
+            if home is not None:
+                ask((app, home), self.sync_files, app, home, touch=False)
+        for x in db.q("SELECT file_id FROM files WHERE app=? AND item_id=? AND (app='radarr' OR (season IS ? AND episode IS ?))", (app, home, f["season"], f["episode"])) if then else ():
+            self.enqueue(then, app, x["file_id"])
+        return None
 
     @staticmethod
     def _missing_file_msg(path):
@@ -1470,6 +1545,11 @@ class Engine(whole.WholeFilm):
             settings.set("_checking", going)
 
     def measure_file(self, app, file_id, f, item, langs, manual, forced, lang):
+        if (item.get("enabled") or manual or forced) and not os.path.exists(settings.map_path(f["path"])):
+            self.require_library(item)
+            f = self.seek(app, f, "check_now" if manual or forced else "check")
+            if not f:
+                return
         original, local = self.original_language(item), settings.map_path(f["path"])
         self.watch(app, f)
         good = self.still_good(app, f, item, local) if item.get("enabled") or manual or forced else set()
@@ -2559,6 +2639,9 @@ class Engine(whole.WholeFilm):
             return
         item = db.q1("SELECT * FROM items WHERE app=? AND item_id=?", (app, f["item_id"])) or {}
         self.require_library(item)
+        f = self.seek(app, f, "clips")
+        if not f:
+            return
         local, original = settings.map_path(f["path"]), self.original_language(item)
         try:
             st = os.stat(local)

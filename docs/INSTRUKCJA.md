@@ -176,7 +176,7 @@ Kilka miejsc to próbka. Gdy zostawiają wątpliwość, Napisync raz słucha ca�
 ### Do zrobienia
 
 - **„Rozjechane”**: tekst wygląda na właściwy, czasy nie. Kliknij [„Napraw”](#b-fix). Jeśli obok jest uwaga, że poprawka nie przeszła kontroli, albo masz wątpliwości, wybierz najpierw „Posłuchaj i przesuń” w „Więcej”.
-- **„Nie do naprawienia”**: zmiana czasów nie pomoże. Napisy są do innego filmu lub odcinka, są obrazkami ze złymi czasami albo Bazarr nie miał nic lepszego. Wybierz inne: [„Poszukaj w Bazarrze”](#b-bazarr) lub [„Inne napisy”](#b-other). Jeśli myślisz, że to pomyłka, najpierw posłuchaj.
+- **„Nie do naprawienia”**: zmiana czasów nie pomoże. Napisy są do innego filmu lub odcinka, są obrazkami ze złymi czasami albo Bazarr nie miał nic lepszego. Czasem to wideo jest innym filmem: gdy jego długość mocno odbiega od tej z Radarra, mówi o tym strona tytułu. Wybierz inne: [„Poszukaj w Bazarrze”](#b-bazarr) lub [„Inne napisy”](#b-other). Jeśli myślisz, że to pomyłka, najpierw posłuchaj.
 - **„Brak napisów”**: nie ma napisów w tym języku obok filmu ani w środku. Kliknij „Poszukaj w Bazarrze”. Jeśli plik jest, sprawdź jego nazwę: musi zaczynać się tak samo jak nazwa filmu, na przykład `Film.mkv` i `Film.pl.srt`.
 - **„Do oceny”**: Napisync nie ma pewności. Zdanie obok stanu mówi dlaczego, na przykład że w filmie za mało mówią. Kliknij [„Oceń”](#b-review), obejrzyj kilka klipów i zdecyduj.
 - **„Tylko obrazkowe”**: napisy są obrazkami, więc nie ma tekstu do porównania ani niczego, co Napisync mógłby poprawić. Obejrzyj je w odtwarzaczu. Jeśli nie pasują, poszukaj innych w Bazarrze.

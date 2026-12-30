@@ -24,7 +24,7 @@ from . import guarded as watched
 from .engine import JOB_NAMES, engine, job_text
 from .i18n import say
 
-__version__ = "1.2.0"
+__version__ = "1.2.1"
 UPSTREAM = "Subarr 0.18.1"
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
@@ -80,6 +80,7 @@ templates.env.filters["ago"] = i18n.ago
 templates.env.filters["pl"] = i18n.tr
 templates.env.filters["secs"] = i18n.secs
 templates.env.filters["filesize"] = i18n.size
+templates.env.filters["length_of"] = i18n.length
 templates.env.globals["plural"] = i18n.plural
 templates.env.globals["_"] = page_text
 templates.env.globals["ui"] = i18n.ui
@@ -567,6 +568,7 @@ def item_page(request: Request, app_name: str, item_id: int):
     if not item:
         return RedirectResponse("/", 303)
     item["m"] = db.jload(item["meta"], {}) or {}
+    item["another"] = arr.another_film(item["m"])
     files = db.q("SELECT * FROM files WHERE app=? AND item_id=? ORDER BY season DESC, episode", (app_name, item_id))
     if not files and item["file_count"]:
         engine.enqueue("list_item", app_name, item_id)  # so that single files can be checked, monitored or not

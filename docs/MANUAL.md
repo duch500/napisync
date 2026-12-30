@@ -176,7 +176,7 @@ A few spots are a sample. When they leave a doubt, Napisync listens to the whole
 ### To do
 
 - **“Out of sync”**: the text seems right, the times are not. Press [“Fix”](#b-fix). If there is a note that the correction didn't check out, or if you have doubts, first choose “Listen and shift” in “More”.
-- **“Can't be fixed”**: a change of times won't help. The subtitles belong to another film or episode, they are pictures with wrong times, or Bazarr had nothing better. Choose others: [“Look in Bazarr”](#b-bazarr) or [“Other subtitles”](#b-other). If you think it's a mistake, listen first.
+- **“Can't be fixed”**: a change of times won't help. The subtitles belong to another film or episode, they are pictures with wrong times, or Bazarr had nothing better. Now and then it's the video that is another film: when its length is far from what Radarr says, the page of the title tells you. Choose others: [“Look in Bazarr”](#b-bazarr) or [“Other subtitles”](#b-other). If you think it's a mistake, listen first.
 - **“No subtitles”**: there are no subtitles in this language next to the video or inside it. Press “Look in Bazarr”. If the file is there, check its name: it has to begin like the name of the video, for example `Movie.mkv` and `Movie.en.srt`.
 - **“Needs review”**: Napisync isn't sure. The sentence next to the state says why, for example that too little is said in the film. Press [“Review”](#b-review), watch a few clips and decide.
 - **“Picture subtitles only”**: the subtitles are pictures, so there is no text to compare and nothing Napisync could correct. Watch them in your player. If they are off, look for others in Bazarr.

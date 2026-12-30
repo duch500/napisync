@@ -112,6 +112,7 @@
 </div>
 <p class="asks"><a href="/help#ch-title">{{ _('What do these buttons do?') }}</a></p>
 <div class="card" data-plan hidden><h2>{{ _('How long it will take') }}</h2><div></div></div>
+{% if item.another %}<div class="flash info" data-other-film>{{ _('Is this another film? The video is {runs} long, but Radarr says the film takes {said}. If it is, replace the file in Radarr: no subtitles for this title will fit it.', runs=(item.m.runs|length_of), said=((item.m.runtime * 60)|length_of)) }}</div>{% endif %}
 {% if not item.enabled %}<div class="flash info">{{ _('This title isn\'t monitored, so Napisync doesn\'t check it on its own. “Monitor” checks all its files and every new one during working hours, “Check” only the file you choose, right away.') }}</div>{% endif %}
 {% if looked and tv %}<div class="flash info">{{ _('Last check, {at}{season}: files that haven\'t changed, so weren\'t measured again: {same} of {of}.', at=(looked.at|ago), season=(_(', season {n}', n=looked.season) if looked.season is not none else ''), same=looked.same, of=looked.of) }}{% if looked.same %} {{ _('“Check from scratch” measures them all.') }}{% endif %}</div>{% endif %}
 {% if tv and seasons %}<div class="row">{% if seasons|length > 1 %}<button type="button" class="btn sm" data-toggle-all="details.srow">{{ _('Expand all') }}</button>{% endif %}
@@ -139,7 +140,7 @@
 <div class="card">{% for file in files %}
 <article class="ep" style="--i:{{ [loop.index0, 14]|min }}"><h2>{% if tv %}<input type="checkbox" class="sel sel-t" value="{{ file.file_id }}"{% if file.sure %} data-sure='{{ file.sure|tojson }}'{% endif %} aria-label="{{ _('Select: {title}', title=file.label) }}">{% endif %}{{ file.label if tv else _('Movie file') }}</h2>
 <div class="acts"><button class="btn" type="button" data-post="/api/files/check" data-body='{"app":"{{ app_name }}","ids":[{{ file.file_id }}]}' title="{{ _('Checks all languages, because it compares them with each other') }}">{{ _('Check') }}</button></div>
-<p class="eta" data-eta="f{{ file.file_id }}" hidden></p>
+{% if tv %}<p class="eta" data-eta="f{{ file.file_id }}" hidden></p>{% endif %}{# a film has it at the top of the page #}
 {% if file.dub.label %}<p class="dub ln" title="Dubbarr: {{ file.dub.detail or file.dub.label }}">{{ _('Dub: {label}', label=file.dub.label) }}</p>{% endif %}
 {% for f in file.shown %}{{ line(f) }}{% endfor %}
 {% if file.cc and file.cc_off %}<div class="ln">{{ st('off', _('CC in the picture, ignored')) }}<p>{{ _('Language: {lang}.', lang=file.cc_said) }}</p>

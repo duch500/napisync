@@ -211,7 +211,7 @@ settings.set("listen_whole", False)
 doubt(3, "eng", .45)
 doubt(3, "pol", -.9)
 page = client.get("/queue?tab=review").text
-check('data-gap="0.45"' in page and 'data-gap="0.9"' in page and "tol-at" in page, "the list says how far off each one is")
+check('data-gap="0.45"' in page and 'data-gap="0.9"' in page and "tol-at" in page and 'id="tol-none" hidden' in page, "the list says how far off each one is")
 before = T.sums()
 r = client.post("/api/tolerance/accept", json={"limit": .6, "tab": "review"}, headers=head)
 now = rows(3)

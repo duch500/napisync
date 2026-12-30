@@ -75,6 +75,12 @@ def js_texts():
     return {k: text for k in _JS if (text := lookup(k)) != k}
 
 
+def length(seconds):
+    """How long a film is: 1 h 52 min. The same in both languages."""
+    m = round(seconds / 60)
+    return f"{m // 60} h {m % 60} min" if m >= 60 else f"{m} min"
+
+
 def plural(n, word):
     """3, "file" -> "3 files", or the Polish form for that number."""
     if ui() == "pl":
