@@ -20,7 +20,7 @@ It is a web app that you run yourself, in one Docker container. The speech recog
 > **It starts by only looking.** “Dry run” is on by default: Napisync checks and reports, and changes no file until you switch it off.
 
 > [!CAUTION]
-> **Unaudited, your risk.** Code, tests and docs were written mostly by AI, the rest by the author, and tried on one home server. Before 1.0 the project audited itself, also with the help of AI; nobody from outside has audited it. Napisync changes files in your library: a mistake could damage subtitles, and “Cut CC” rewrites the video. Keep a backup of your own, and keep Napisync off the open internet. Read what you run. No warranty. More in [SECURITY.md](SECURITY.md).
+> **Unaudited, your risk.** Most of the code, tests and docs were written by AI, under the author's direction. The author decided what it does, approved each stage, and tested it on a real library of about 800 videos. Before 1.0 the project audited itself, also with the help of AI; nobody from outside has audited it. Napisync changes files in your library: a mistake could damage subtitles, and “Cut CC” rewrites the video. Keep a backup of your own, and keep Napisync off the open internet. Read what you run. No warranty. More in [SECURITY.md](SECURITY.md).
 
 ## What it does for you
 

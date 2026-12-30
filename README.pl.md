@@ -20,7 +20,7 @@ To aplikacja w przeglądarce, którą uruchamiasz u siebie, w jednym kontenerze 
 > **Na początku tylko patrzy.** Tryb próbny (dry run) jest domyślnie włączony: Napisync sprawdza i podaje wyniki, ale nie zmienia żadnego pliku, dopóki tego trybu nie wyłączysz.
 
 > [!CAUTION]
-> **Bez zewnętrznego audytu, na własne ryzyko.** Kod, testy i dokumentację napisała w większości AI, resztę autor, a całość sprawdzono na jednym domowym serwerze. Przed wersją 1.0 projekt sam przeprowadził audyt, też z pomocą AI; nikt z zewnątrz go nie audytował. Napisync zmienia pliki w Twojej bibliotece: błąd mógłby uszkodzić napisy, a „Wytnij CC” zapisuje film od nowa. Miej własną kopię i nie wystawiaj programu do internetu. Przeczytaj, co uruchamiasz. Bez żadnej gwarancji. Więcej w [SECURITY.md](SECURITY.md) (po angielsku).
+> **Bez zewnętrznego audytu, na własne ryzyko.** Kod, testy i dokumentację napisała w większości AI, pod kierunkiem autora. Autor decydował, co program ma robić, zatwierdzał kolejne etapy i testował go na prawdziwej bibliotece z ok. 800 filmami i odcinkami. Przed wersją 1.0 projekt sam przeprowadził audyt, też z pomocą AI; nikt z zewnątrz go nie audytował. Napisync zmienia pliki w Twojej bibliotece: błąd mógłby uszkodzić napisy, a „Wytnij CC” zapisuje film od nowa. Miej własną kopię i nie wystawiaj programu do internetu. Przeczytaj, co uruchamiasz. Bez żadnej gwarancji. Więcej w [SECURITY.md](SECURITY.md) (po angielsku).
 
 ## Co Ci daje
 
