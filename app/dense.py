@@ -12,6 +12,8 @@ verdict of the same kind as sync.py's comes out.
 """
 from bisect import bisect
 from difflib import SequenceMatcher
+from functools import lru_cache
+from operator import eq
 
 import numpy as np
 
@@ -42,32 +44,46 @@ HIDDEN = 0.01            # how long such a line is shown: the text stays in the 
 
 # ------------------------------------------------------------------ where each line may belong
 
-def by_words(cues, words, ratio, reach):
-    """[[(offset, weight)]]: for every line all places near its time where its words are heard."""
-    toks, times = [], []
+# The votes of one line: two arrays, its offsets and their weights. All of this is done millions of times over a film, hence the arrays.
+NONE = np.empty(0), np.empty(0)
+
+
+@lru_cache(maxsize=8192)
+def _tokens(text):
+    return tuple(subs.normalize(text).split())
+
+
+def heard_words(words):
+    """What by_words needs to know about the words of a film: (each one, its time, where each one is said)."""
+    toks, times, at_word = [], [], {}
     for w in words:
-        for t in subs.normalize(w[2]).split():
+        for t in _tokens(w[2]):
+            at_word.setdefault(t, []).append(len(toks))
             toks.append(t)
             times.append(w[0])
-    times, at_word, out = np.array(times), {}, []
-    for i, t in enumerate(toks):
-        at_word.setdefault(t, []).append(i)
+    return tuple(toks), np.array(times), at_word
+
+
+def by_words(cues, words, ratio, reach):
+    """[votes]: for every line all places near its time where its words are heard. words: from heard_words()."""
+    (toks, times, at_word), out = words, []
     for c in cues:
-        said, at, votes = subs.normalize(c.plain).split(), c.start / ratio, []
+        said, at, there_at, weights = _tokens(c.plain), c.start / ratio, [], []
         k = len(said)
         if len(toks) and (k >= 3 or (k == 2 and sum(map(len, said)) >= 7)):
             lo, hi = np.searchsorted(times, [at - reach, at + reach])
-            places = at_word.get(said[0], [])
+            places, different = at_word.get(said[0], []), set(said)
             for i in places[bisect(places, lo - 1):bisect(places, hi - 1)]:
                 there = toks[i:i + k]
-                same = sum(x == y for x, y in zip(said, there))
+                same = sum(map(eq, said, there))
                 if same < 0.6 * k:
-                    if len(set(said) & set(there)) < 0.6 * len(set(said)):
+                    if len(different.intersection(there)) < 0.6 * len(different):
                         continue
                     same = SequenceMatcher(None, said, there, autojunk=False).ratio() * k
                 if same >= 0.7 * k:
-                    votes.append((at - times[i], min(1.0, same / 5) * same / k))
-        out.append(votes)
+                    there_at.append(i)
+                    weights.append(min(1.0, same / 5) * same / k)
+        out.append((at - times[there_at], np.array(weights)) if there_at else NONE)
     return out
 
 
@@ -89,55 +105,76 @@ def by_starts(cues, starts, ratio, reach):
     for c in cues:
         at = c.start / ratio
         lo, hi = np.searchsorted(t, [at - reach, at + reach])
-        out.append(list(zip(at - t[lo:hi], w[lo:hi])))
+        out.append((at - t[lo:hi], w[lo:hi]))
     return out
 
 
 def nearest(votes, off, within):
-    near = [o for o, _ in votes if abs(o - off) <= within]
-    return min(near, key=lambda o: abs(o - off)) if near else None
+    offs = votes[0]
+    if not len(offs):
+        return None
+    k = np.abs(offs - off).argmin()
+    return offs[k] if abs(offs[k] - off) <= within else None
 
 
 # ------------------------------------------------------------------ the path
 
-def _slide(x, h, block=16):
-    """For every place the best one within about h steps: (its value, its index)."""
-    n = len(x)
-    y = np.concatenate([x, np.full((-n) % block, -1e18)]).reshape(-1, block)
-    k = y.argmax(1)
-    v, k = y[np.arange(len(y)), k], k + np.arange(len(y)) * block
-    hb = max(1, h // block)
-    pad = np.full(hb, -1e18)
-    b = np.lib.stride_tricks.sliding_window_view(np.concatenate([pad, v, pad]), 2 * hb + 1).argmax(1)
-    at = np.arange(len(y)) + b - hb
-    return np.repeat(v[at], block)[:n], np.repeat(k[at], block)[:n]
+def path(votes, reach, width, near, far, block=16):
+    """(score, the offset of every line). near, far: what a jump costs, up to 5 seconds and beyond.
 
-
-def path(votes, reach, width, near, far):
-    """(score, the offset of every line). near, far: what a jump costs, up to 5 seconds and beyond."""
+    The offsets are looked at in blocks: a jump always starts from the best offset of a block, and only blocks near a good one can be
+    reached by a near jump at all. How each offset was reached is noted down only as far as the way back needs it."""
     n, half = int(2 * reach / STEP) + 1, int(width / STEP)
     kernel = np.maximum(0, 1 - np.abs(np.arange(-half, half + 1)) * STEP / width)
-    total, back, stay_at = np.zeros(n), np.empty((len(votes), n), dtype=np.int32), np.arange(n)
-    for i, vs in enumerate(votes):
-        best = int(np.argmax(total))
-        jump, src = np.full(n, total[best] - far), np.full(n, best)
-        v, k = _slide(total, int(5 / STEP))
-        closer = v - near > jump
-        jump, src = np.where(closer, v - near, jump), np.where(closer, k, src)
-        stay = total >= jump
-        back[i] = np.where(stay, stay_at, src)
-        total = np.where(stay, total, jump)
-        if vs:
-            e = np.zeros(n + 2 * half)
-            for o, w in vs:
-                j = int(round((o + reach) / STEP))
-                if 0 <= j < n:
-                    np.maximum(e[j:j + 2 * half + 1], w * kernel, out=e[j:j + 2 * half + 1])
-            total = total + e[half:n + half]
+    wide, blocks = np.arange(2 * half + 1), -(-n // block)
+    around = max(1, int(5 / STEP) // block)                  # blocks to each side
+    window, pad = np.arange(2 * around + 1), np.full(around, -1e18)
+    total = np.zeros(blocks * block)
+    total[n:] = -1e18
+    grid = total.reshape(blocks, block)                      # the same numbers
+    more = np.zeros(n + 2 * half)
+    moved, back = np.zeros((len(votes), n), dtype=bool), []
+    for i, (offs, weights) in enumerate(votes):
+        top = grid.max(1)
+        first = int(top.argmax())
+        best = first * block + int(grid[first].argmax())
+        jump = top[first] - far
+        close = np.flatnonzero(top - near > jump)
+        if len(close):
+            mark = np.zeros(blocks + 2 * around, dtype=bool)
+            for d in window:
+                mark[close + d] = True
+            to = np.flatnonzero(mark[around:blocks + around])
+            tops = np.concatenate([pad, top, pad])[to[:, None] + window]
+            source = to + tops.argmax(1) - around
+            value = np.maximum(top[source] - near, jump)[:, None]
+            at = source * block + grid[source].argmax(1)
+            stays = grid[to] >= value
+            reached = np.where(stays, grid[to], value)
+        np.less(total[:n], jump, out=moved[i])
+        np.maximum(total, jump, out=total)
+        if len(close):
+            grid[to] = reached
+            at_end = to[-1] == blocks - 1
+            whole = to[:-1] if at_end else to                # the last block reaches beyond the offsets there are
+            moved[i, :n // block * block].reshape(-1, block)[whole] = ~stays[:len(whole)]
+            if at_end:
+                moved[i, (blocks - 1) * block:] = ~stays[-1, :n - (blocks - 1) * block]
+        total[n:] = -1e18
+        back.append((best, to, at) if len(close) else (best, None, None))
+        if len(offs):
+            j = np.rint((offs + reach) / STEP).astype(np.intp)
+            inside = (0 <= j) & (j < n)
+            more[:] = 0
+            np.maximum.at(more, (j[inside, None] + wide).ravel(), (weights[inside, None] * kernel).ravel())
+            total[:n] += more[half:n + half]
     j, score, out = int(np.argmax(total)), float(total.max()), []
     for i in range(len(votes) - 1, -1, -1):
         out.append(j)
-        j = back[i][j]
+        if moved[i, j]:
+            best, to, at = back[i]
+            k = np.searchsorted(to, j // block) if to is not None else 0
+            j = int(at[k]) if to is not None and k < len(to) and to[k] == j // block else best
     return score, np.array(out[::-1]) * STEP - reach
 
 
@@ -223,7 +260,7 @@ def aside(cues, make, exact, reach, ratios, limits):
     def share(ratio, off_at):
         good = n = 0
         for c, votes in zip(rest, make(rest, ratio, reach)):
-            if votes:
+            if len(votes[0]):
                 n += 1
                 off = off_at(c)
                 gap = nearest(votes, off, within)
@@ -338,9 +375,10 @@ def judge(cues, duration, limits, words=None, starts=None, far=False):
     exact = words is not None
     if len(cues) < FEW:
         return None
+    said = heard_words(words) if exact else None
 
     def make(some, ratio, reach):
-        return by_words(some, words, ratio, reach) if exact else by_starts(some, starts, ratio, reach)
+        return by_words(some, said, ratio, reach) if exact else by_starts(some, starts, ratio, reach)
     best = None
     for reach in (REACH, FAR) if duration >= LONG or far else (REACH,):         # another edition of the film may have minutes of scenes more
         fit = Fit(cues, make, exact, reach)
