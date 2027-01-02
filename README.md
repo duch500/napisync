@@ -76,11 +76,33 @@ A slider says how far off subtitles may be for you, and one button accepts all t
 - A correction is confirmed before it is saved: at other spots of the film or, after listening to the whole film, on lines that weren't used to work it out.
 - What was heard in a whole film is kept, so other subtitles for the same film can be compared without reading it again.
 - Anime isn't listened to as a whole.
-- Everything runs on your computer. The two Whisper models it needs, `small` and `base`, are already in the image. So is TinyASR, a second, much smaller speech recognizer that can do the checking instead (Settings > Whisper > Engine for checking): several times faster, with far less memory.
+- Everything runs on your computer. The two Whisper models it needs, `small` and `base`, are already in the image, and so is TinyASR (below: [Whisper or TinyASR](#whisper-or-tinyasr)).
 
 </details>
 
 **How well does it do?** On the author's own library of about 800 videos, “Needs review” went from 137 to 4 in the two days after version 1.2 started listening to whole films. 216 subtitle files there are now corrected. That is one library, not a promise.
+
+### Whisper or TinyASR
+
+One of two speech recognizers listens. You choose it in Settings > Whisper > **Engine for checking**. Whisper is the default. Changing the engine doesn't make Napisync check the library again.
+
+| | Whisper (`small`) | TinyASR |
+|---|---|---|
+| 5 spots of an episode, i5-6500 on 2 cores | 69 s | 19 s |
+| Memory while listening | about 1 GB | about 125 MB |
+| Lines in their place after hearing the whole film, 18 films and episodes with known good subtitles | 79% | 92% |
+| Languages | almost 100 | English, Spanish, Italian, Portuguese, Polish, Czech, Slovak |
+| NVIDIA graphics card | yes | no, the processor only |
+| Writing and translating subtitles | yes | no, Whisper always does it |
+
+Both turned down subtitles for another film equally well (0 of 100 accepted). TinyASR comes from Telegram, under the Apache 2.0 licence.
+
+**What does "Model for checking" do then?**
+
+- With **Whisper** as the engine, it is the size of Whisper that listens. `small` is a good compromise. `base` is faster but hears fewer words. Bigger models are downloaded on first use and are several times slower on a processor.
+- With **TinyASR** as the engine, this model listens only to what TinyASR can't: films in other languages, Japanese for example. When a whole film is heard, a part where TinyASR caught too few words is listened to again, always by Whisper `small`.
+
+On a processor we recommend TinyASR, with a graphics card Whisper. The image for NVIDIA cards has no TinyASR.
 
 ## Autopilot, if you want it
 

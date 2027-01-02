@@ -76,11 +76,33 @@ Suwakiem wybierasz, o ile napisy mogą się dla Ciebie różnić, a jeden przyci
 - Poprawka jest potwierdzana przed zapisem: w innych miejscach filmu albo, po odsłuchu całego filmu, na liniach, których nie użyto do jej wyliczenia.
 - To, co Napisync usłyszał w całym filmie, zostaje zapamiętane, więc inne napisy do niego porówna bez ponownego czytania filmu.
 - Anime nie jest słuchane w całości.
-- Wszystko działa na Twoim komputerze. Dwa potrzebne modele Whispera, `small` i `base`, są już w obrazie. Jest w nim też TinyASR, drugi, dużo mniejszy model rozpoznawania mowy, który może sprawdzać zamiast Whispera (Ustawienia > Whisper > Silnik do sprawdzania): kilka razy szybciej i przy dużo mniejszym zużyciu pamięci.
+- Wszystko działa na Twoim komputerze. Dwa potrzebne modele Whispera, `small` i `base`, są już w obrazie, tak samo jak TinyASR (niżej: [Whisper czy TinyASR](#whisper-czy-tinyasr)).
 
 </details>
 
 **Jak dobrze to działa?** W bibliotece autora, która ma około 800 filmów i odcinków, liczba „Do oceny” spadła ze 137 do 4 w dwa dni od chwili, gdy wersja 1.2 zaczęła słuchać całych filmów. Poprawionych jest tam teraz 216 plików z napisami. To jedna biblioteka, a nie obietnica.
+
+### Whisper czy TinyASR
+
+Słuchać może jeden z dwóch modeli rozpoznawania mowy. Wybierasz go w Ustawienia > Whisper > **Silnik do sprawdzania**. Domyślny jest Whisper. Zmiana silnika nie powoduje ponownego sprawdzania biblioteki.
+
+| | Whisper (`small`) | TinyASR |
+|---|---|---|
+| 5 miejsc w odcinku, i5-6500 na 2 rdzeniach | 69 s | 19 s |
+| Pamięć podczas słuchania | ok. 1 GB | ok. 125 MB |
+| Linie na swoim miejscu po odsłuchu całego filmu, 18 filmów i odcinków z pewnymi napisami | 79% | 92% |
+| Języki | prawie 100 | angielski, hiszpański, włoski, portugalski, polski, czeski, słowacki |
+| Karta graficzna NVIDIA | tak | nie, tylko procesor |
+| Pisanie i tłumaczenie napisów | tak | nie, zawsze robi to Whisper |
+
+Przy obu silnikach obce napisy, czyli napisy do innego filmu, były odrzucane tak samo (0 ze 100 przyjętych). TinyASR pochodzi od Telegrama i jest na licencji Apache 2.0.
+
+**Co wtedy robi „Model do sprawdzania”?**
+
+- Gdy silnikiem jest **Whisper**, to rozmiar Whispera, który słucha. `small` to dobry kompromis. `base` jest szybszy, ale słyszy mniej słów. Większe modele pobierają się z internetu przy pierwszym użyciu i na procesorze są kilka razy wolniejsze.
+- Gdy silnikiem jest **TinyASR**, ten model słucha tylko tego, czego TinyASR nie umie: filmów w innych językach, na przykład japońskim. Przy odsłuchu całego filmu fragment, w którym TinyASR usłyszał za mało słów, drugi raz słucha zawsze Whisper `small`.
+
+Na procesorze polecamy TinyASR, z kartą graficzną Whispera. Obraz na karty NVIDIA nie ma TinyASR.
 
 ## Autopilot, jeśli chcesz
 
