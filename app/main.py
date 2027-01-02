@@ -19,7 +19,7 @@ from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
 
 from . import help as manual
-from . import arr, asr, auth, awaiting, bazarr, clips, content, db, dense, features, history, i18n, kept, languages, logs, net, notify, pathfind, peer, plex, redact, report, results, settings, sync, vocab, writer
+from . import arr, asr, auth, awaiting, bazarr, clips, content, db, dense, features, history, i18n, kept, languages, logs, net, notify, pathfind, peer, plex, redact, report, results, settings, sync, tinyasr, vocab, writer
 from . import guarded as watched
 from .engine import JOB_NAMES, engine, job_text
 from .i18n import say
@@ -778,7 +778,7 @@ def settings_page(request: Request):
     base = str(request.base_url).rstrip("/")
     n, size = clips.usage()
     return render(request, "settings.html", clip_usage=(n, i18n.size(size)), wanted=languages.wanted(), s=settings.all_public(), base_url=base, media_writable=settings.get("_media_writable"),
-                  whisper_ok=asr.available(), cuda=asr.cuda_ok(), models=asr.MODELS, gen_models=asr.GEN_MODELS,
+                  whisper_ok=asr.available(), tiny_ok=tinyasr.available(), cuda=asr.cuda_ok(), models=asr.MODELS, gen_models=asr.GEN_MODELS,
                   username=(db.q1("SELECT username FROM users") or {}).get("username", ""),
                   events=words(notify.EVENTS), **schedule_clock())
 
@@ -1686,7 +1686,7 @@ SETTING_TYPES = {
     "assume_untagged_sidecar": bool, "check_forced": bool, "trust_disc_subs": bool, "remove_bad_embedded": bool, "subs_only_mine": bool, "subs_also_keep": str, "clean_codes": bool, "keep_sdh_forced": bool,
     "bazarr_set_profile": bool, "bazarr_profile": str,
     "check_clips": int, "min_clips": int, "clip_seconds": int, "sync_tolerance": float, "skip_edges_sec": int,
-    "whisper_device": str, "check_model": str, "generate_model": str, "cpu_threads": int, "quiet_hours": str,
+    "whisper_device": str, "check_model": str, "speech_engine": str, "generate_model": str, "cpu_threads": int, "quiet_hours": str,
     "check_hours": str, "check_days": list, "ui_language": str, "home_language": str, "time_zone": str,
     "max_line_chars": int, "whisper_idle_minutes": int, "video_backup_days": int,
     "dubbarr_url": str, "dubbarr_api_key": str, "dubbarr_nodub": bool,
@@ -1748,7 +1748,7 @@ async def api_settings(request: Request):
             continue
         if (k == "auth_method" and v not in ("forms", "basic", "external")) or \
            (k == "auth_required" and v not in ("enabled", "disabled_for_local")) or \
-           (k == "check_model" and v not in asr.MODELS) or (k == "generate_model" and v not in asr.GEN_MODELS) or \
+           (k == "check_model" and v not in asr.MODELS) or (k == "speech_engine" and v not in tinyasr.ENGINES) or (k == "generate_model" and v not in asr.GEN_MODELS) or \
            (k == "whisper_device" and v not in ("auto", "cpu", "cuda")) or \
            (k == "subtitle_language" and v not in languages.LANGS) or \
            (k in ("second_language", "home_language") and v and v not in languages.LANGS) or (k == "ui_language" and v not in i18n.UI) or \

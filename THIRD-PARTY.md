@@ -9,6 +9,8 @@ Napisync itself is under [GPL-3.0](LICENSE). The Docker image also contains the 
 | Python libraries | [PyPI](https://pypi.org), listed in `requirements.txt` | MIT, BSD, Apache 2.0, MPL 2.0, PSF; the texts are in the `*.dist-info` folders in the image |
 | FFmpeg libraries inside the package `av` | [PyAV](https://github.com/PyAV-Org/PyAV), [FFmpeg](https://ffmpeg.org) | LGPL or GPL, see the package |
 | Whisper models `small` and `base`, converted for faster-whisper | [OpenAI Whisper](https://github.com/openai/whisper), Systran: [`small`](https://huggingface.co/Systran/faster-whisper-small), [`base`](https://huggingface.co/Systran/faster-whisper-base) | MIT, below |
+| TinyASR: library (built from commit `82df8aa`) and models `en-es-it-pt`, `pl-cs-sk`, `tinylid`, in `/opt/tinyasr` | [dkaraush/tinyasr](https://github.com/dkaraush/tinyasr), [TelegramMessenger/TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) | Apache 2.0, the text is in `/opt/tinyasr/LICENSE`. The models were trained mainly on [YODAS v3](https://huggingface.co/datasets/espnet/yodas3) (ESPnet, CC BY 3.0) |
+| Silero VAD, the copy that TinyASR loads (`/opt/tinyasr/models/silero_vad.onnx`) | [snakers4/silero-vad](https://github.com/snakers4/silero-vad) | MIT |
 
 ## Whisper
 

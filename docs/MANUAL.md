@@ -1388,7 +1388,7 @@ Puts the original video back. The CC are in the picture again.
 - Measuring: when subtitles are in sync: [At most this late (seconds)](#s-accept_late), [At most this early (seconds)](#s-accept_early), [Agreement of the measured spots (seconds)](#s-sync_tolerance)
 - Measuring: samples: [Spots checked in a file](#s-check_clips), [Fewest good spots for a result](#s-min_clips), [Length of a sample (seconds)](#s-clip_seconds), [Skip the start and the end (seconds)](#s-skip_edges_sec)
 - Measuring: clips for review: [Make the clips ahead of time](#s-clips_auto), [Use at most (MB)](#s-clip_max_mb), [Keep for (days)](#s-clip_max_days), [Delete the clips](#b-clips-clear)
-- Measuring: Whisper: [Device](#s-whisper_device), [Model for checking](#s-check_model), [CPU threads](#s-cpu_threads), [Free the memory after (idle minutes)](#s-whisper_idle_minutes)
+- Measuring: Whisper: [Device](#s-whisper_device), [Engine for checking](#s-speech_engine), [Model for checking](#s-check_model), [CPU threads](#s-cpu_threads), [Free the memory after (idle minutes)](#s-whisper_idle_minutes)
 - Backups: [Delete the video backups: Remove](#b-backups-videos), [Delete all backups: Delete all](#b-backups-all)
 - Notifications: [Apprise addresses](#s-notify_urls), [Send](#b-notify-test), [Send the report](#s-weekly_report), [Send the report now](#b-report-now), [Messages about single files](#s-notify_events)
 - Security: [Login method](#s-auth_method), [Require login](#s-auth_required), [Names of the server](#s-local_names), [Change the account](#s-account), [Change account](#b-account-change), [API key](#s-api_key), [Create a new one](#b-api-key-new)
@@ -2110,6 +2110,18 @@ Whisper is the program that turns speech into words. It can run on the processor
 - **Default:** auto.
 - **Recommended:** auto.
 - **Depends on:** `cuda` needs a card and an image built for it. Without them checks end with an error.
+- **Takes effect:** From the next check after you press “Save”. Results that are already there stay until the file is checked again.
+
+<a id="s-speech_engine"></a>
+
+#### Engine for checking
+
+Which program listens to the samples and to whole films when subtitles are checked: Whisper or TinyASR (from Telegram).
+
+- **How it works:** TinyASR knows English, Spanish, Italian, Portuguese, Polish, Czech and Slovak. Other languages, and all writing of subtitles, go to Whisper. When it hears too few words in a part of a film, Whisper `small` listens to that part again.
+- **Default:** Whisper.
+- **Recommended:** TinyASR on a processor. On 50 films it was several times faster than Whisper `small`, used about 125 MB of memory instead of about 1 GB, and more lines fell into place. Whisper with a graphics card.
+- **Depends on:** TinyASR is in the image for processors, not in the one for NVIDIA cards. Changing it doesn't make Napisync check the library again.
 - **Takes effect:** From the next check after you press “Save”. Results that are already there stay until the file is checked again.
 
 <a id="s-check_model"></a>

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import settings
+from . import settings, tinyasr
 
 log = logging.getLogger("subarr.asr")
 
@@ -22,6 +22,13 @@ EXTRA_MODEL_DIR = os.path.join(os.environ.get("SUBARR_CONFIG", "/config"), "mode
 SR = 16000
 MODELS = ("tiny", "base", "small", "medium", "large-v3-turbo", "large-v3")
 GEN_MODELS = ("auto",) + MODELS
+
+
+def engine_for(task="transcribe", full=False, hotwords=None, engine=None):
+    """Who listens: TinyASR when it's chosen (Settings > Whisper > Engine) and in the image, and only for checking. Writing subtitles
+    (full, translating, names to spell) stays with Whisper. engine="whisper" asks for Whisper whatever is chosen."""
+    e = engine or settings.get("speech_engine") or "whisper"
+    return "tinyasr" if e == "tinyasr" and task == "transcribe" and not full and not hotwords and tinyasr.available() else "whisper"
 
 
 def generate_model():
@@ -46,6 +53,7 @@ class Transcript:
     segments: list        # [(start, end, text, no_speech_prob)]
     language: str         # Whisper code, e.g. "en"
     language_prob: float
+    engine: str = "whisper"   # or "tinyasr": who heard it
 
 
 def available():
@@ -224,14 +232,16 @@ class WhisperBackend:
         opts = VadOptions(min_silence_duration_ms=min_silence_ms, speech_pad_ms=100, min_speech_duration_ms=150)
         return [(s["start"] / SR, s["end"] / SR) for s in get_speech_timestamps(samples, opts)]
 
-    def transcribe(self, samples, model_name, language=None, task="transcribe", full=False, hotwords=None):
+    def transcribe(self, samples, model_name, language=None, task="transcribe", full=False, hotwords=None, engine=None):
+        """model_name: the Whisper model, also for what TinyASR leaves to Whisper (a language its models don't have)."""
         import tempfile
         with tempfile.NamedTemporaryFile(suffix=".npy", dir=os.environ.get("SUBARR_TMP") or None, delete=False) as fh:
             path = fh.name
         try:
             np.save(path, np.ascontiguousarray(samples, dtype=np.float32))
             res = self._call("transcribe", {
-                "path": path, "model": model_name, "device": device(), "cpu_threads": int(settings.get("cpu_threads") or 0),
+                "path": path, "model": "tinyasr" if engine_for(task, full, hotwords, engine) == "tinyasr" else model_name,
+                "fallback": model_name, "device": device(), "cpu_threads": int(settings.get("cpu_threads") or 0),
                 "language": language, "task": task, "full": full, "hotwords": hotwords})
         finally:
             try:
@@ -239,7 +249,7 @@ class WhisperBackend:
             except OSError:
                 pass
         words = [Word(*w) for w in res["words"]]
-        return Transcript(words, [tuple(x) for x in res["segments"]], res["language"], res["language_probability"])
+        return Transcript(words, [tuple(x) for x in res["segments"]], res["language"], res["language_probability"], res.get("engine") or "whisper")
 
 
 backend = WhisperBackend()
@@ -261,7 +271,9 @@ def selftest():
     """Diagnostics: can the model load and run?"""
     try:
         name = settings.get("check_model") or "small"
-        backend.transcribe(np.zeros(SR, dtype=np.float32), name)
+        t = backend.transcribe(np.zeros(SR, dtype=np.float32), name)
+        if t.engine == "tinyasr":
+            return True, "TinyASR loaded"
         return True, f"{name} model loaded on {device()}"
     except Exception as e:  # noqa: BLE001
         return False, f"{e.__class__.__name__}: {str(e)[:200]}"

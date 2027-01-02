@@ -663,6 +663,10 @@ TEXTS = {
     "No graphics card found: it runs on the CPU.": "Nie znaleziono karty graficznej: działa na procesorze.",
     "Device": "Urządzenie",
     "Model for checking": "Model do sprawdzania",
+    "Engine for checking": "Silnik do sprawdzania",
+    "TinyASR is several times faster and uses far less memory, and it places words more precisely. Languages it doesn't know, and writing subtitles, stay with Whisper.":
+        "TinyASR jest kilka razy szybszy, zużywa dużo mniej pamięci i dokładniej ustawia słowa w czasie. Języki, których nie zna, i pisanie napisów zostają przy Whisperze.",
+    "TinyASR isn't in this image: Whisper is used.": "TinyASR nie ma w tym obrazie: używany jest Whisper.",
     "small is a good compromise. base is faster but recognises fewer words.":
         "small to dobry kompromis. base jest szybszy, ale rozpoznaje mniej słów.",
     "Model for generating": "Model do generowania",

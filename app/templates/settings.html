@@ -99,6 +99,7 @@
 <div class="card" data-sec="meas"><h2>Whisper</h2>
   <p class="mut">{% if not whisper_ok %}<span class="r">{{ _('Whisper isn\'t in this image.') }}</span>{% elif cuda %}{{ _('An NVIDIA card was found.') }}{% else %}{{ _('No graphics card found: it runs on the CPU.') }}{% endif %}</p>
   {{ sel('whisper_device', _('Device'), (('auto','auto'),('cpu','cpu'),('cuda','cuda'))) }}
+  {{ sel('speech_engine', _('Engine for checking'), (('whisper', 'Whisper'), ('tinyasr', 'TinyASR')), _('TinyASR is several times faster and uses far less memory, and it places words more precisely. Languages it doesn\'t know, and writing subtitles, stay with Whisper.') ~ ('' if tiny_ok else ' ' ~ _('TinyASR isn\'t in this image: Whisper is used.'))) }}
   {{ sel('check_model', _('Model for checking'), models|map('string')|list|zipself, _('small is a good compromise. base is faster but recognises fewer words.')) }}
   {% if features.GENERATE %}{{ sel('generate_model', _('Model for generating'), gen_models|map('string')|list|zipself, _('A bigger one makes fewer mistakes but is several times slower on a CPU. auto: large-v3-turbo with a graphics card, small without one.')) }}
   {{ inp('max_line_chars', _('Characters per subtitle line'), 'number') }}{% endif %}

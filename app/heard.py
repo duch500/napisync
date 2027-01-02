@@ -20,7 +20,7 @@ PIECE = 120.0            # seconds listened to at once. All of an episode in one
 SPARE = 60.0             # this much longer, to find a pause to stop in
 PAUSE = 0.35
 POOR = 1.0               # fewer words than this per second of speech aren't believed: the better model tries again
-MODEL, BETTER = "base", "small"
+MODEL, BETTER = "base", "small"   # MODEL: or TinyASR, when it is chosen (asr.engine_for)
 KEEP_SOUND = 3 * 86400   # a sound file nobody came back to
 
 
@@ -111,12 +111,17 @@ def _piece(sound, at, end, language, transcribe, vad):
     return best, at + stop
 
 
+def hear(samples, model, language):
+    """One piece. The second try (too few words) is always Whisper's, also when TinyASR is chosen for the first."""
+    return asr.backend.transcribe(samples, model, language=language, engine="whisper" if model == BETTER else None)
+
+
 def listen(app, file_id, local, audio_n, lang, duration, tracks=(), step=lambda done, of: None, transcribe=None, vad=None):
     """All words of the film. step(seconds done, seconds of) is called between pieces and may raise to stop: nothing is lost then."""
     words = known(app, file_id, local, audio_n, lang)
     if words is not None:
         return words
-    transcribe = transcribe or (lambda smp, model, language: asr.backend.transcribe(smp, model, language=language))
+    transcribe = transcribe or hear
     vad = vad or asr.backend.vad
     os.makedirs(root(), exist_ok=True)
     name = _name(app, file_id, local, audio_n, lang)

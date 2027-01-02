@@ -188,7 +188,7 @@ check(engine.take() == ("survey_now", "sonarr", 1, 2, True), "“from scratch”
 E_ = T.engine_mod.Engine
 CODE = [inspect.getsource(x) for x in (sync, content, asr.WhisperBackend.transcribe, E_.choose, E_.reference_audio, E_.not_applicable, E_.check_plan,
                                        E_.quick_check, E_.compare_languages, E_.heard_there, E_.whose, E_.blame, E_.run_check, E_.check_picture, E_.hear_original, E_.settle)]
-NOTED = (4, "625314dda3e8")
+NOTED = (4, "dbfb0d59ba00")   # 1.3: TinyASR can listen instead (chosen by hand); Whisper measures as before
 now = (sync.MEASURE, hashlib.sha1("".join(CODE).replace("\r\n", "\n").encode()).hexdigest()[:12])
 check(now == NOTED, f"the number of the way of measuring goes with the code -> {now}, noted here: {NOTED}")
 T.done()

@@ -28,7 +28,7 @@ def main():
 
 def serve(conn, model_dir, extra_dir):
     import numpy as np
-    model, key = None, None
+    model, key, tiny = None, None, None
     fake = os.environ.get("SUBARR_FAKE_WHISPER") == "1"   # tests: exercise the process plumbing without a model
     while True:
         try:
@@ -42,6 +42,24 @@ def serve(conn, model_dir, extra_dir):
             continue
         try:
             samples = np.load(arg["path"])
+            if arg["model"] == "tinyasr":
+                # TinyASR, or Whisper (arg["fallback"]) for a language its models don't have
+                if fake:
+                    from . import tinyasr as ta
+                    lang = arg["language"] or os.environ.get("SUBARR_FAKE_TINYASR_HEARS") or "en"
+                    if lang in ta.languages():
+                        conn.send(("ok", {"words": [], "segments": [(0.0, samples.size / 16000, "", 0.9)], "language": lang,
+                                          "language_probability": 1.0, "engine": "tinyasr", "pid": os.getpid()}))
+                        continue
+                else:
+                    from . import tinyasr as ta
+                    if tiny is None:
+                        tiny = ta.Engine(ta.threads(arg["cpu_threads"]))
+                    res = tiny.run(samples, arg["language"])
+                    if res is not None:
+                        conn.send(("ok", {**res, "pid": os.getpid()}))
+                        continue
+                arg = {**arg, "model": arg["fallback"]}
             if fake:
                 time.sleep(float(os.environ.get("SUBARR_FAKE_WHISPER_DELAY") or 0))
                 conn.send(("ok", {"words": [], "segments": [(0.0, samples.size / 16000, "", 0.9)],

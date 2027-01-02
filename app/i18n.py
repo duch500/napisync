@@ -273,7 +273,7 @@ SETTINGS = {
     "local_names": "Names of the server", "scan_interval_min": "Library scan every (min)", "check_clips": "Spots per file", "min_clips": "Fewest good spots",
     "clip_seconds": "Length of a sample", "skip_edges_sec": "Skipped start and end", "accept_late": "Allowed lateness",
     "accept_early": "Allowed earliness", "sync_tolerance": "Agreement of the spots", "whisper_device": "Whisper's device",
-    "check_model": "Model for checking", "cpu_threads": "CPU threads", "whisper_idle_minutes": "Freeing the memory",
+    "check_model": "Model for checking", "speech_engine": "Engine for checking", "cpu_threads": "CPU threads", "whisper_idle_minutes": "Freeing the memory",
     "clips_auto": "Clips ahead of time", "clip_max_mb": "Space for clips", "clip_max_days": "Clips kept for",
     "weekly_report": "Weekly report", "notify_events": "Notifications about", "notify_urls": "Notification addresses", "auth_method": "Login method",
     "auth_required": "Login required", "path_mappings": "Paths", "plex_path_mappings": "Paths of Jellyfin and Plex",

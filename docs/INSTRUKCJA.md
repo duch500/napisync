@@ -1388,7 +1388,7 @@ Przywraca oryginalny film. CC znów są w obrazie.
 - Pomiar: kiedy napisy są zgodne: [Spóźnione najwyżej o (sekundy)](#s-accept_late), [Zbyt wczesne najwyżej o (sekundy)](#s-accept_early), [Zgodność punktów pomiaru (sekundy)](#s-sync_tolerance)
 - Pomiar: próbki: [Miejsca sprawdzane w pliku](#s-check_clips), [Najmniej dobrych miejsc do wyniku](#s-min_clips), [Długość próbki (sekundy)](#s-clip_seconds), [Pomijaj początek i koniec (sekundy)](#s-skip_edges_sec)
 - Pomiar: klipy do oceny: [Przygotowuj klipy z wyprzedzeniem](#s-clips_auto), [Najwyżej tyle miejsca (MB)](#s-clip_max_mb), [Trzymaj przez (dni)](#s-clip_max_days), [Usuń klipy](#b-clips-clear)
-- Pomiar: Whisper: [Urządzenie](#s-whisper_device), [Model do sprawdzania](#s-check_model), [Wątki procesora](#s-cpu_threads), [Zwalniaj pamięć po (minuty bezczynności)](#s-whisper_idle_minutes)
+- Pomiar: Whisper: [Urządzenie](#s-whisper_device), [Silnik do sprawdzania](#s-speech_engine), [Model do sprawdzania](#s-check_model), [Wątki procesora](#s-cpu_threads), [Zwalniaj pamięć po (minuty bezczynności)](#s-whisper_idle_minutes)
 - Kopie: [Usuń kopie filmów: Usuń](#b-backups-videos), [Usuń wszystkie kopie: Usuń wszystkie](#b-backups-all)
 - Powiadomienia: [Adresy Apprise](#s-notify_urls), [Wyślij](#b-notify-test), [Wysyłaj raport](#s-weekly_report), [Wyślij raport teraz](#b-report-now), [Wiadomości o pojedynczych plikach](#s-notify_events)
 - Bezpieczeństwo: [Sposób logowania](#s-auth_method), [Wymagaj logowania](#s-auth_required), [Nazwy serwera](#s-local_names), [Zmiana konta](#s-account), [Zmień konto](#b-account-change), [Klucz API](#s-api_key), [Utwórz nowy](#b-api-key-new)
@@ -2110,6 +2110,18 @@ Whisper to program, który zamienia mowę na słowa. Może działać na procesor
 - **Domyślnie:** auto.
 - **Zalecane:** auto.
 - **Od czego zależy:** `cuda` wymaga karty i obrazu zbudowanego pod nią. Bez tego sprawdzanie kończy się błędem.
+- **Kiedy zaczyna działać:** Od następnego sprawdzenia po kliknięciu „Zapisz”. Wyniki, które już są, zostają, dopóki plik nie zostanie sprawdzony ponownie.
+
+<a id="s-speech_engine"></a>
+
+#### Silnik do sprawdzania
+
+Który program słucha próbek i całych filmów, gdy sprawdzane są napisy: Whisper czy TinyASR (od Telegrama).
+
+- **Jak działa:** TinyASR zna angielski, hiszpański, włoski, portugalski, polski, czeski i słowacki. Inne języki i całe pisanie napisów idą do Whispera. Gdy w części filmu usłyszy za mało słów, tę część jeszcze raz słucha Whisper `small`.
+- **Domyślnie:** Whisper.
+- **Zalecane:** TinyASR na procesorze. Na 50 filmach był kilka razy szybszy od Whispera `small`, zużywał około 125 MB pamięci zamiast około 1 GB, a więcej linii trafiało na swoje miejsce. Whisper z kartą graficzną.
+- **Od czego zależy:** TinyASR jest w obrazie na procesor, a nie w tym na karty NVIDIA. Zmiana nie sprawia, że Napisync sprawdza bibliotekę od nowa.
 - **Kiedy zaczyna działać:** Od następnego sprawdzenia po kliknięciu „Zapisz”. Wyniki, które już są, zostają, dopóki plik nie zostanie sprawdzony ponownie.
 
 <a id="s-check_model"></a>
