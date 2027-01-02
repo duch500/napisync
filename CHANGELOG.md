@@ -1,5 +1,17 @@
 # Changelog
 
+## Napisync 1.3.0
+
+**Does the library have to be scanned again? No.** All results stay as they are, whichever engine you choose.
+
+- TinyASR, a speech recognizer from Telegram, can do the checking instead of Whisper: Settings > Whisper > Engine for checking. Whisper stays the default
+- Tried on 50 films and episodes: a check of five spots took about 25 s instead of about 210 s, whole films were heard several times faster, with about 125 MB of memory instead of about 1 GB, and more lines fell into place. Subtitles for another video were turned down as often as with Whisper
+- TinyASR knows English, Spanish, Italian, Portuguese, Polish, Czech and Slovak. Other languages, writing subtitles and translating stay with Whisper. When it hears too few words in a part of a film, Whisper `small` listens to that part again
+
+[All changes in the code since 1.2.1](https://github.com/duch500/napisync/compare/v1.2.1...v1.3.0)
+
+**The update:** the database stays the same and there are no new variables in `.env`. The image is about 85 MB bigger, and building it downloads TinyASR from GitHub (a pinned version, checked against its checksums). The image for NVIDIA cards has no TinyASR. To go back, start 1.2.1 again.
+
 ## Napisync 1.2.1
 
 **Does the library have to be scanned again? No.** All results stay as they are, and nothing is read from the disk again.

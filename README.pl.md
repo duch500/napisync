@@ -76,7 +76,7 @@ Suwakiem wybierasz, o ile napisy mogą się dla Ciebie różnić, a jeden przyci
 - Poprawka jest potwierdzana przed zapisem: w innych miejscach filmu albo, po odsłuchu całego filmu, na liniach, których nie użyto do jej wyliczenia.
 - To, co Napisync usłyszał w całym filmie, zostaje zapamiętane, więc inne napisy do niego porówna bez ponownego czytania filmu.
 - Anime nie jest słuchane w całości.
-- Wszystko działa na Twoim komputerze. Dwa potrzebne modele Whispera, `small` i `base`, są już w obrazie.
+- Wszystko działa na Twoim komputerze. Dwa potrzebne modele Whispera, `small` i `base`, są już w obrazie. Jest w nim też TinyASR, drugi, dużo mniejszy model rozpoznawania mowy, który może sprawdzać zamiast Whispera (Ustawienia > Whisper > Silnik do sprawdzania): kilka razy szybciej i przy dużo mniejszym zużyciu pamięci.
 
 </details>
 
@@ -219,4 +219,4 @@ Napisync jest zmodyfikowaną wersją programu [Subarr](https://github.com/Jetrin
 
 Licencja: [GPL-3.0](LICENSE), taka sama jak w oryginale. Bez żadnej gwarancji.
 
-W obrazie są też programy i biblioteki innych autorów, na ich własnych licencjach: ffmpeg z Debiana (GPL), modele Whispera `small` i `base` w wersji dla faster-whisper (MIT) i biblioteki Pythona wymienione w `requirements.txt` (MIT, BSD, Apache 2.0, MPL 2.0, PSF). Szczegóły: [THIRD-PARTY.md](THIRD-PARTY.md) (po angielsku).
+W obrazie są też programy i biblioteki innych autorów, na ich własnych licencjach: ffmpeg z Debiana (GPL), modele Whispera `small` i `base` w wersji dla faster-whisper (MIT), TinyASR z modelami (Apache 2.0) i biblioteki Pythona wymienione w `requirements.txt` (MIT, BSD, Apache 2.0, MPL 2.0, PSF). Szczegóły: [THIRD-PARTY.md](THIRD-PARTY.md) (po angielsku).

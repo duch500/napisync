@@ -76,7 +76,7 @@ A slider says how far off subtitles may be for you, and one button accepts all t
 - A correction is confirmed before it is saved: at other spots of the film or, after listening to the whole film, on lines that weren't used to work it out.
 - What was heard in a whole film is kept, so other subtitles for the same film can be compared without reading it again.
 - Anime isn't listened to as a whole.
-- Everything runs on your computer. The two Whisper models it needs, `small` and `base`, are already in the image.
+- Everything runs on your computer. The two Whisper models it needs, `small` and `base`, are already in the image. So is TinyASR, a second, much smaller speech recognizer that can do the checking instead (Settings > Whisper > Engine for checking): several times faster, with far less memory.
 
 </details>
 
@@ -219,4 +219,4 @@ Napisync is a modified version of [Subarr](https://github.com/Jetring1992/Subarr
 
 Licence: [GPL-3.0](LICENSE), the same as the original. There is no warranty.
 
-The image also contains programs and libraries by others, under their own licences: ffmpeg from Debian (GPL), the Whisper models `small` and `base` in the version for faster-whisper (MIT), and the Python libraries listed in `requirements.txt` (MIT, BSD, Apache 2.0, MPL 2.0, PSF). Details: [THIRD-PARTY.md](THIRD-PARTY.md).
+The image also contains programs and libraries by others, under their own licences: ffmpeg from Debian (GPL), the Whisper models `small` and `base` in the version for faster-whisper (MIT), TinyASR with its models (Apache 2.0), and the Python libraries listed in `requirements.txt` (MIT, BSD, Apache 2.0, MPL 2.0, PSF). Details: [THIRD-PARTY.md](THIRD-PARTY.md).

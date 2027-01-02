@@ -15,7 +15,7 @@ body:
     attributes:
       label: Napisync version
       description: At the bottom of the side menu.
-      placeholder: 1.2.1
+      placeholder: 1.3.0
     validations:
       required: true
   - type: dropdown
